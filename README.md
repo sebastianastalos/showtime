@@ -88,9 +88,9 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.5.0 .
+docker build -t showtime:0.6.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.5.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.6.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12

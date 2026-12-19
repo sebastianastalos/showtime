@@ -104,7 +104,6 @@ const titleHtml = (f) => {
   return shown === f.title ? esc(f.title) : `<span aria-hidden="true">${esc(shown)}</span><span class="sr-only">${esc(f.title)}</span>`;
 };
 
-const thumbUrl = (f) => f.poster?.replace(/width=\d+/, "width=120");
 
 // ---------- API ----------
 
@@ -199,20 +198,17 @@ function posterless(cls, letter) {
   return `<span class="poster grid shrink-0 place-items-center ${cls}" aria-hidden="true"><span class="guide-date text-base-content/40 ${big(cls) ? "text-5xl" : "text-xl"}">${esc(letter)}</span></span>`;
 }
 
-const tmdbUrl = (path, large) => `https://image.tmdb.org/t/p/${large ? "w342" : "w92"}${path}`;
-
 function poster(f, cls) {
-  const src = big(cls) ? f.poster : thumbUrl(f);
-  return src
-    ? `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}"${f.tmdbPoster ? ` data-fallback="${esc(tmdbUrl(f.tmdbPoster, big(cls)))}"` : ""}>`
-    : f.tmdbPoster
-      ? `<img class="poster shrink-0 object-cover ${cls}" src="${esc(tmdbUrl(f.tmdbPoster, big(cls)))}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}">`
-      : posterless(cls, initial(f));
+  const fallback = f.tmdbPoster && `https://image.tmdb.org/t/p/w342${f.tmdbPoster}`;
+  const src = f.poster || fallback;
+  if (!src) return posterless(cls, initial(f));
+  const backup = f.poster && fallback ? ` data-fallback="${esc(fallback)}"` : "";
+  return `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}"${backup}>`;
 }
 
-function reTag(f, cls = "") {
+function reTag(f, cls) {
   if (!f.reRelease) return "";
-  return `<span class="block ${cls}" data-m="${month(f)}"><span class="guide-chip inline-block rounded-sm px-1.5 py-0.5 text-xs font-semibold">Back on the big screen${f.originalYear ? ` · ${f.originalYear}` : ""}</span></span>`;
+  return `<span class="release-label block text-sm font-semibold ${cls}" data-m="${month(f)}">Re-release${f.originalYear ? ` · ${f.originalYear}` : ""}</span>`;
 }
 
 function starButton(f, cls = "") {
@@ -270,7 +266,7 @@ function railStatus(f) {
     const from = f.firstDate && f.firstDate > todayIso() ? ` · from ${shortDay(f.firstDate)}` : "";
     return `<span class="font-semibold text-success">Bookable</span>${from}${fresh(f) ? ` · ${fresh(f)}` : ""}`;
   }
-  return f.releaseDate > todayIso() ? `Waiting · opens ${shortDay(f.releaseDate)}` : "Waiting for screenings";
+  return f.releaseDate > todayIso() ? `Waiting · releases ${shortDay(f.releaseDate)}` : "Waiting for screenings";
 }
 
 function renderRail() {
@@ -283,14 +279,18 @@ function renderRail() {
         a.title.localeCompare(b.title),
     );
   $("#starred-count").textContent = starred.length ? String(starred.length) : "";
+  const expand = $("#expand-stars");
+  expand.classList.toggle("hidden", starred.length <= 2);
+  const expanded = expand.getAttribute("aria-expanded") === "true";
+  expand.textContent = expanded ? "Show less" : "Show all";
   $("#starred").innerHTML = starred.length
-    ? starred
+    ? starred.slice(0, expanded ? starred.length : 2)
         .map(
-          (f) => `<li class="flex items-center gap-1 border-b border-base-300 py-1.5 last:border-b-0">
+          (f) => `<li class="flex min-w-0 items-center gap-1 rounded-box bg-base-200 p-2 sm:p-3">
   <button type="button" class="film-row -ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box p-1.5 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
-    ${poster(f, "h-[54px] w-9 rounded-sm")}
+    ${poster(f, "h-[66px] w-11 rounded-field sm:h-[96px] sm:w-16")}
     <span class="min-w-0">
-      <span class="clamp-2 block font-semibold leading-snug">${titleHtml(f)}</span>
+      <span class="clamp-2 font-semibold leading-snug sm:text-lg">${titleHtml(f)}</span>
       <span class="mt-0.5 block text-sm text-base-content/70">${railStatus(f)}</span>
     </span>
   </button>
@@ -299,7 +299,7 @@ function renderRail() {
 </li>`,
         )
         .join("")
-    : `<li class="mt-1 rounded-box border border-dashed border-base-300 px-4 py-3.5 text-sm text-base-content/70">Star a film and Discord will ping you the moment its screenings go on sale.</li>`;
+    : `<li class="col-span-full rounded-box border border-dashed border-base-300 px-4 py-3.5 text-sm text-base-content/70">Star a film and Discord will ping you the moment its screenings go on sale.</li>`;
 }
 
 // Returns {upcoming, still}: films opening this month or later, and older films still showing here.
@@ -319,59 +319,39 @@ function listed() {
   };
 }
 
-function filmRow(f, { quiet = false } = {}) {
+function filmRow(f, quiet = false) {
+  const day = f.releaseDate.slice(0, 10);
+  const date = day === todayIso() ? "Today" : shortDay(day);
   const extra = [
     f.event && "Event",
     f.status === "bookable" && !quiet && `<span class="font-semibold text-success">Bookable</span>`,
     fresh(f),
   ];
-  return `<li class="flex items-center gap-1">
-  <button type="button" class="film-row -ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box px-1.5 py-2 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
-    ${poster(f, "h-[60px] w-10 rounded-sm")}
+  return `<li class="film-entry">
+  <button type="button" class="film-row listing-row" data-open="${esc(f.key)}">
+    ${poster(f, "rounded-field")}
     <span class="min-w-0">
-      <span class="clamp-2 block font-semibold leading-snug">${titleHtml(f)}</span>
-      <span class="mt-1 block text-sm leading-4 text-base-content/70">${meta(f, 16, extra) || "&nbsp;"}</span>
-      ${reTag(f, "mt-1.5")}
+      <time datetime="${esc(day)}" class="release-date">${date}</time>
+      <span class="clamp-2 text-lg font-semibold leading-tight">${titleHtml(f)}</span>
+      <span class="film-meta mt-1 block text-sm">${meta(f, 16, extra)}</span>
+      ${reTag(f, "mt-1")}
     </span>
   </button>
   ${starButton(f)}
 </li>`;
 }
 
-// One gutter row per release date: the condensed numeral, then the films opening that day.
-function dayRows(films, { label, quiet = false }) {
-  const days = new Map();
-  for (const f of films) {
-    const day = f.releaseDate.slice(0, 10);
-    if (!days.has(day)) days.set(day, []);
-    days.get(day).push(f);
-  }
-  const today = todayIso();
-  return [...days]
-    .map(([day, list]) => {
-      const past = day < today;
-      return `<li class="grid grid-cols-[3rem_minmax(0,1fr)] border-b border-base-300 sm:grid-cols-[3.5rem_minmax(0,1fr)]">
-  <div class="pt-3 ${past ? "text-base-content/60" : ""}">
-    <span class="guide-date block text-[1.875rem]">${Number(day.slice(8))}</span>
-    <span class="guide-dow mt-1 block ${past ? "" : "text-base-content/70"}">${label(day)}</span>
-  </div>
-  <ul class="divide-y divide-base-300">${list.map((f) => filmRow(f, { quiet })).join("")}</ul>
-</li>`;
-    })
-    .join("");
-}
-
-const BLEED = "-mx-4 sm:-mx-6 lg:mx-0"; // bands run edge to edge on a phone
-const BAND = "flex items-baseline justify-between gap-3 px-4 py-2 sm:px-6 lg:rounded-sm lg:px-3";
+const BAND = "flex min-h-12 items-center justify-between gap-2";
 
 function renderTimeline() {
   const el = $("#timeline");
   el.removeAttribute("aria-busy");
   const { upcoming, still } = listed();
   const searching = Boolean(norm(state.q));
-  $("#rail").classList.toggle("max-lg:hidden", searching);
+  $("#rail").hidden = searching || state.filter === "rere";
 
   if (!upcoming.length && !still.length) {
+    $("#months").replaceChildren();
     const msg = searching
       ? `Nothing here matches “${esc(state.q.trim())}”. ODEON may not have listed it yet.`
       : state.filter === "rere"
@@ -389,7 +369,12 @@ function renderTimeline() {
     if (!months.has(ym)) months.set(ym, []);
     months.get(ym).push(f);
   }
-  const weekday = (day) => (day === today ? "Today" : fmt(day, { weekday: "short" }));
+  const monthTitle = (ym) => fmt(`${ym}-01`, { month: "long" }) + (ym.startsWith(thisYear) ? "" : ` ${ym.slice(0, 4)}`);
+  const monthLinks = months.size > 1
+    ? [...months.keys()].map((ym) => `<button type="button" class="btn btn-ghost btn-sm shrink-0" data-month="${esc(ym)}">${monthTitle(ym)}</button>`).join("")
+    : "";
+  // Keep keyboard focus on month shortcuts across background refreshes.
+  if ($("#months").innerHTML !== monthLinks) $("#months").innerHTML = monthLinks;
 
   // Older films still on screen: collapsed by default, open when hunting re-releases.
   const nowOpen = state.nowOpen ?? state.filter === "rere";
@@ -398,13 +383,13 @@ function renderTimeline() {
   const rereMonth = rereNow ? month(rereStill.at(-1)) : 0;
   const nowSection = still.length
     ? `<section class="${nowOpen ? "mb-6" : "mb-3"}" aria-labelledby="now-h">
-  <h3 id="now-h" class="${BLEED}">
-    <button type="button" class="${BAND} w-full bg-base-200 text-left transition-colors duration-150 hover:bg-base-300" data-action="toggle-now" aria-expanded="${nowOpen}" aria-controls="now-list">
-      <span class="guide-band-title text-lg leading-none">Showing now</span>
+  <h3 id="now-h" class="border-b border-base-300">
+    <button type="button" class="${BAND} w-full text-left transition-colors duration-150 hover:bg-base-300" data-action="toggle-now" aria-expanded="${nowOpen}" aria-controls="now-list">
+      <span class="guide-band-title text-xl leading-none sm:text-2xl">Showing now</span>
       <span class="flex items-center gap-1.5 text-sm font-semibold tabular-nums">${plural(still.length, "film")}${rereNow ? ` <span data-m="${rereMonth}"><span class="guide-chip ml-1 rounded-sm px-1.5 py-0.5 text-xs">${plural(rereNow, "re-release")}</span></span>` : ""}${icon("chevron", `size-4 transition-transform duration-200 ${nowOpen ? "rotate-180" : ""}`)}</span>
     </button>
   </h3>
-  <ol id="now-list" ${nowOpen ? "" : "hidden"}>${dayRows(still, { label: (day) => fmt(day, { month: "short" }), quiet: true })}</ol>
+  <ol class="catalogue" id="now-list" ${nowOpen ? "" : "hidden"}>${still.map((f) => filmRow(f, true)).join("")}</ol>
 </section>`
     : "";
 
@@ -412,13 +397,12 @@ function renderTimeline() {
     nowSection +
     [...months]
       .map(([ym, list]) => {
-        const year = ym.slice(0, 4);
-        return `<section class="mb-6" data-m="${Number(ym.slice(5, 7))}" aria-labelledby="m-${ym}">
-  <h3 id="m-${ym}" class="guide-band ${BLEED} ${BAND}">
-    <span class="guide-band-title text-lg leading-none">${fmt(`${ym}-01`, { month: "long" })}${year !== thisYear ? ` ${year}` : ""}</span>
+        return `<section class="mb-6 scroll-mt-[var(--sticky-top)]" data-m="${Number(ym.slice(5, 7))}" aria-labelledby="m-${ym}">
+  <h3 id="m-${ym}" tabindex="-1" class="guide-band ${BAND}">
+    <span class="guide-band-title text-2xl leading-none">${monthTitle(ym)}</span>
     <span class="text-sm font-semibold tabular-nums">${plural(list.length, "film")}</span>
   </h3>
-  <ol>${dayRows(list, { label: searching ? (day) => fmt(day, { month: "short" }) : weekday })}</ol>
+  <ol class="catalogue">${list.map((f) => filmRow(f)).join("")}</ol>
 </section>`;
       })
       .join("");
@@ -887,6 +871,19 @@ async function setWatched(key, watched, trigger) {
 
 // ---------- events ----------
 
+function setView(view) {
+  $("#listings").dataset.view = view;
+  for (const button of $$("#views [data-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === view));
+  }
+}
+
+// Storage can be disabled. The switch still works for the current page.
+const viewKey = "showtime.view";
+try {
+  if (localStorage.getItem(viewKey) === "grid") setView("grid");
+} catch {}
+
 function scrollListingsIntoView() {
   const main = $("#listings");
   const top = main.getBoundingClientRect().top + window.scrollY - $("#searchbar").offsetHeight;
@@ -915,6 +912,22 @@ document.addEventListener("click", (e) => {
   }
   if (t.dataset.open) return openDetails(t.dataset.open);
   if (t.hasAttribute("data-close")) return t.closest("dialog").close();
+  if (t.id === "expand-stars") {
+    t.setAttribute("aria-expanded", String(t.getAttribute("aria-expanded") !== "true"));
+    return renderRail();
+  }
+  if (t.dataset.view) {
+    setView(t.dataset.view);
+    try {
+      localStorage.setItem(viewKey, t.dataset.view);
+    } catch {}
+    return;
+  }
+  if (t.dataset.month) {
+    const heading = document.getElementById(`m-${t.dataset.month}`);
+    heading.focus({ preventScroll: true });
+    return heading.closest("section").scrollIntoView();
+  }
   if (t.dataset.filter) {
     state.filter = t.dataset.filter;
     state.nowOpen = null;
