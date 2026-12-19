@@ -22,8 +22,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check } from "./check.mjs";
-import { sendText } from "./notify.mjs";
+import { alertDetails, check, readJson } from "./check.mjs";
+import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
@@ -68,11 +68,25 @@ if (!args.has("--loop")) {
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
 
   const port = Number(env.PORT ?? 8080);
+  const showtimes = createShowtimes(() => cache.odeon ?? null);
+  // A sample alert for a real bookable film (a starred one if any), so the test shows the
+  // poster and showtimes too. Before the first check there's nothing to show, so it's text.
   const testAlert = async () => {
     if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
-    await sendText(opts.webhook, "🔔 Test from Showtime: alerts are reaching this channel.");
+    const snap = latest.snapshot;
+    const watch = new Set((await readJson(opts.settingsFile, {})).watch ?? []);
+    const bookable = (snap?.films ?? []).filter((f) => snap.dates.has(f.key) && !f.event);
+    const soonest = (f) => snap.dates.get(f.key)[0];
+    const film = bookable.filter((f) => watch.has(f.key)).sort((a, b) => soonest(a).localeCompare(soonest(b)))[0]
+      ?? bookable.sort((a, b) => soonest(a).localeCompare(soonest(b)) || a.title.localeCompare(b.title))[0];
+    if (!film) return sendText(opts.webhook, "🔔 Test from Showtime: alerts are reaching this channel.");
+    const alert = {
+      test: true, key: film.key, siteIds: snap.siteIds, cinema: snap.cinema, title: film.title, watched: watch.has(film.key),
+      url: film.url, dates: snap.dates.get(film.key), releaseDate: film.releaseDate, ...alertDetails(film, snap.filmIds.get(film.key)),
+    };
+    await addShowtimes([alert], showtimes, opts.log);
+    await sendAlerts(opts.webhook, [alert]);
   };
-  const showtimes = createShowtimes(() => cache.odeon ?? null);
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
   if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats, ratings, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
@@ -80,7 +94,7 @@ if (!args.has("--loop")) {
   opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
   for (;;) {
     try {
-      const { snapshot } = await check({ ...opts, cache, catalogueEveryMs });
+      const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
       latest = { snapshot, lastError: null, nextCheckAt: null };
       if (failures >= alertAfter) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;

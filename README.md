@@ -26,7 +26,9 @@ odeon.co.uk. Screening dates ODEON added in the last 48 hours are marked as new.
 Films it has already seen are kept in `state.json`. The first check for a cinema
 records what is already listed without sending alerts. It posts one message that
 names any upcoming releases already bookable. After that, a film gets one alert
-the first time it has screenings there. The `ignore` regexes in
+the first time it has screenings there. On Discord the alert shows the poster,
+rating and runtime, and the showtimes for the first three days, grouped by format,
+with each time linking to ODEON's seat picker. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.
 
 ### Watchlist
@@ -36,8 +38,8 @@ listings guide: upcoming films from ODEON's catalogue, grouped by month and
 opening date, with posters. Star the ones you care about. A starred film gets its
 own ⭐ Discord message when it first gets screenings, so it stands out. Starring a
 film that is already bookable offers a Book now link instead. Settings on the page
-turn off alerts for other films, show opera and theatre events, and send a test
-message. Picks are saved in `settings.json` beside `state.json`. The page has no
+turn off alerts for other films, show opera and theatre events, and send a sample
+alert. Picks are saved in `settings.json` beside `state.json`. The page has no
 login, so expose it only on a private network, for example behind a reverse proxy
 on Tailscale.
 
@@ -88,9 +90,9 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.7.0 .
+docker build -t showtime:0.8.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.7.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.8.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12

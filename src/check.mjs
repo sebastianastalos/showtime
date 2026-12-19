@@ -4,7 +4,8 @@
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
-import { sendAlerts, sendText } from "./notify.mjs";
+import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
+import { createShowtimes } from "./showtimes.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
 // versions), so a film is identified by its normalised title.
@@ -41,6 +42,7 @@ export async function check({
   log = console.log,
   cache = {},
   catalogueEveryMs = 30 * 60_000,
+  showtimes = null, // the loop's shared showtimes reader; one-off checks make their own
 }) {
   const ignoreRe = ignore.map((p) => new RegExp(p, "i"));
   const state = await readJson(stateFile, { cinemas: {} });
@@ -133,7 +135,7 @@ export async function check({
         continue;
       }
       if (!watched && (!settings.alertAll || ignoreRe.some((re) => re.test(title)))) continue;
-      alerts.push({ cinema, title, watched, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
+      alerts.push({ key: k, siteIds: [siteId], cinema, title, watched, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
     }
 
     if (refresh || fresh || firstRun) log(`${cinema}: ${current.size} films listed, ${fresh} new${firstRun ? " (first run)" : ""}`);
@@ -143,21 +145,35 @@ export async function check({
     }
   }
 
+  // The page's film list only changes with the catalogue; rebuild it (and ask TMDB) then.
+  // Built before alerting so a new film's alert can use its certificate and TMDB poster.
+  if (refresh || !cache.list) ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, datesByKey, tmdb));
+  const filmIds = new Map([...idsByKey].map(([k, set]) => [k, [...set]]));
+
+  if (alerts.length && !dryRun) {
+    const byKey = new Map(cache.list.map((f) => [f.key, f]));
+    for (const a of alerts) Object.assign(a, alertDetails(byKey.get(a.key), filmIds.get(a.key)));
+    await addShowtimes(alerts, showtimes ?? createShowtimes(() => odeon), log);
+  }
   if (!dryRun) await sendAlerts(webhook, alerts);
   else for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   if (alerts.length || refresh) log(`${alerts.length} alert(s) ${dryRun ? "found" : webhook ? "sent" : "printed (no WEBHOOK_URL)"}`);
 
   if (!dryRun) await writeJson(stateFile, state);
 
-  // The page's film list only changes with the catalogue; rebuild it (and ask TMDB) then.
-  if (refresh || !cache.list) ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, datesByKey, tmdb));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
-  const filmIds = new Map([...idsByKey].map(([k, set]) => [k, [...set]]));
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
   return {
     alerts,
     snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, filmIds, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
   };
+}
+
+/** What an alert shows beyond the basics: certificate, poster (ODEON's, else TMDB's) and the ids for showtimes. */
+export function alertDetails(film, filmIds = []) {
+  if (!film) return { filmIds, posters: [] };
+  const posters = [film.poster, film.tmdbPoster && `https://image.tmdb.org/t/p/w342${film.tmdbPoster}`].filter(Boolean);
+  return { filmIds, posters, certificate: film.certificate, runtime: film.runtime };
 }
 
 async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb) {
