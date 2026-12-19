@@ -514,21 +514,25 @@ async function loadTimes(f) {
   if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
 }
 
-function showtimeChip(s) {
+function showtimeChip(s, day) {
   const premium = PREMIUM.has(s.format);
   const label = s.soldOut ? "Sold out" : s.format;
   const extra = s.flags.length ? ` · ${s.flags.map(esc).join(" · ")}` : "";
-  return `<li class="flex min-w-[4.75rem] flex-col rounded-field border px-2.5 py-1.5 leading-tight ${premium && !s.soldOut ? "border-base-content/40" : "border-base-300"} ${s.soldOut ? "text-base-content/50" : ""}">
-  <span class="font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${londonTime(s.startsAt)}</span>
-  <span class="text-xs ${premium && !s.soldOut ? "font-semibold" : "text-base-content/70"}">${esc(label)}${extra}</span>
-</li>`;
+  const time = londonTime(s.startsAt);
+  const inner = `<span class="font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${time}</span>
+  <span class="text-xs ${premium && !s.soldOut ? "font-semibold" : "text-base-content/70"}">${esc(label)}${extra}</span>`;
+  const box = `flex min-w-[4.75rem] flex-col rounded-field border px-2.5 py-1.5 leading-tight ${premium && !s.soldOut ? "border-base-content/40" : "border-base-300"}`;
+  // Each time opens that screening's seat picker on ODEON; sold-out ones aren't links.
+  return s.soldOut || !s.bookUrl
+    ? `<li class="${box} text-base-content/50">${inner}</li>`
+    : `<li class="flex"><a class="${box} transition-colors duration-150 hover:border-base-content hover:bg-base-200" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" aria-label="Book ${time}, ${esc(s.format)}${s.flags.length ? `, ${s.flags.map(esc).join(", ")}` : ""}, ${esc(day)}">${inner}</a></li>`;
 }
 
 function renderTimes(f) {
   const el = $("#d-times");
   if (!el) return;
   const hit = state.times.get(f.key);
-  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times</h3>`;
+  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times <span class="font-normal text-base-content/60">· tap one to book it on ODEON</span></h3>`;
   if (!hit || hit.loading) {
     el.setAttribute("aria-busy", "true");
     el.innerHTML = `${head}<div class="mt-3 space-y-2" aria-hidden="true"><div class="skeleton h-3 w-20"></div><div class="flex gap-1.5"><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div></div></div>`;
@@ -562,7 +566,7 @@ function renderTimes(f) {
         .map(
           (d) => `<div class="mt-3">
   <p class="guide-dow text-base-content/70">${shortDay(d.date)}</p>
-  <ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="${esc(longDay(d.date))}">${d.showtimes.map(showtimeChip).join("")}</ul>
+  <ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="${esc(longDay(d.date))}">${d.showtimes.map((s) => showtimeChip(s, longDay(d.date))).join("")}</ul>
 </div>`,
         )
         .join("")}${hidden ? `<button type="button" class="btn btn-sm btn-ghost -ml-3 mt-2" data-action="all-days">Show ${plural(hidden, "more day")}</button>` : ""}${more ? `<p class="mt-3 text-sm"><a class="link link-hover" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a></p>` : ""}`

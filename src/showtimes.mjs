@@ -72,7 +72,17 @@ export function createShowtimes(getOdeon) {
           const format = FORMATS.find(([re]) => names.some((n) => re.test(n)))?.[1] ?? "Standard";
           const flags = FLAGS.filter(([re]) => names.some((n) => re.test(n))).map(([, label]) => label);
           if (s.requires3dGlasses) flags.unshift("3D");
-          return { id: s.id, startsAt: s.schedule.startsAt, format, flags, soldOut: Boolean(s.isSoldOut), screen: screens.get(s.screenId) ?? null };
+          // ODEON's own booking flow: seat picker for allocated seating, ticket picker otherwise.
+          const page = s.isAllocatedSeating === false ? "ticket-picker" : "seat-picker";
+          return {
+            id: s.id,
+            startsAt: s.schedule.startsAt,
+            format,
+            flags,
+            soldOut: Boolean(s.isSoldOut),
+            screen: screens.get(s.screenId) ?? null,
+            bookUrl: `https://www.odeon.co.uk/ticketing/${page}/?showtimeId=${encodeURIComponent(s.id)}`,
+          };
         })
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       if (showtimes.length) out.push({ date: slice[i], showtimes });
