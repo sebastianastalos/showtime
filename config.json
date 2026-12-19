@@ -1,0 +1,10 @@
+{
+  "cinemas": [],
+  "ignore": [
+    "^Met Opera",
+    "^RBO",
+    "^NT Live",
+    "^National Theatre Live",
+    "^EXHIBITION ON SCREEN"
+  ]
+}

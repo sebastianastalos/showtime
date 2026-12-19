@@ -1,0 +1,15 @@
+{
+  "name": "showtime",
+  "private": true,
+  "type": "module",
+  "description": "Alerts when a new film becomes bookable at your ODEON cinema",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "check": "node src/main.mjs",
+    "dry-run": "node src/main.mjs --dry-run",
+    "watch": "node src/main.mjs --loop",
+    "cinemas": "node src/cinemas.mjs"
+  }
+}

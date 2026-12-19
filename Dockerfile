@@ -1,0 +1,29 @@
+# glibc base: the curl-impersonate release binary is built against glibc, not musl.
+FROM node:26.15.1-trixie-slim
+
+# ODEON's Cloudflare blocks ordinary HTTP clients, so the guest token is fetched with
+# curl-impersonate's Chrome profile (the same tool and version the odeon_uk gem pins).
+ARG CURL_IMPERSONATE=v2.2.3
+ARG CURL_IMPERSONATE_SHA256=ca7c8aae49e33260d3a2400db16c7737aaf04692d606a843502056b42990f989
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tini \
+    && f="curl-impersonate-${CURL_IMPERSONATE}.x86_64-linux-gnu.tar.gz" \
+    && curl -sSfLO "https://github.com/lexiforest/curl-impersonate/releases/download/${CURL_IMPERSONATE}/$f" \
+    && echo "${CURL_IMPERSONATE_SHA256}  $f" | sha256sum -c - \
+    && mkdir -p /opt/curl-impersonate \
+    && tar -xzf "$f" -C /opt/curl-impersonate curl-impersonate curl_chrome150 \
+    && rm "$f" \
+    && apt-get purge -y curl && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV CURL_BIN=/opt/curl-impersonate/curl_chrome150 \
+    STATE_FILE=/app/data/state.json \
+    NODE_ENV=production
+
+WORKDIR /app
+COPY package.json config.json ./
+COPY src ./src
+
+USER 950:950
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "src/main.mjs", "--loop"]
