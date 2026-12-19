@@ -18,9 +18,9 @@ export async function writeJson(file, data) {
   await rename(`${file}.tmp`, file);
 }
 
-export const DEFAULT_SETTINGS = { watch: [], alertAll: true };
+export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false };
 
-export async function check({ cinemas, ignore = [], stateFile, settingsFile, webhook = "", dryRun = false, log = console.log }) {
+export async function check({ cinemas, ignore = [], stateFile, settingsFile, webhook = "", dryRun = false, tmdb = null, log = console.log }) {
   const ignoreRe = ignore.map((p) => new RegExp(p, "i"));
   const state = await readJson(stateFile, { cinemas: {} });
   const settings = { ...DEFAULT_SETTINGS, ...(settingsFile ? await readJson(settingsFile, {}) : {}) };
@@ -108,8 +108,16 @@ export async function check({ cinemas, ignore = [], stateFile, settingsFile, web
       poster: posterUrl(f),
       trailer: f.trailerUrl || null,
       url: filmUrl(f),
+      event: ignoreRe.some((re) => re.test(f.title.text)), // opera, ballet, theatre broadcasts
     });
   }
+  const list = [...films.values()];
+  let tmdbError = null;
+  if (tmdb) {
+    // Only titles the page can show: skip long-gone catalogue entries to save lookups.
+    const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    ({ failed: tmdbError } = await tmdb.annotate(list.filter((f) => f.releaseDate >= cutoff || datesByKey.has(f.key))));
+  }
   const dates = new Map([...datesByKey].map(([k, s]) => [k, [...s].sort()]));
-  return { alerts, snapshot: { cinema: cinemaNames.join(" · "), films: [...films.values()], dates, checkedAt: new Date().toISOString() } };
+  return { alerts, snapshot: { cinema: cinemaNames.join(" · "), films: list, dates, checkedAt: new Date().toISOString(), tmdbError } };
 }

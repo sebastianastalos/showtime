@@ -13,6 +13,8 @@
 //   CHECK_EVERY_MINUTES  loop interval
 //   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default 6)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
+//   TMDB_API_KEY         optional TMDB v3 key or v4 read token, for re-release detection
+//   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -20,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { check } from "./check.mjs";
 import { sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
+import { Tmdb } from "./tmdb.mjs";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url));
@@ -39,6 +42,7 @@ const opts = {
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
 };
 opts.settingsFile = env.SETTINGS_FILE || join(dirname(opts.stateFile), "settings.json");
+opts.tmdb = new Tmdb({ key: env.TMDB_API_KEY, cacheFile: env.TMDB_CACHE_FILE || join(dirname(opts.stateFile), "tmdb-cache.json"), log: opts.log });
 
 if (!opts.cinemas.length) {
   console.error("No cinemas configured. Set CINEMAS (or config.json \"cinemas\"); find ids with `node src/cinemas.mjs <town>`.");
@@ -51,18 +55,22 @@ if (!args.has("--loop")) {
   const every = Number(env.CHECK_EVERY_MINUTES || 30) * 60_000;
   const alertAfter = Number(env.ALERT_AFTER_FAILURES || 6);
   let failures = 0;
-  let latest = { snapshot: null, lastError: null };
+  let latest = { snapshot: null, lastError: null, nextCheckAt: null };
   // PID 1 in a container gets no default signal handlers, so exit explicitly.
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
 
   const port = Number(env.PORT ?? 8080);
-  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, log: opts.log });
+  const testAlert = async () => {
+    if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
+    await sendText(opts.webhook, "🔔 Test from Showtime: alerts are reaching this channel.");
+  };
+  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
 
-  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min`);
+  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}`);
   for (;;) {
     try {
       const { snapshot } = await check(opts);
-      latest = { snapshot, lastError: null };
+      latest = { snapshot, lastError: null, nextCheckAt: null };
       if (failures >= alertAfter) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;
     } catch (err) {
@@ -73,6 +81,7 @@ if (!args.has("--loop")) {
         await sendText(opts.webhook, `⚠️ Showtime has failed ${failures} checks in a row, so new films may be missed. Last error: ${err.message}`).catch(() => {});
       }
     }
+    latest.nextCheckAt = new Date(Date.now() + every).toISOString();
     await new Promise((r) => setTimeout(r, every));
   }
 }

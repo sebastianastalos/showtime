@@ -1,4 +1,12 @@
-# glibc base: the curl-impersonate release binary is built against glibc, not musl.
+# Stage 1: compile the page's CSS (Tailwind + daisyUI). Only app.css leaves this stage.
+FROM node:26.15.1-trixie-slim AS css
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY src/ui ./src/ui
+RUN npm run build:css
+
+# Stage 2: the runtime. glibc base: the curl-impersonate release binary is built against glibc, not musl.
 FROM node:26.15.1-trixie-slim
 
 # ODEON's Cloudflare blocks ordinary HTTP clients, so the guest token is fetched with
@@ -23,6 +31,7 @@ ENV CURL_BIN=/opt/curl-impersonate/curl_chrome150 \
 WORKDIR /app
 COPY package.json config.json ./
 COPY src ./src
+COPY --from=css /build/src/ui/app.css ./src/ui/app.css
 RUN mkdir -p /app/data && chown 950:950 /app/data
 
 EXPOSE 8080

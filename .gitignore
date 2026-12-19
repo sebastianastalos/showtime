@@ -2,3 +2,6 @@ node_modules/
 .env
 state.json
 state.json.tmp
+src/ui/app.css
+.claude/skills/impeccable/
+.impeccable/review/

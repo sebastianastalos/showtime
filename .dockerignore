@@ -1,4 +1,6 @@
 *
 !package.json
+!package-lock.json
 !config.json
 !src/
+src/ui/app.css

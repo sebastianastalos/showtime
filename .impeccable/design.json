@@ -1,0 +1,825 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T15:50:19.165Z",
+  "title": "Design System: Showtime",
+  "extensions": {
+    "colorMeta": {
+      "paper-white": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "oklch(99.2% 0.002 250)",
+        "purpose": "guide-light base-100: page and sheets by day.",
+        "tonalRamp": [
+          "oklch(15.0% 0.000 250)",
+          "oklch(26.4% 0.001 250)",
+          "oklch(37.9% 0.002 250)",
+          "oklch(49.3% 0.002 250)",
+          "oklch(60.7% 0.002 250)",
+          "oklch(72.1% 0.002 250)",
+          "oklch(83.6% 0.001 250)",
+          "oklch(95.0% 0.000 250)"
+        ]
+      },
+      "paper-shade": {
+        "role": "neutral",
+        "displayName": "Paper Shade",
+        "canonical": "oklch(96.4% 0.005 250)",
+        "purpose": "guide-light base-200: row hover, Showing now band, unpressed segment, placeholders.",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 250)",
+          "oklch(26.4% 0.002 250)",
+          "oklch(37.9% 0.004 250)",
+          "oklch(49.3% 0.004 250)",
+          "oklch(60.7% 0.005 250)",
+          "oklch(72.1% 0.005 250)",
+          "oklch(83.6% 0.003 250)",
+          "oklch(95.0% 0.001 250)"
+        ]
+      },
+      "paper-rule": {
+        "role": "neutral",
+        "displayName": "Paper Rule",
+        "canonical": "oklch(90.5% 0.008 250)",
+        "purpose": "guide-light base-300: every 1px rule.",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 250)",
+          "oklch(26.4% 0.004 250)",
+          "oklch(37.9% 0.007 250)",
+          "oklch(49.3% 0.007 250)",
+          "oklch(60.7% 0.008 250)",
+          "oklch(72.1% 0.008 250)",
+          "oklch(83.6% 0.005 250)",
+          "oklch(95.0% 0.002 250)"
+        ]
+      },
+      "navy-ink": {
+        "role": "neutral",
+        "displayName": "Navy Ink",
+        "canonical": "oklch(22% 0.03 260)",
+        "purpose": "guide-light base-content; text on dark-theme month bands; focus outline.",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 260)",
+          "oklch(26.4% 0.020 260)",
+          "oklch(37.9% 0.029 260)",
+          "oklch(49.3% 0.029 260)",
+          "oklch(60.7% 0.027 260)",
+          "oklch(72.1% 0.025 260)",
+          "oklch(83.6% 0.015 260)",
+          "oklch(95.0% 0.004 260)"
+        ]
+      },
+      "ink-navy": {
+        "role": "primary",
+        "displayName": "Ink Navy",
+        "canonical": "oklch(26% 0.045 262)",
+        "purpose": "guide-light primary and neutral: pressed segment, primary action, neutral toast.",
+        "tonalRamp": [
+          "oklch(15.0% 0.009 262)",
+          "oklch(26.4% 0.029 262)",
+          "oklch(37.9% 0.044 262)",
+          "oklch(49.3% 0.043 262)",
+          "oklch(60.7% 0.042 262)",
+          "oklch(72.1% 0.039 262)",
+          "oklch(83.6% 0.023 262)",
+          "oklch(95.0% 0.007 262)"
+        ]
+      },
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "oklch(17% 0.025 262)",
+        "purpose": "guide-dark base-100.",
+        "tonalRamp": [
+          "oklch(15.0% 0.005 262)",
+          "oklch(26.4% 0.016 262)",
+          "oklch(37.9% 0.024 262)",
+          "oklch(49.3% 0.023 262)",
+          "oklch(60.7% 0.022 262)",
+          "oklch(72.1% 0.020 262)",
+          "oklch(83.6% 0.012 262)",
+          "oklch(95.0% 0.003 262)"
+        ]
+      },
+      "night-shade": {
+        "role": "neutral",
+        "displayName": "Night Shade",
+        "canonical": "oklch(20.5% 0.028 262)",
+        "purpose": "guide-dark base-200.",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 262)",
+          "oklch(26.4% 0.018 262)",
+          "oklch(37.9% 0.027 262)",
+          "oklch(49.3% 0.027 262)",
+          "oklch(60.7% 0.025 262)",
+          "oklch(72.1% 0.023 262)",
+          "oklch(83.6% 0.014 262)",
+          "oklch(95.0% 0.004 262)"
+        ]
+      },
+      "night-rule": {
+        "role": "neutral",
+        "displayName": "Night Rule",
+        "canonical": "oklch(29% 0.03 262)",
+        "purpose": "guide-dark base-300 and neutral.",
+        "tonalRamp": [
+          "oklch(15.0% 0.006 262)",
+          "oklch(26.4% 0.020 262)",
+          "oklch(37.9% 0.030 262)",
+          "oklch(49.3% 0.029 262)",
+          "oklch(60.7% 0.028 262)",
+          "oklch(72.1% 0.026 262)",
+          "oklch(83.6% 0.016 262)",
+          "oklch(95.0% 0.005 262)"
+        ]
+      },
+      "moonlight": {
+        "role": "neutral",
+        "displayName": "Moonlight",
+        "canonical": "oklch(95% 0.008 250)",
+        "purpose": "guide-dark base-content and primary.",
+        "tonalRamp": [
+          "oklch(15.0% 0.001 250)",
+          "oklch(26.4% 0.004 250)",
+          "oklch(37.9% 0.006 250)",
+          "oklch(49.3% 0.007 250)",
+          "oklch(60.7% 0.007 250)",
+          "oklch(72.1% 0.008 250)",
+          "oklch(83.6% 0.005 250)",
+          "oklch(95.0% 0.002 250)"
+        ]
+      },
+      "bookable-green": {
+        "role": "tertiary",
+        "displayName": "Bookable Green",
+        "canonical": "oklch(50% 0.13 152)",
+        "purpose": "success: the word Bookable and the Book button.",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 152)",
+          "oklch(26.4% 0.082 152)",
+          "oklch(37.9% 0.128 152)",
+          "oklch(49.3% 0.130 152)",
+          "oklch(60.7% 0.129 152)",
+          "oklch(72.1% 0.125 152)",
+          "oklch(83.6% 0.079 152)",
+          "oklch(95.0% 0.024 152)"
+        ]
+      },
+      "bookable-green-night": {
+        "role": "tertiary",
+        "displayName": "Bookable Green (night)",
+        "canonical": "oklch(74% 0.15 152)",
+        "purpose": "guide-dark success.",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 152)",
+          "oklch(26.4% 0.084 152)",
+          "oklch(37.9% 0.137 152)",
+          "oklch(49.3% 0.144 152)",
+          "oklch(60.7% 0.148 152)",
+          "oklch(72.1% 0.149 152)",
+          "oklch(83.6% 0.097 152)",
+          "oklch(95.0% 0.030 152)"
+        ]
+      },
+      "failing-amber": {
+        "role": "tertiary",
+        "displayName": "Failing Amber",
+        "canonical": "oklch(77% 0.16 75)",
+        "purpose": "warning: health dot and failing-checks notice.",
+        "tonalRamp": [
+          "oklch(15.0% 0.025 75)",
+          "oklch(26.4% 0.088 75)",
+          "oklch(37.9% 0.144 75)",
+          "oklch(49.3% 0.152 75)",
+          "oklch(60.7% 0.157 75)",
+          "oklch(72.1% 0.158 75)",
+          "oklch(83.6% 0.104 75)",
+          "oklch(95.0% 0.033 75)"
+        ]
+      },
+      "failing-amber-night": {
+        "role": "tertiary",
+        "displayName": "Failing Amber (night)",
+        "canonical": "oklch(80% 0.15 75)",
+        "purpose": "guide-dark warning.",
+        "tonalRamp": [
+          "oklch(15.0% 0.023 75)",
+          "oklch(26.4% 0.080 75)",
+          "oklch(37.9% 0.132 75)",
+          "oklch(49.3% 0.141 75)",
+          "oklch(60.7% 0.147 75)",
+          "oklch(72.1% 0.148 75)",
+          "oklch(83.6% 0.098 75)",
+          "oklch(95.0% 0.031 75)"
+        ]
+      },
+      "error-red": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "oklch(54% 0.2 27)",
+        "purpose": "error: error toasts and the settings Problem row.",
+        "tonalRamp": [
+          "oklch(15.0% 0.038 27)",
+          "oklch(26.4% 0.124 27)",
+          "oklch(37.9% 0.195 27)",
+          "oklch(49.3% 0.200 27)",
+          "oklch(60.7% 0.199 27)",
+          "oklch(72.1% 0.194 27)",
+          "oklch(83.6% 0.123 27)",
+          "oklch(95.0% 0.037 27)"
+        ]
+      },
+      "error-red-night": {
+        "role": "tertiary",
+        "displayName": "Error Red (night)",
+        "canonical": "oklch(68% 0.18 27)",
+        "purpose": "guide-dark error.",
+        "tonalRamp": [
+          "oklch(15.0% 0.031 27)",
+          "oklch(26.4% 0.105 27)",
+          "oklch(37.9% 0.168 27)",
+          "oklch(49.3% 0.176 27)",
+          "oklch(60.7% 0.179 27)",
+          "oklch(72.1% 0.178 27)",
+          "oklch(83.6% 0.115 27)",
+          "oklch(95.0% 0.036 27)"
+        ]
+      },
+      "selection-blue": {
+        "role": "tertiary",
+        "displayName": "Selection Blue",
+        "canonical": "oklch(56% 0.19 262)",
+        "purpose": "accent, used only for ::selection at a 28% mix.",
+        "tonalRamp": [
+          "oklch(15.0% 0.035 262)",
+          "oklch(26.4% 0.117 262)",
+          "oklch(37.9% 0.185 262)",
+          "oklch(49.3% 0.189 262)",
+          "oklch(60.7% 0.190 262)",
+          "oklch(72.1% 0.185 262)",
+          "oklch(83.6% 0.118 262)",
+          "oklch(95.0% 0.036 262)"
+        ]
+      },
+      "month-january": {
+        "role": "secondary",
+        "displayName": "January guide colour",
+        "canonical": "oklch(56% 0.19 262)",
+        "source": "[data-m=\"1\"] --m",
+        "purpose": "Month 1 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.18 262)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.156 262)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.035 262)",
+          "oklch(26.4% 0.117 262)",
+          "oklch(37.9% 0.185 262)",
+          "oklch(49.3% 0.189 262)",
+          "oklch(60.7% 0.190 262)",
+          "oklch(72.1% 0.185 262)",
+          "oklch(83.6% 0.118 262)",
+          "oklch(95.0% 0.036 262)"
+        ]
+      },
+      "month-february": {
+        "role": "secondary",
+        "displayName": "February guide colour",
+        "canonical": "oklch(58% 0.2 32)",
+        "source": "[data-m=\"2\"] --m",
+        "purpose": "Month 2 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.2 32)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.192 32)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.037 32)",
+          "oklch(26.4% 0.122 32)",
+          "oklch(37.9% 0.193 32)",
+          "oklch(49.3% 0.199 32)",
+          "oklch(60.7% 0.200 32)",
+          "oklch(72.1% 0.196 32)",
+          "oklch(83.6% 0.125 32)",
+          "oklch(95.0% 0.038 32)"
+        ]
+      },
+      "month-march": {
+        "role": "secondary",
+        "displayName": "March guide colour",
+        "canonical": "oklch(54% 0.126 158)",
+        "source": "[data-m=\"3\"] --m",
+        "purpose": "Month 3 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.15 158)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.15 158)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.024 158)",
+          "oklch(26.4% 0.078 158)",
+          "oklch(37.9% 0.123 158)",
+          "oklch(49.3% 0.126 158)",
+          "oklch(60.7% 0.126 158)",
+          "oklch(72.1% 0.122 158)",
+          "oklch(83.6% 0.078 158)",
+          "oklch(95.0% 0.024 158)"
+        ]
+      },
+      "month-april": {
+        "role": "secondary",
+        "displayName": "April guide colour",
+        "canonical": "oklch(56% 0.12 72)",
+        "source": "[data-m=\"4\"] --m",
+        "purpose": "Month 4 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.14 72)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.15 72)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.022 72)",
+          "oklch(26.4% 0.074 72)",
+          "oklch(37.9% 0.117 72)",
+          "oklch(49.3% 0.120 72)",
+          "oklch(60.7% 0.120 72)",
+          "oklch(72.1% 0.117 72)",
+          "oklch(83.6% 0.074 72)",
+          "oklch(95.0% 0.023 72)"
+        ]
+      },
+      "month-may": {
+        "role": "secondary",
+        "displayName": "May guide colour",
+        "canonical": "oklch(57% 0.17 303)",
+        "source": "[data-m=\"5\"] --m",
+        "purpose": "Month 5 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.17 303)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.17 303)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.032 303)",
+          "oklch(26.4% 0.104 303)",
+          "oklch(37.9% 0.165 303)",
+          "oklch(49.3% 0.169 303)",
+          "oklch(60.7% 0.170 303)",
+          "oklch(72.1% 0.166 303)",
+          "oklch(83.6% 0.106 303)",
+          "oklch(95.0% 0.032 303)"
+        ]
+      },
+      "month-june": {
+        "role": "secondary",
+        "displayName": "June guide colour",
+        "canonical": "oklch(54% 0.092 205)",
+        "source": "[data-m=\"6\"] --m",
+        "purpose": "Month 6 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.112 205)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.118 205)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.017 205)",
+          "oklch(26.4% 0.057 205)",
+          "oklch(37.9% 0.090 205)",
+          "oklch(49.3% 0.092 205)",
+          "oklch(60.7% 0.092 205)",
+          "oklch(72.1% 0.089 205)",
+          "oklch(83.6% 0.057 205)",
+          "oklch(95.0% 0.017 205)"
+        ]
+      },
+      "month-july": {
+        "role": "secondary",
+        "displayName": "July guide colour",
+        "canonical": "oklch(58% 0.19 352)",
+        "source": "[data-m=\"7\"] --m",
+        "purpose": "Month 7 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.19 352)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.19 352)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.035 352)",
+          "oklch(26.4% 0.116 352)",
+          "oklch(37.9% 0.184 352)",
+          "oklch(49.3% 0.189 352)",
+          "oklch(60.7% 0.190 352)",
+          "oklch(72.1% 0.186 352)",
+          "oklch(83.6% 0.119 352)",
+          "oklch(95.0% 0.036 352)"
+        ]
+      },
+      "month-august": {
+        "role": "secondary",
+        "displayName": "August guide colour",
+        "canonical": "oklch(54% 0.14 128)",
+        "source": "[data-m=\"8\"] --m",
+        "purpose": "Month 8 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.14 128)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.14 128)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.026 128)",
+          "oklch(26.4% 0.087 128)",
+          "oklch(37.9% 0.137 128)",
+          "oklch(49.3% 0.140 128)",
+          "oklch(60.7% 0.140 128)",
+          "oklch(72.1% 0.136 128)",
+          "oklch(83.6% 0.086 128)",
+          "oklch(95.0% 0.026 128)"
+        ]
+      },
+      "month-september": {
+        "role": "secondary",
+        "displayName": "September guide colour",
+        "canonical": "oklch(57% 0.15 50)",
+        "source": "[data-m=\"9\"] --m",
+        "purpose": "Month 9 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.17 50)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.17 50)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.028 50)",
+          "oklch(26.4% 0.092 50)",
+          "oklch(37.9% 0.145 50)",
+          "oklch(49.3% 0.149 50)",
+          "oklch(60.7% 0.150 50)",
+          "oklch(72.1% 0.147 50)",
+          "oklch(83.6% 0.093 50)",
+          "oklch(95.0% 0.028 50)"
+        ]
+      },
+      "month-october": {
+        "role": "secondary",
+        "displayName": "October guide colour",
+        "canonical": "oklch(56% 0.15 282)",
+        "source": "[data-m=\"10\"] --m",
+        "purpose": "Month 10 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.15 282)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.15 282)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.028 282)",
+          "oklch(26.4% 0.092 282)",
+          "oklch(37.9% 0.146 282)",
+          "oklch(49.3% 0.150 282)",
+          "oklch(60.7% 0.150 282)",
+          "oklch(72.1% 0.146 282)",
+          "oklch(83.6% 0.093 282)",
+          "oklch(95.0% 0.028 282)"
+        ]
+      },
+      "month-november": {
+        "role": "secondary",
+        "displayName": "November guide colour",
+        "canonical": "oklch(55% 0.108 230)",
+        "source": "[data-m=\"11\"] --m",
+        "purpose": "Month 11 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.12 230)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.12 230)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.020 230)",
+          "oklch(26.4% 0.067 230)",
+          "oklch(37.9% 0.105 230)",
+          "oklch(49.3% 0.108 230)",
+          "oklch(60.7% 0.108 230)",
+          "oklch(72.1% 0.105 230)",
+          "oklch(83.6% 0.067 230)",
+          "oklch(95.0% 0.020 230)"
+        ]
+      },
+      "month-december": {
+        "role": "secondary",
+        "displayName": "December guide colour",
+        "canonical": "oklch(58% 0.19 18)",
+        "source": "[data-m=\"12\"] --m",
+        "purpose": "Month 12 band (with white text) and re-release tag text in light.",
+        "dark": {
+          "band": "oklch(66% 0.19 18)",
+          "bandText": "oklch(22% 0.03 260)",
+          "tag": "oklch(70% 0.19 18)"
+        },
+        "tonalRamp": [
+          "oklch(15.0% 0.035 18)",
+          "oklch(26.4% 0.116 18)",
+          "oklch(37.9% 0.184 18)",
+          "oklch(49.3% 0.189 18)",
+          "oklch(60.7% 0.190 18)",
+          "oklch(72.1% 0.186 18)",
+          "oklch(83.6% 0.119 18)",
+          "oklch(95.0% 0.036 18)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Showtime in the top bar only."
+      },
+      "date-numeral": {
+        "displayName": "Date numeral",
+        "purpose": "Day of the month in the listings gutter; the signature."
+      },
+      "band-title": {
+        "displayName": "Band title",
+        "purpose": "Month name and Showing now, uppercase."
+      },
+      "day-label": {
+        "displayName": "Day label",
+        "purpose": "Weekday or short month under the numeral, uppercase."
+      },
+      "sheet-title": {
+        "displayName": "Sheet title",
+        "purpose": "Film title in the details sheet."
+      },
+      "rail-title": {
+        "displayName": "Rail title",
+        "purpose": "The Starred heading."
+      },
+      "film-title": {
+        "displayName": "Film title",
+        "purpose": "Every film row and starred item, two-line clamp."
+      },
+      "synopsis": {
+        "displayName": "Synopsis",
+        "purpose": "Details sheet only, 85% opacity."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Certificate, runtime and status at 70% opacity."
+      },
+      "re-release-tag": {
+        "displayName": "Re-release tag",
+        "purpose": "Back on the big screen · year, in the month tag colour."
+      },
+      "status-small": {
+        "displayName": "Status small",
+        "purpose": "Check times and counts at 60% opacity."
+      }
+    },
+    "themes": {
+      "guide-light": {
+        "default": true,
+        "colorScheme": "light",
+        "themeColorMeta": "#fbfcfe"
+      },
+      "guide-dark": {
+        "prefersdark": true,
+        "colorScheme": "dark",
+        "themeColorMeta": "#090f1a"
+      },
+      "daisyTokens": {
+        "--radius-selector": "0.25rem",
+        "--radius-field": "0.375rem",
+        "--radius-box": "0.5rem",
+        "--size-selector": "0.25rem",
+        "--size-field": "0.25rem",
+        "--border": "1px",
+        "--depth": "0",
+        "--noise": "0"
+      }
+    },
+    "shadows": [
+      {
+        "name": "poster-hairline",
+        "value": "inset 0 0 0 1px color-mix(in oklch, var(--color-base-content) 10%, transparent)",
+        "purpose": "Edge for posters and placeholders; not a lift."
+      },
+      {
+        "name": "sheet",
+        "value": "0 25px 50px -12px oklch(0% 0 0 / .25)",
+        "purpose": "daisyUI modal-box default, details and settings sheets."
+      },
+      {
+        "name": "sheet-backdrop",
+        "value": "oklch(0% 0 0 / .4)",
+        "purpose": "Backdrop behind sheets (background colour, not a shadow)."
+      },
+      {
+        "name": "toast",
+        "value": "0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1)",
+        "purpose": "Tailwind shadow-lg on toasts."
+      }
+    ],
+    "motion": [
+      {
+        "name": "star-press",
+        "value": "transform 160ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Star glyph scales to 0.86 while pressed."
+      },
+      {
+        "name": "star-fill",
+        "value": "fill 160ms ease-out",
+        "purpose": "Star fills when toggled on."
+      },
+      {
+        "name": "row-hover",
+        "value": "background-color 150ms",
+        "purpose": "Film rows, starred items and the Showing now band."
+      },
+      {
+        "name": "disclosure",
+        "value": "transform 200ms",
+        "purpose": "Showing now chevron rotates 180deg."
+      },
+      {
+        "name": "toast-fade",
+        "value": "opacity 200ms",
+        "purpose": "Toast fades out after 3–6 s, removed after 220 ms."
+      },
+      {
+        "name": "daisy-button",
+        "value": ".2s cubic-bezier(0, 0, .2, 1)",
+        "purpose": "daisyUI button colour transitions."
+      },
+      {
+        "name": "daisy-modal",
+        "value": "translate .3s ease-out, opacity .2s ease-out 50ms",
+        "purpose": "Sheet entrance."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "All transitions and animations under prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px",
+        "purpose": "Wider gutters and padding, centred sheets, toasts at bottom-right."
+      },
+      {
+        "name": "lg",
+        "value": "1024px",
+        "purpose": "320px sticky rail plus timeline column; bands stop bleeding."
+      }
+    ],
+    "focus": {
+      "value": "2px solid var(--color-base-content)",
+      "offset": "2px"
+    },
+    "icons": {
+      "set": "Lucide (ISC)",
+      "strokeWidth": 2,
+      "sizes": [
+        "14px",
+        "16px",
+        "20px"
+      ],
+      "delivery": "inline SVG sprite in index.html"
+    }
+  },
+  "components": [
+    {
+      "name": "Top Bar",
+      "kind": "nav",
+      "refersTo": "top-bar",
+      "description": "Slim masthead: condensed wordmark, cinema name, settings button with health dot.",
+      "html": "<header class=\"ds-top\"><span class=\"ds-wordmark\">Showtime</span><span class=\"ds-cinema\">Your Cinema</span><span class=\"ds-ind\"><span class=\"ds-dot\"></span><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Settings (checks are failing)\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/></svg></button></span></header>",
+      "css": ".ds-top { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; color: oklch(22% 0.03 260); display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; background: oklch(99.2% 0.002 250); border-bottom: 1px solid oklch(90.5% 0.008 250); } .ds-wordmark { font-stretch: 72%; font-weight: 850; font-size: 1.5rem; line-height: 1; letter-spacing: -0.005em; } .ds-cinema { padding-top: 2px; font-size: 0.875rem; color: color-mix(in oklch, oklch(22% 0.03 260) 70%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-ind { position: relative; margin-left: auto; display: inline-flex; } .ds-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 9999px; background: oklch(77% 0.16 75); } .ds-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid transparent; border-radius: 0.375rem; background: transparent; color: oklch(22% 0.03 260); cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-icon-btn:hover { background: oklch(96.4% 0.005 250); } .ds-icon-btn:active { transform: scale(0.97); } .ds-icon-btn:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; }"
+    },
+    {
+      "name": "Search Field and Segmented Filter",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Sticky search row: daisyUI input plus the All / Re-releases join; pressed segment fills with primary.",
+      "html": "<div class=\"ds-search-row\"><label class=\"ds-input\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.34-4.34\"/></svg><input type=\"search\" placeholder=\"Search films\" aria-label=\"Search films\"><kbd class=\"ds-kbd\">/</kbd></label><div class=\"ds-join\" role=\"group\" aria-label=\"Show\"><button type=\"button\" class=\"ds-seg\" aria-pressed=\"true\">All</button><button type=\"button\" class=\"ds-seg\" aria-pressed=\"false\">Re-releases</button></div></div>",
+      "css": ".ds-search-row { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; color: oklch(22% 0.03 260); display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: oklch(99.2% 0.002 250); } .ds-input { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; height: 2.5rem; padding: 0 12px; border: 1px solid color-mix(in oklch, oklch(22% 0.03 260) 20%, transparent); border-radius: 0.375rem; background: oklch(99.2% 0.002 250); } .ds-input svg { opacity: .6; flex-shrink: 0; } .ds-input:focus-within { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; } .ds-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 0.875rem; color: inherit; } .ds-kbd { font: inherit; font-size: 0.75rem; padding: 0 6px; border: 1px solid oklch(90.5% 0.008 250); border-bottom-width: 2px; border-radius: 0.25rem; } .ds-join { display: inline-flex; } .ds-seg { height: 2.5rem; padding: 0 16px; border: 1px solid oklch(96.4% 0.005 250); background: oklch(96.4% 0.005 250); color: oklch(22% 0.03 260); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1), color .2s; } .ds-seg:first-child { border-radius: 0.375rem 0 0 0.375rem; } .ds-seg:last-child { border-radius: 0 0.375rem 0.375rem 0; } .ds-seg:hover { background: oklch(90.5% 0.008 250); } .ds-seg[aria-pressed=\"true\"] { background: oklch(26% 0.045 262); border-color: oklch(26% 0.045 262); color: oklch(99% 0.002 250); } .ds-seg:active { transform: scale(0.97); } .ds-seg:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; position: relative; }"
+    },
+    {
+      "name": "Month Band",
+      "kind": "custom",
+      "refersTo": "month-band",
+      "description": "Signature sticky heading in the month's guide colour; full-bleed on a phone.",
+      "html": "<h3 class=\"ds-band\"><span class=\"ds-band-title\">December</span><span class=\"ds-band-count\">16 films</span></h3>",
+      "css": ".ds-band { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 16px; background: oklch(58% 0.19 18); color: oklch(100% 0 0); } .ds-band-title { font-stretch: 72%; font-weight: 800; font-size: 1.125rem; line-height: 1; letter-spacing: 0.02em; text-transform: uppercase; } .ds-band-count { font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Showing Now Band",
+      "kind": "custom",
+      "refersTo": "showing-now-band",
+      "description": "Neutral disclosure band for older films still showing; collapsed by default.",
+      "html": "<button type=\"button\" class=\"ds-now\" aria-expanded=\"false\"><span class=\"ds-band-title\">Showing now</span><span class=\"ds-now-count\">10 films<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg></span></button>",
+      "css": ".ds-now { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; color: oklch(22% 0.03 260); display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 16px; border: 0; background: oklch(96.4% 0.005 250); text-align: left; cursor: pointer; transition: background-color 150ms; } .ds-now:hover { background: oklch(90.5% 0.008 250); } .ds-now:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; } .ds-band-title { font-stretch: 72%; font-weight: 800; font-size: 1.125rem; line-height: 1; letter-spacing: 0.02em; text-transform: uppercase; } .ds-now-count { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-now svg { transition: transform 200ms; } .ds-now[aria-expanded=\"true\"] svg { transform: rotate(180deg); }"
+    },
+    {
+      "name": "Date Gutter with Film Rows",
+      "kind": "custom",
+      "refersTo": "date-gutter",
+      "description": "Signature listing: condensed numeral and day label, then the films opening that day, divided by rules.",
+      "html": "<ol class=\"ds-days\"><li class=\"ds-day\"><div class=\"ds-gutter\"><span class=\"ds-date\">18</span><span class=\"ds-dow\">Fri</span></div><ul class=\"ds-films\"><li class=\"ds-row\"><button type=\"button\" class=\"ds-row-open\"><span class=\"ds-poster\"></span><span><span class=\"ds-title\">Dune: Part Three</span><span class=\"ds-meta\">12A · 2h 30m · <span class=\"ds-ok\">Bookable</span></span></span></button><button type=\"button\" class=\"ds-star\" aria-pressed=\"false\" aria-label=\"Star Dune: Part Three\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button></li><li class=\"ds-row\"><button type=\"button\" class=\"ds-row-open\"><span class=\"ds-poster\"></span><span><span class=\"ds-title\">Home Alone</span><span class=\"ds-meta\">PG · 1h 43m</span><span class=\"ds-tag\">Back on the big screen · 1990</span></span></button><button type=\"button\" class=\"ds-star\" aria-pressed=\"true\" aria-label=\"Unstar Home Alone\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button></li></ul></li></ol>",
+      "css": ".ds-days { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; color: oklch(22% 0.03 260); margin: 0; padding: 0; list-style: none; } .ds-day { display: grid; grid-template-columns: 3rem minmax(0, 1fr); border-bottom: 1px solid oklch(90.5% 0.008 250); } .ds-gutter { padding-top: 12px; } .ds-date { display: block; font-stretch: 68%; font-weight: 800; font-size: 1.875rem; font-variant-numeric: tabular-nums; line-height: 0.9; letter-spacing: -0.01em; } .ds-dow { display: block; margin-top: 4px; font-stretch: 80%; font-weight: 600; font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in oklch, oklch(22% 0.03 260) 70%, transparent); } .ds-films { margin: 0; padding: 0; list-style: none; } .ds-films > li + li { border-top: 1px solid oklch(90.5% 0.008 250); } .ds-row { display: flex; align-items: center; gap: 4px; list-style: none; } .ds-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; margin-left: -6px; padding: 8px 6px; border: 0; border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms; } .ds-row-open:hover { background: oklch(96.4% 0.005 250); } .ds-row-open:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; } .ds-poster { background: oklch(96.4% 0.005 250); box-shadow: inset 0 0 0 1px color-mix(in oklch, oklch(22% 0.03 260) 10%, transparent); width: 40px; height: 60px; border-radius: 0.25rem; flex-shrink: 0; display: block; } .ds-title { display: block; font-weight: 600; font-size: 1rem; line-height: 1.375; } .ds-meta { display: block; margin-top: 2px; font-size: 0.875rem; line-height: 1.25rem; color: color-mix(in oklch, oklch(22% 0.03 260) 70%, transparent); } .ds-ok { font-weight: 600; color: oklch(50% 0.13 152); } .ds-tag { display: block; margin-top: 2px; font-size: 0.875rem; line-height: 1.25rem; font-weight: 650; color: oklch(55% 0.108 230); } .ds-star { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border: 1px solid transparent; border-radius: 0.375rem; background: transparent; color: oklch(22% 0.03 260); cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-star svg { fill: none; transition: transform 160ms cubic-bezier(0.16,1,0.3,1), fill 160ms ease-out; } .ds-star[aria-pressed=\"true\"] svg { fill: currentColor; } .ds-star:hover { background: oklch(96.4% 0.005 250); } .ds-star:active svg { transform: scale(0.86); } .ds-star:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; }"
+    },
+    {
+      "name": "Star Toggle",
+      "kind": "button",
+      "refersTo": "star-toggle",
+      "description": "44px ghost square; ink outline star when off, filled when on, press scales the glyph.",
+      "html": "<span style=\"display:inline-flex;gap:8px\"><button type=\"button\" class=\"ds-star\" aria-pressed=\"false\" aria-label=\"Star Werwulf\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button><button type=\"button\" class=\"ds-star\" aria-pressed=\"true\" aria-label=\"Unstar Werwulf\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button></span>",
+      "css": ".ds-star { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border: 1px solid transparent; border-radius: 0.375rem; background: transparent; color: oklch(22% 0.03 260); cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-star svg { fill: none; transition: transform 160ms cubic-bezier(0.16,1,0.3,1), fill 160ms ease-out; } .ds-star[aria-pressed=\"true\"] svg { fill: currentColor; } .ds-star:hover { background: oklch(96.4% 0.005 250); } .ds-star:active svg { transform: scale(0.86); } .ds-star:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; }"
+    },
+    {
+      "name": "Starred Rail Item",
+      "kind": "card",
+      "refersTo": "button-book",
+      "description": "A starred film with its status; bookable items gain a small green Book button.",
+      "html": "<ul class=\"ds-rail\"><li class=\"ds-rail-item\"><button type=\"button\" class=\"ds-rail-open\"><span class=\"ds-rail-poster\"></span><span><span class=\"ds-title\">Avengers: Doomsday</span><span class=\"ds-meta\"><span class=\"ds-ok\">Bookable</span></span></span></button><a class=\"ds-book\" href=\"#\">Book</a><button type=\"button\" class=\"ds-star\" aria-pressed=\"true\" aria-label=\"Unstar Avengers: Doomsday\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button></li><li class=\"ds-rail-item\"><button type=\"button\" class=\"ds-rail-open\"><span class=\"ds-rail-poster\"></span><span><span class=\"ds-title\">Werwulf</span><span class=\"ds-meta\">Waiting · opens Fri 1 Jan</span></span></button><button type=\"button\" class=\"ds-star\" aria-pressed=\"true\" aria-label=\"Unstar Werwulf\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg></button></li></ul>",
+      "css": ".ds-rail { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; color: oklch(22% 0.03 260); margin: 0; padding: 0; list-style: none; } .ds-rail-item { display: flex; align-items: center; gap: 4px; padding: 6px 0; border-bottom: 1px solid oklch(90.5% 0.008 250); } .ds-rail-item:last-child { border-bottom: 0; } .ds-rail-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; margin-left: -6px; padding: 6px; border: 0; border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms; } .ds-rail-open:hover { background: oklch(96.4% 0.005 250); } .ds-rail-open:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; } .ds-rail-poster { background: oklch(96.4% 0.005 250); box-shadow: inset 0 0 0 1px color-mix(in oklch, oklch(22% 0.03 260) 10%, transparent); width: 36px; height: 54px; border-radius: 0.25rem; flex-shrink: 0; display: block; } .ds-title { display: block; font-weight: 600; line-height: 1.375; } .ds-meta { display: block; margin-top: 2px; font-size: 0.875rem; color: color-mix(in oklch, oklch(22% 0.03 260) 70%, transparent); } .ds-ok { font-weight: 600; color: oklch(50% 0.13 152); } .ds-book { display: inline-flex; align-items: center; height: 2rem; padding: 0 12px; flex-shrink: 0; border-radius: 0.375rem; background: oklch(50% 0.13 152); color: oklch(100% 0 0); font-size: 0.875rem; font-weight: 600; text-decoration: none; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-book:hover { background: oklch(45% 0.13 152); } .ds-book:active { transform: scale(0.97); } .ds-book:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; } .ds-star { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border: 1px solid transparent; border-radius: 0.375rem; background: transparent; color: oklch(22% 0.03 260); cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-star svg { fill: none; transition: transform 160ms cubic-bezier(0.16,1,0.3,1), fill 160ms ease-out; } .ds-star[aria-pressed=\"true\"] svg { fill: currentColor; } .ds-star:hover { background: oklch(96.4% 0.005 250); } .ds-star:active svg { transform: scale(0.86); } .ds-star:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The details sheet's main action: Star and alert me, or Book now.",
+      "html": "<div class=\"ds-actions\"><button type=\"button\" class=\"ds-btn-primary\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/></svg>Star and alert me</button></div><div class=\"ds-actions\"><a class=\"ds-btn-primary\" href=\"#\">Book now<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/></svg></a></div>",
+      "css": ".ds-actions { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; display: flex; gap: 8px; padding: 16px; border-top: 1px solid oklch(90.5% 0.008 250); background: oklch(99.2% 0.002 250); } .ds-btn-primary { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; height: 2.5rem; padding: 0 16px; border: 1px solid oklch(26% 0.045 262); border-radius: 0.375rem; background: oklch(26% 0.045 262); color: oklch(99% 0.002 250); font: inherit; font-size: 0.875rem; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .2s cubic-bezier(0,0,.2,1); } .ds-btn-primary svg { fill: none; } .ds-btn-primary:hover { background: oklch(32% 0.045 262); } .ds-btn-primary:active { transform: scale(0.97); } .ds-btn-primary:focus-visible { outline: 2px solid oklch(22% 0.03 260); outline-offset: 2px; }"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Quiet confirmation at the bottom of the screen, above any open sheet.",
+      "html": "<div class=\"ds-toast\" role=\"status\"><span>Starred. Discord will ping you when it's bookable.</span></div>",
+      "css": ".ds-toast { font-family: \"Archivo\", ui-sans-serif, system-ui, \"Segoe UI\", sans-serif; display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 2rem); padding: 12px 16px; border-radius: 0.5rem; background: oklch(26% 0.045 262); color: oklch(99% 0.002 250); font-size: 0.875rem; box-shadow: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); transition: opacity 200ms; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Programme Guide",
+    "overview": "Upcoming films read as a repertory cinema's printed listings: a dated timeline, a flat colour per month, and re-releases that announce themselves. The page is a planning surface for one person who either knows the title already or wants to scan what is coming, so the world is built from the furniture of a listings guide rather than a storefront: a narrow date gutter of condensed heavy numerals, full-bleed month bands, hairline rules between entries and small poster thumbnails that support the title instead of replacing it.\n\nBy day it is crisp paper-white with navy ink; at night it inverts to deep ink-navy with moonlight type, following the device setting. Colour is rationed. Each month owns one saturated guide colour, carried only by its band and its \"Back on the big screen\" tags. Green means bookable, amber means checks are failing, and everything else stays ink on paper. Hierarchy comes from Archivo's width and weight axes rather than from size jumps or a second typeface.\n\nIt rejects the category default of a dark streaming-app poster wall: no grid of posters, no glossy cards, no ambient glow. Rules do the work shadows usually do.",
+    "keyCharacteristics": [
+      "One self-hosted variable grotesque (Archivo), condensed and heavy for dates, bands and the wordmark, normal width for everything else.",
+      "A date gutter of condensed numerals as the signature move.",
+      "Twelve month guide colours, each used only for its own band and re-release tags.",
+      "Flat surfaces (daisyUI depth 0, no noise) separated by 1px rules.",
+      "Small radii: 4px selectors and posters, 6px fields and buttons, 8px boxes.",
+      "Light and dark themes chosen by the device, never by a toggle."
+    ],
+    "rules": [
+      {
+        "name": "The One Colour a Month Rule",
+        "body": "A month's guide colour appears only on that month's band and on the re-release tags of films opening in that month; it never becomes a button, link, focus ring or background elsewhere.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Colour Rule",
+        "body": "Green is reserved for \"Bookable\" and the Book button, and amber for failing checks; a coloured word anywhere else is a defect.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink Star Rule",
+        "body": "The star is drawn in the text colour, an outline when off and filled when on, so starring never competes with the month colours.",
+        "section": "colors"
+      },
+      {
+        "name": "The Width Not Size Rule",
+        "body": "Display hierarchy comes from Archivo's width and weight axes; the largest type on the page is the 1.875rem date numeral, and no heading exceeds it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Figures Rule",
+        "body": "Counts, times and date numerals use tabular figures so columns of numbers hold still as data refreshes.",
+        "section": "typography"
+      },
+      {
+        "name": "The Rules Not Shadows Rule",
+        "body": "Rows, bands, the rail and the search row never take a shadow; if two things need separating, use a 1px Paper Rule or a step of tone.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** give each month exactly one guide colour through `[data-m]`, and use its `--band` only for the month band and its `--tag` only for \"Back on the big screen\" tags.",
+      "**Do** set every date in the condensed numeral (Archivo 800, width 68%, 1.875rem, tabular) in a 3rem gutter, widening to 3.5rem from 640px.",
+      "**Do** separate rows, dates and sections with 1px Paper Rule (oklch(90.5% 0.008 250)) or Night Rule (oklch(29% 0.03 262)) lines and steps of tone.",
+      "**Do** keep star toggles and other phone controls at 44px or larger.",
+      "**Do** keep text under 18px at 60% opacity or more of the ink colour (4.53:1 on Paper White); use 70% for metadata.",
+      "**Do** follow the device's light or dark setting through `prefers-color-scheme`, with `guide-light` as the default theme and `guide-dark` as the dark one.",
+      "**Do** use Lucide stroke icons (stroke width 2) from the inline sprite, at 16–20px.",
+      "**Do** honour reduced motion: every transition and animation collapses to 0.01ms."
+    ],
+    "donts": [
+      "**Don't** build a dark streaming-app poster wall: posters stay thumbnails beside titles, never a grid of artwork.",
+      "**Don't** use a month colour for buttons, links, focus rings, the \"Showing now\" band or any surface outside its own month.",
+      "**Don't** colour the star yellow or gold; it is always drawn in the ink colour.",
+      "**Don't** add shadows to rows, bands, the rail or the search row; shadows belong only to sheets and toasts.",
+      "**Don't** add a second typeface or a system display face; Archivo's width and weight axes carry the hierarchy.",
+      "**Don't** use radii larger than 8px (`--radius-box`) except on the status dot.",
+      "**Don't** use ODEON or any other cinema chain's branding or lookalike styling.",
+      "**Don't** add ratings, reviews, cast lists or other decoration to film rows; title, meta, status and the re-release tag are the whole row."
+    ]
+  }
+}

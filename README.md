@@ -20,12 +20,20 @@ the first time it has screenings there. The `ignore` regexes in
 
 ### Watchlist
 
-In `--loop` mode a small web page runs on port 8080. It lists upcoming films from
-ODEON's catalogue, with posters, so you can star the ones you care about. A starred
-film gets its own ⭐ Discord message when it first gets screenings, so it stands
-out. A switch on the page turns off alerts for other films. Picks are saved in
-`settings.json` beside `state.json`. The page has no login, so expose it only on a
-private network, for example behind a reverse proxy on Tailscale.
+In `--loop` mode a small web page runs on port 8080. It reads like a cinema
+listings guide: upcoming films from ODEON's catalogue, grouped by month and
+opening date, with posters. Star the ones you care about. A starred film gets its
+own ⭐ Discord message when it first gets screenings, so it stands out. Starring a
+film that is already bookable offers a Book now link instead. Settings on the page
+turn off alerts for other films, show opera and theatre events, and send a test
+message. Picks are saved in `settings.json` beside `state.json`. The page has no
+login, so expose it only on a private network, for example behind a reverse proxy
+on Tailscale.
+
+With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
+re-releases, such as an old film back for an anniversary, with the year it first
+came out, and can filter to just those. Lookups are cached in `tmdb-cache.json`
+beside `state.json`. Without a key everything else still works.
 
 If six checks in a row fail, it posts a warning. That is three hours at the
 default interval. When checks work again, it posts a recovery message.
@@ -50,15 +58,17 @@ profile) to be safe.
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
 | `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
+| `TMDB_API_KEY` | none | TMDB API key or read access token, for re-release detection. |
+| `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
 
 A `.env` file next to `package.json` is loaded if it exists.
 
 ## Running
 
 ```sh
-docker build -t showtime:0.2.0 .
+docker build -t showtime:0.3.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.2.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.3.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
@@ -68,4 +78,11 @@ or later and curl on your PATH:
 node src/main.mjs --dry-run   # one check; print, post nothing, save nothing
 node src/main.mjs             # one check
 node src/main.mjs --loop      # forever
+```
+
+The page's CSS is compiled from `src/ui/input.css` with Tailwind and daisyUI. The
+image does this itself. To run the page outside Docker, build it once:
+
+```sh
+npm ci && npm run build:css
 ```

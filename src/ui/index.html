@@ -1,1003 +1,126 @@
 <!doctype html>
 <html lang="en-GB">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f5f1ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#131114" media="(prefers-color-scheme: dark)">
-<meta name="referrer" content="no-referrer">
-<meta name="robots" content="noindex">
-<title>Showtime</title>
-<style>
-:root {
-  --bg: #f5f1ea;
-  --surface: #fffdf8;
-  --sunken: #ebe5db;
-  --ink: #1e1a1b;
-  --muted: #675d58;
-  --line: #ddd3c6;
-  --accent: #8c5000;
-  --accent-soft: rgba(160, 96, 0, .12);
-  --on-accent: #fffaf0;
-  --ok: #1b6a42;
-  --ok-soft: rgba(27, 106, 66, .12);
-  --note-bg: #f8ecd2;
-  --note-line: #e3cd9c;
-  --danger: #8f2d22;
-  --shadow: 0 1px 2px rgba(60, 40, 20, .06), 0 6px 20px rgba(60, 40, 20, .06);
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --pad: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #131114;
-    --surface: #1c191e;
-    --sunken: #0e0c0f;
-    --ink: #f2ece5;
-    --muted: #a89f99;
-    --line: #353037;
-    --accent: #f2b84b;
-    --accent-soft: rgba(242, 184, 75, .14);
-    --on-accent: #1b1405;
-    --ok: #86d5a6;
-    --ok-soft: rgba(134, 213, 166, .13);
-    --note-bg: #2a2315;
-    --note-line: #4a3d1f;
-    --danger: #a5392c;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .28);
-  }
-}
-
-*, *::before, *::after { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.45 var(--sans);
-  overflow-wrap: break-word;
-  -webkit-tap-highlight-color: transparent;
-}
-h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
-ul { list-style: none; }
-button, input { font: inherit; color: inherit; }
-button { cursor: pointer; }
-a { color: var(--accent); text-underline-offset: 3px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.vh {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
-}
-.wrap { max-width: 1180px; margin: 0 auto; padding-inline: var(--pad); }
-
-/* Masthead */
-.masthead { padding-top: max(22px, env(safe-area-inset-top)); padding-bottom: 18px; border-bottom: 1px solid var(--line); }
-.eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
-h1 { font: 600 clamp(1.6rem, 1.2rem + 2vw, 2.3rem)/1.15 var(--serif); letter-spacing: -.01em; margin-top: 4px; text-wrap: balance; }
-.checked { margin-top: 6px; font-size: 14px; color: var(--muted); }
-.note {
-  margin-top: 12px; padding: 10px 12px; font-size: 14px;
-  background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 10px;
-}
-
-/* Loading / error gate */
-.gate { padding: 72px 0; text-align: center; }
-.gate-title { font: 600 1.25rem/1.3 var(--serif); }
-.gate-detail { margin: 8px auto 0; max-width: 34ch; color: var(--muted); font-size: 15px; }
-.dots { display: inline-flex; gap: 6px; margin-bottom: 18px; }
-.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-.dots i:nth-child(2) { animation-delay: .15s; }
-.dots i:nth-child(3) { animation-delay: .3s; }
-@keyframes pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 0 18px; border-radius: 10px;
-  border: 1px solid var(--line); background: var(--surface); font-weight: 600;
-}
-.gate .btn { margin-top: 18px; }
-
-/* Sections */
-section { padding-top: 28px; }
-.section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
-h2 { font: 600 1.3rem/1.2 var(--serif); }
-h2:focus { outline: none; }
-.count { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.empty { color: var(--muted); font-size: 15px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; }
-
-/* Posters */
-.poster {
-  position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 8px;
-  background: linear-gradient(160deg, var(--sunken), var(--line));
-}
-.poster-letter {
-  position: absolute; inset: 0; display: grid; place-items: center;
-  font: 600 2rem/1 var(--serif); color: var(--muted); opacity: .55; text-transform: uppercase;
-}
-.poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-
-/* Shared "whole card opens details" hit area */
-.hit {
-  display: block; width: 100%; padding: 0; border: 0; background: none;
-  text-align: left; font: inherit; color: inherit;
-}
-.hit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.hit:focus-visible { outline: none; }
-.hit:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* Watching rows */
-.rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; }
-.row {
-  position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) 44px; gap: 12px; align-items: center;
-  padding: 10px 8px 10px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-}
-.row .poster { border-radius: 6px; }
-.row .poster-letter { font-size: 1.3rem; }
-.row-title { font: 600 1rem/1.25 var(--sans); }
-.row.is-removed .poster, .row.is-removed .row-title { opacity: .55; }
-.status { margin-top: 3px; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
-.pill {
-  display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px;
-  font-size: 12px; font-weight: 700; letter-spacing: .02em;
-  color: var(--ok); background: var(--ok-soft);
-}
-.status .when { color: var(--ink); white-space: nowrap; }
-.ext {
-  position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px;
-  min-height: 44px; font-size: 14px; font-weight: 600;
-}
-.row .ext { margin-bottom: -10px; }
-.ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ext .ico { width: 15px; height: 15px; }
-
-/* Watch toggles */
-.watch {
-  position: relative; z-index: 1;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 44px; border-radius: 10px;
-  border: 1px solid var(--line); background: var(--surface);
-  font-size: 14px; font-weight: 600;
-  transition: background-color .15s, border-color .15s, color .15s;
-}
-.watch .ico { color: var(--accent); }
-.watch[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.watch[aria-pressed="true"] .ico { fill: currentColor; }
-.watch.is-icon { width: 44px; padding: 0; border-color: transparent; background: none; }
-.watch.is-icon .ico { width: 24px; height: 24px; }
-.watch.is-big { width: 100%; min-height: 48px; font-size: 16px; }
-.watch.is-big[aria-pressed="false"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.watch.is-big[aria-pressed="false"] .ico { color: inherit; }
-@media (hover: hover) {
-  .watch:hover, .btn:hover { border-color: var(--accent); }
-  .watch.is-icon:hover { background: var(--accent-soft); border-color: transparent; }
-  .card:hover .poster img { filter: brightness(1.06); }
-}
-
-/* Alerts setting */
-.setting {
-  display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 12px 14px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
-}
-.setting-text { flex: 1; min-width: 0; }
-.setting-title { display: block; font-weight: 600; line-height: 1.3; }
-.setting-hint { display: block; margin-top: 2px; font-size: 13.5px; color: var(--muted); }
-.switch-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch {
-  flex: none; position: relative; width: 52px; height: 32px; border-radius: 999px;
-  background: var(--sunken); border: 1px solid var(--line); transition: background-color .15s, border-color .15s;
-}
-.switch::after {
-  content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
-  background: var(--muted); transition: transform .15s, background-color .15s;
-}
-.switch-input:checked + .switch { background: var(--accent); border-color: var(--accent); }
-.switch-input:checked + .switch::after { transform: translateX(20px); background: var(--on-accent); }
-.switch-input:focus-visible + .switch { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* Search */
-.search { position: relative; max-width: 460px; }
-.search .ico { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.search input {
-  width: 100%; height: 46px; padding: 0 14px 0 42px; font-size: 16px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-  -webkit-appearance: none; appearance: none;
-}
-.search input::placeholder { color: var(--muted); opacity: 1; }
-.search input:focus-visible { outline-offset: 0; border-color: var(--accent); }
-
-/* Coming soon grid */
-.month h3 {
-  position: sticky; top: 0; z-index: 2; margin-top: 12px; padding: 12px 0 10px;
-  background: var(--bg);
-  font: 700 12px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
-}
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 18px 10px; }
-.card { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 8px; }
-.card-title { margin-top: 8px; font: 600 13.5px/1.25 var(--sans); }
-.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.card-date { margin-top: 3px; font-size: 12.5px; color: var(--muted); }
-.card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 3px; font-size: 12px; color: var(--muted); min-height: 18px; }
-.cert { padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 1.45; }
-.card-foot { margin-top: auto; padding-top: 8px; }
-.card-foot .watch { width: 100%; }
-@media (min-width: 600px) {
-  .grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 24px 16px; }
-  .card-title { font-size: 15px; }
-  .card-date { font-size: 13.5px; }
-  .card-meta { font-size: 13px; }
-}
-@media (min-width: 1000px) {
-  .grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 28px 20px; }
-}
-
-footer { padding: 36px 0 calc(40px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; }
-
-/* Details sheet */
-dialog {
-  width: min(100%, 560px); max-width: 100%; max-height: 88vh; max-height: min(88dvh, 760px);
-  margin: auto auto 0; padding: 0; border: 0; border-radius: 18px 18px 0 0;
-  background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
-  overflow: auto; overscroll-behavior: contain;
-}
-dialog::backdrop { background: rgba(12, 9, 12, .62); }
-dialog[open] { animation: sheet .2s ease-out; }
-@keyframes sheet { from { transform: translateY(16px); opacity: 0; } }
-@media (min-width: 620px) { dialog { margin: auto; border-radius: 18px; } }
-.dlg { position: relative; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
-.dlg-close {
-  position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center;
-  border: 0; border-radius: 50%; background: none; color: var(--muted);
-}
-.dlg-top { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
-.dlg-top h2 { padding-right: 36px; font-size: 1.35rem; text-wrap: balance; }
-.dlg-meta { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: var(--muted); }
-.dlg .status { margin-top: 10px; font-size: 14.5px; }
-.synopsis { margin-top: 16px; font-size: 15.5px; line-height: 1.5; }
-.dlg .watch { margin-top: 18px; }
-.links { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 6px; }
-
-/* Toast (visual twin of the live region) */
-#toast {
-  position: fixed; inset: auto 0 calc(18px + env(safe-area-inset-bottom)) 0;
-  width: fit-content; max-width: min(92vw, 440px); margin: 0 auto; padding: 10px 16px;
-  border: 0; border-radius: 14px; background: var(--ink); color: var(--bg);
-  font-size: 14.5px; line-height: 1.35; text-align: center; box-shadow: var(--shadow);
-  pointer-events: none; z-index: 10; overflow: visible;
-}
-#toast.is-error { background: var(--danger); color: #fff; }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Showtime</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbfcfe" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090f1a" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body class="min-h-dvh bg-base-100 font-sans text-base-content antialiased">
+  <!-- Icons: Lucide (ISC licence) -->
+  <svg class="hidden" aria-hidden="true">
+    <symbol id="i-star" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  </svg>
 
-<header class="masthead wrap">
-  <p class="eyebrow">Showtime</p>
-  <h1 id="cinema">Film watchlist</h1>
-  <p class="checked" id="checked" hidden></p>
-  <p class="note" id="last-error" hidden></p>
-</header>
+  <a href="#listings" class="btn btn-sm btn-neutral sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50">Skip to listings</a>
 
-<main class="wrap">
-  <div class="gate" id="gate" role="status">
-    <div class="dots" id="gate-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-    <p class="gate-title" id="gate-title">Loading listings…</p>
-    <p class="gate-detail" id="gate-detail"></p>
-    <button type="button" class="btn" id="gate-retry" hidden>Try again</button>
+  <header class="border-b border-base-300">
+    <div class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <h1 class="wordmark text-[1.5rem] leading-none">Showtime</h1>
+      <p id="cinema" class="min-w-0 truncate pt-0.5 text-sm text-base-content/70"></p>
+      <span class="indicator ml-auto">
+        <span id="health-dot" class="indicator-item status status-warning mr-2 mt-2 hidden" aria-hidden="true"></span>
+        <button id="open-settings" type="button" class="btn btn-ghost btn-square" aria-label="Settings" aria-haspopup="dialog">
+          <svg class="size-5" aria-hidden="true"><use href="#i-settings"/></svg>
+        </button>
+      </span>
+    </div>
+  </header>
+
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-x-14">
+    <div id="searchbar" class="sticky top-0 z-20 -mx-4 bg-base-100 px-4 py-3 sm:-mx-6 sm:px-6 lg:col-start-2 lg:row-start-1 lg:mx-0 lg:px-0 lg:pt-6">
+      <div class="flex items-center gap-2">
+        <label class="input min-w-0 flex-1">
+          <svg class="size-4 shrink-0 opacity-60" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="q" type="search" class="min-w-0 grow" placeholder="Search films" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search films">
+          <button id="clear-q" type="button" class="btn btn-ghost btn-xs btn-square hidden" aria-label="Clear search">
+            <svg class="size-4" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+          <kbd id="slash-hint" class="kbd kbd-sm hidden lg:inline-flex" aria-hidden="true">/</kbd>
+        </label>
+        <div id="filter" class="join hidden" role="group" aria-label="Show">
+          <button type="button" class="seg btn join-item" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="seg btn join-item" data-filter="rere" aria-pressed="false">Re-releases</button>
+        </div>
+      </div>
+    </div>
+
+    <aside id="rail" data-zone="rail" tabindex="-1" aria-labelledby="starred-h" class="pb-4 pt-1 outline-none lg:sticky lg:top-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:max-h-dvh lg:self-start lg:overflow-y-auto lg:pb-8 lg:pt-7">
+      <div id="notice"></div>
+      <div class="flex items-baseline justify-between gap-3">
+        <h2 id="starred-h" class="text-[0.9375rem] font-bold">Starred <span id="starred-count" class="ml-1 font-medium text-base-content/60 tabular-nums"></span></h2>
+        <span id="starred-checked" class="text-sm text-base-content/60 tabular-nums lg:hidden"></span>
+      </div>
+      <ul id="starred" class="mt-1"></ul>
+      <p id="rail-status" class="mt-6 hidden text-xs text-base-content/60 tabular-nums lg:block"></p>
+    </aside>
+
+    <main id="listings" data-zone="timeline" tabindex="-1" class="pb-28 outline-none lg:col-start-2 lg:row-start-2">
+      <h2 id="listings-h" class="sr-only">Listings</h2>
+      <div id="timeline" aria-busy="true">
+        <div class="space-y-3 pt-2" aria-hidden="true">
+          <div class="skeleton h-8 w-full rounded-sm"></div>
+          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-2/3"></div><div class="skeleton h-3 w-1/3"></div></div></div>
+          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-1/2"></div><div class="skeleton h-3 w-1/4"></div></div></div>
+          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-3/5"></div><div class="skeleton h-3 w-1/3"></div></div></div>
+        </div>
+      </div>
+    </main>
   </div>
-  <noscript><p class="empty">Showtime needs JavaScript to show your watchlist.</p></noscript>
 
-  <div id="app" hidden>
-    <section aria-labelledby="watching-title" data-anchor="s:watching">
-      <div class="section-head">
-        <h2 id="watching-title" tabindex="-1">Watching</h2>
-        <span class="count" id="watching-count"></span>
+  <dialog id="details" data-zone="details" class="modal modal-bottom sm:modal-middle" aria-labelledby="d-title">
+    <div id="d-body" class="modal-box max-h-[88dvh] p-0 sm:max-w-lg"></div>
+  </dialog>
+
+  <dialog id="settings" class="modal modal-bottom sm:modal-middle" aria-labelledby="s-title">
+    <div class="modal-box sm:max-w-md">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="s-title" class="text-lg font-bold">Settings</h2>
+        <button type="button" class="btn btn-ghost btn-sm btn-square -mr-2" data-close aria-label="Close">
+          <svg class="size-5" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
       </div>
-      <p class="empty" id="watching-empty" hidden>Nothing picked yet. Tap Watch on a film below and Showtime will post to Discord as soon as it gets screenings.</p>
-      <ul class="rows" id="watching-list" data-scope data-fallback="watching-title"></ul>
-    </section>
-
-    <section aria-labelledby="alerts-title" data-anchor="s:alerts">
-      <div class="section-head"><h2 id="alerts-title">Alerts</h2></div>
-      <label class="setting" for="alert-all">
-        <span class="setting-text">
-          <span class="setting-title" id="alert-all-title">Also alert me about every other new film</span>
-          <span class="setting-hint" id="alert-all-hint">When this is off, only the films you’re watching send an alert.</span>
-        </span>
-        <input class="switch-input" type="checkbox" role="switch" id="alert-all"
-               aria-labelledby="alert-all-title" aria-describedby="alert-all-hint">
-        <span class="switch" aria-hidden="true"></span>
-      </label>
-    </section>
-
-    <section aria-labelledby="coming-title" data-anchor="s:coming">
-      <div class="section-head">
-        <h2 id="coming-title">Coming soon</h2>
-        <span class="count" id="coming-count" aria-live="polite"></span>
+      <div class="mt-2 divide-y divide-base-300">
+        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
+          <span>
+            <span class="block font-semibold">Alert for every new film</span>
+            <span class="mt-0.5 block text-sm text-base-content/70">Starred films always alert. Turn this off to hear only about the ones you star.</span>
+          </span>
+          <input id="s-alertAll" type="checkbox" class="toggle mt-0.5 shrink-0">
+        </label>
+        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
+          <span>
+            <span class="block font-semibold">Show events</span>
+            <span class="mt-0.5 block text-sm text-base-content/70">Opera, ballet, theatre and exhibition broadcasts. Search always finds them.</span>
+          </span>
+          <input id="s-showEvents" type="checkbox" class="toggle mt-0.5 shrink-0">
+        </label>
+        <div class="flex items-start justify-between gap-4 py-4">
+          <span>
+            <span class="block font-semibold">Discord</span>
+            <span class="mt-0.5 block text-sm text-base-content/70">Send a test message to check alerts arrive.</span>
+          </span>
+          <button id="test-alert" type="button" class="btn btn-sm shrink-0">Send test</button>
+        </div>
       </div>
-      <div class="search">
-        <label class="vh" for="search">Search coming soon films by title</label>
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>
-        <input type="search" id="search" placeholder="Search by title" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-      </div>
-      <div id="coming-groups" data-scope data-fallback="search"></div>
-      <p class="empty" id="coming-empty" hidden style="margin-top:16px"></p>
-    </section>
-  </div>
-</main>
-
-<footer class="wrap" id="foot" hidden>Showtime posts to Discord when a film first gets screenings. Book in the ODEON app.</footer>
-
-<dialog id="dlg" aria-labelledby="dlg-title">
-  <div class="dlg" id="dlg-body" data-scope data-fallback="dlg-close"></div>
-</dialog>
-
-<div class="vh" id="live" role="status" aria-live="polite"></div>
-<div id="toast" popover="manual" aria-hidden="true"></div>
-
-<script>
-(() => {
-  'use strict';
-
-  const REFRESH_MS = 5 * 60 * 1000;
-  const WARMUP_RETRY_MS = 3000;
-  const ERROR_RETRY_MS = 8000;
-  const REQUEST_TIMEOUT_MS = 15000;
-
-  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const ICONS = {
-    star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z',
-    out: 'M8 16 16 8M9.5 8H16v6.5',
-    close: 'M6 6l12 12M18 6 6 18',
-  };
-
-  const $ = (id) => document.getElementById(id);
-  const ui = {
-    cinema: $('cinema'), checked: $('checked'), lastError: $('last-error'),
-    gate: $('gate'), gateDots: $('gate-dots'), gateTitle: $('gate-title'), gateDetail: $('gate-detail'), gateRetry: $('gate-retry'),
-    app: $('app'), foot: $('foot'),
-    watchingList: $('watching-list'), watchingEmpty: $('watching-empty'), watchingCount: $('watching-count'),
-    alertAll: $('alert-all'),
-    search: $('search'), comingGroups: $('coming-groups'), comingEmpty: $('coming-empty'), comingCount: $('coming-count'),
-    dlg: $('dlg'), dlgBody: $('dlg-body'),
-    live: $('live'), toast: $('toast'),
-  };
-
-  const state = {
-    data: null,        // last good api/films response (films normalised)
-    query: '',
-    openKey: null,     // film shown in the details sheet
-    stale: false,      // a background refresh failed; showing older data
-  };
-  const syncing = new Map();   // film key -> { confirmed } while a watch POST is in flight
-  let settingSync = null;      // { confirmed } while a settings POST is in flight
-  let mutations = 0;           // bumped on every local change, to discard overlapping refreshes
-  let loading = false;
-  let loadTimer = 0;
-  let toastTimer = 0;
-  let liveTimer = 0;
-
-  /* ---------- small helpers ---------- */
-
-  function el(tag, attrs, ...kids) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v == null || v === false) continue;
-      if (k === 'class') node.className = v;
-      else if (k === 'dataset') Object.assign(node.dataset, v);
-      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-      else node.setAttribute(k, v === true ? '' : String(v));
-    }
-    for (const kid of kids.flat()) {
-      if (kid == null || kid === false || kid === '') continue;
-      node.append(kid);               // strings become text nodes, never HTML
-    }
-    return node;
-  }
-
-  function icon(name) {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('class', 'ico');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', ICONS[name]);
-    svg.append(path);
-    return svg;
-  }
-
-  const str = (v) => (typeof v === 'string' ? v.trim() : '');
-  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-
-  // Third-party data: only ever link or load plain http(s) URLs.
-  function safeUrl(value) {
-    if (typeof value !== 'string' || !value) return null;
-    try {
-      const u = new URL(value, location.href);
-      return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
-    } catch { return null; }
-  }
-
-  function parseDay(value) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof value === 'string' ? value : '');
-    if (!m) return null;
-    const d = new Date(+m[1], +m[2] - 1, +m[3]);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  function startOfToday() {
-    const n = new Date();
-    return new Date(n.getFullYear(), n.getMonth(), n.getDate());
-  }
-
-  // "Fri 1 Jan", plus the year when it isn't the current one.
-  function fmtDay(value, opts) {
-    const d = parseDay(value);
-    if (!d) return '';
-    const weekday = !opts || opts.weekday !== false;
-    const year = opts && 'year' in opts ? opts.year : d.getFullYear() !== new Date().getFullYear();
-    return (weekday ? DAYS[d.getDay()] + ' ' : '') + d.getDate() + ' ' + MONTHS[d.getMonth()] + (year ? ' ' + d.getFullYear() : '');
-  }
-
-  // "23 Dec – 31 Dec", "28 Dec – 3 Jan 2027"
-  function fmtRange(first, last) {
-    const a = parseDay(first), b = parseDay(last);
-    if (!a && !b) return '';
-    if (!a || !b || a.getTime() === b.getTime()) return fmtDay(a ? first : last, { weekday: false });
-    const thisYear = new Date().getFullYear();
-    const showYearA = a.getFullYear() !== b.getFullYear() && a.getFullYear() !== thisYear;
-    return fmtDay(first, { weekday: false, year: showYearA }) + ' – ' + fmtDay(last, { weekday: false });
-  }
-
-  function fmtRuntime(mins) {
-    if (typeof mins !== 'number' || !Number.isFinite(mins) || mins <= 0) return '';
-    const h = Math.floor(mins / 60), m = Math.round(mins % 60);
-    return h ? h + 'h' + (m ? ' ' + m + 'm' : '') : m + 'm';
-  }
-
-  function fmtAgo(iso) {
-    const t = Date.parse(iso);
-    if (Number.isNaN(t)) return '';
-    const mins = Math.floor((Date.now() - t) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return mins + ' min ago';
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return hrs + ' hr ago';
-    const days = Math.floor(hrs / 24);
-    return days === 1 ? 'yesterday' : days + ' days ago';
-  }
-
-  function monthKey(film) {
-    return parseDay(film.releaseDate) ? film.releaseDate.slice(0, 7) : 'tba';
-  }
-
-  function monthLabel(key) {
-    if (key === 'tba') return 'Date to be announced';
-    const [y, m] = key.split('-').map(Number);
-    return MONTHS_LONG[m - 1] + (y !== new Date().getFullYear() ? ' ' + y : '');
-  }
-
-  // Case- and accent-insensitive matching ("arasinda" finds "Arasında").
-  function fold(s) {
-    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
-  }
-
-  /* ---------- data ---------- */
-
-  function normaliseFilm(raw) {
-    if (!raw || typeof raw !== 'object' || typeof raw.key !== 'string' || !raw.key) return null;
-    return {
-      key: raw.key,
-      title: str(raw.title) || raw.key,
-      releaseDate: str(raw.releaseDate) || null,
-      runtime: typeof raw.runtime === 'number' ? raw.runtime : null,
-      certificate: str(raw.certificate) || null,
-      synopsis: str(raw.synopsis),
-      poster: safeUrl(raw.poster),
-      trailer: safeUrl(raw.trailer),
-      url: safeUrl(raw.url),
-      watched: raw.watched === true,
-      status: raw.status === 'bookable' ? 'bookable' : 'upcoming',
-      firstDate: str(raw.firstDate) || null,
-      lastDate: str(raw.lastDate) || null,
-      removed: false,   // local only: un-watched while bookable, kept on screen so it can be undone
-    };
-  }
-
-  function applyData(data) {
-    const films = [];
-    const seen = new Set();
-    for (const raw of data.films) {
-      const film = normaliseFilm(raw);
-      if (film && !seen.has(film.key)) { seen.add(film.key); films.push(film); }
-    }
-    // The server drops a bookable film once it is un-watched. Keep ours until the page is reloaded.
-    if (state.data) {
-      for (const old of state.data.films) {
-        if (old.removed && !old.watched && !seen.has(old.key)) films.push(old);
-      }
-    }
-    state.data = {
-      cinema: str(data.cinema),
-      alertAll: data.alertAll === true,
-      checkedAt: str(data.checkedAt) || null,
-      lastError: str(data.lastError) || null,
-      films,
-    };
-    state.stale = false;
-    ui.gate.hidden = true;
-    ui.app.hidden = false;
-    ui.foot.hidden = false;
-    renderAll();
-  }
-
-  const findFilm = (key) => (state.data ? state.data.films.find((f) => f.key === key) : null);
-
-  function fetchWithTimeout(url, options) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
-    return fetch(url, { ...options, signal: ctrl.signal }).finally(() => clearTimeout(timer));
-  }
-
-  async function load() {
-    if (loading) return;
-    loading = true;
-    clearTimeout(loadTimer);
-    const startedAt = mutations;
-    let retryIn = REFRESH_MS;
-    try {
-      const res = await fetchWithTimeout('api/films', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-      if (res.status === 503) {
-        retryIn = WARMUP_RETRY_MS;
-        if (!state.data) showGate('warming');
-      } else if (!res.ok) {
-        throw new Error('HTTP ' + res.status);
-      } else {
-        const data = await res.json();
-        if (!data || !Array.isArray(data.films)) throw new Error('Unexpected response');
-        if (startedAt !== mutations || syncing.size || settingSync) retryIn = 1500;   // raced a local change; ask again
-        else applyData(data);
-      }
-    } catch {
-      if (state.data) {
-        state.stale = true;
-        renderHeader();
-        retryIn = 30000;
-      } else {
-        showGate('error');
-        retryIn = ERROR_RETRY_MS;
-      }
-    } finally {
-      loading = false;
-      if (!document.hidden) loadTimer = setTimeout(load, retryIn);
-    }
-  }
-
-  async function post(url, body) {
-    let res;
-    try {
-      res = await fetchWithTimeout(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch (err) {
-      throw new Error(err && err.name === 'AbortError' ? 'the request timed out' : 'can’t reach Showtime');
-    }
-    let payload = null;
-    try { payload = await res.json(); } catch { /* not JSON */ }
-    if (!res.ok || (payload && payload.ok === false)) {
-      const reason = payload && typeof payload.error === 'string' && payload.error.trim();
-      throw new Error(clip(reason || 'the server answered ' + res.status, 120));
-    }
-  }
-
-  /* ---------- announcements ---------- */
-
-  function say(message, isError) {
-    // Screen readers: re-set the text so a repeated message is announced again.
-    ui.live.textContent = '';
-    clearTimeout(liveTimer);
-    liveTimer = setTimeout(() => { ui.live.textContent = message; }, 60);
-
-    ui.toast.textContent = message;
-    ui.toast.classList.toggle('is-error', !!isError);
-    if (typeof ui.toast.showPopover === 'function') {
-      // Re-show so it sits above the details sheet in the top layer.
-      try { if (ui.toast.matches(':popover-open')) ui.toast.hidePopover(); ui.toast.showPopover(); } catch { /* ignore */ }
-    } else {
-      ui.toast.hidden = false;
-    }
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, isError ? 6500 : 3200);
-  }
-
-  function hideToast() {
-    if (typeof ui.toast.hidePopover === 'function') {
-      try { if (ui.toast.matches(':popover-open')) ui.toast.hidePopover(); } catch { /* ignore */ }
-    } else {
-      ui.toast.hidden = true;
-    }
-  }
-
-  /* ---------- actions ---------- */
-
-  async function toggleWatch(key, trigger) {
-    const film = findFilm(key);
-    if (!film) return;
-    mutations++;
-    let sync = syncing.get(key);
-    const alreadySending = !!sync;
-    if (!sync) { sync = { confirmed: film.watched, wasRemoved: film.removed }; syncing.set(key, sync); }
-
-    film.watched = !film.watched;                                  // optimistic
-    film.removed = !film.watched && film.status === 'bookable';
-    renderAll(trigger);
-    if (alreadySending) return;                                    // the running loop will catch up
-
-    try {
-      while (film.watched !== sync.confirmed) {
-        const want = film.watched;
-        await post('api/watch', { key, watched: want });
-        sync.confirmed = want;
-      }
-      syncing.delete(key);
-      say(film.watched ? 'Watching ' + film.title + '.' : 'Stopped watching ' + film.title + '.');
-    } catch (err) {
-      syncing.delete(key);
-      mutations++;
-      film.watched = sync.confirmed;
-      film.removed = sync.confirmed ? false : sync.wasRemoved;
-      renderAll();
-      say('Couldn’t save “' + clip(film.title, 40) + '”: ' + err.message + '. Nothing was changed.', true);
-    }
-  }
-
-  async function onAlertAllChange() {
-    if (!state.data) return;
-    mutations++;
-    if (settingSync) return;                                       // the running loop will catch up
-    const sync = settingSync = { confirmed: state.data.alertAll };
-    try {
-      while (ui.alertAll.checked !== sync.confirmed) {
-        const want = ui.alertAll.checked;
-        await post('api/settings', { alertAll: want });
-        sync.confirmed = want;
-      }
-      state.data.alertAll = sync.confirmed;
-      settingSync = null;
-      say(sync.confirmed ? 'You’ll be alerted about every new film.' : 'Alerts are now only for films you’re watching.');
-    } catch (err) {
-      settingSync = null;
-      mutations++;
-      ui.alertAll.checked = sync.confirmed;
-      state.data.alertAll = sync.confirmed;
-      say('Couldn’t save that setting: ' + err.message + '. Nothing was changed.', true);
-    }
-  }
-
-  function openDetails(key) {
-    if (!findFilm(key)) return;
-    state.openKey = key;
-    renderDialog();
-    if (!ui.dlg.open) {
-      if (typeof ui.dlg.showModal === 'function') ui.dlg.showModal();
-      else ui.dlg.setAttribute('open', '');
-    }
-    ui.dlg.scrollTop = 0;
-  }
-
-  function closeDetails() {
-    if (typeof ui.dlg.close === 'function' && ui.dlg.open) ui.dlg.close();
-    else { ui.dlg.removeAttribute('open'); onDialogClosed(); }
-  }
-
-  function onDialogClosed() {
-    const key = state.openKey;
-    state.openKey = null;
-    if (key == null) return;
-    // The opener may have been re-rendered (or moved sections) while the sheet was open.
-    for (const node of document.querySelectorAll('main [data-fid]')) {
-      if (node.dataset.fid === 'open:' + key) { node.focus({ preventScroll: true }); return; }
-    }
-  }
-
-  /* ---------- rendering ---------- */
-
-  function showGate(kind) {
-    ui.gate.hidden = false;
-    ui.app.hidden = true;
-    ui.foot.hidden = true;
-    if (kind === 'warming') {
-      ui.gateDots.hidden = false;
-      ui.gateTitle.textContent = 'Loading listings…';
-      ui.gateDetail.textContent = 'Showtime is running its first check of the cinema. This page will fill in by itself.';
-      ui.gateRetry.hidden = true;
-    } else if (kind === 'error') {
-      ui.gateDots.hidden = true;
-      ui.gateTitle.textContent = 'Can’t reach Showtime';
-      ui.gateDetail.textContent = 'Check that you’re connected to Tailscale. Trying again every few seconds.';
-      ui.gateRetry.hidden = false;
-    } else {
-      ui.gateDots.hidden = false;
-      ui.gateTitle.textContent = 'Loading listings…';
-      ui.gateDetail.textContent = '';
-      ui.gateRetry.hidden = true;
-    }
-  }
-
-  function poster(film) {
-    const box = el('span', { class: 'poster', 'aria-hidden': 'true' },
-      el('span', { class: 'poster-letter' }, (film.title.match(/[\p{L}\p{N}]/u) || ['?'])[0]));
-    if (film.poster) {
-      const img = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: 300, height: 450 });
-      img.addEventListener('error', () => img.remove(), { once: true });   // leaves the lettered placeholder
-      img.src = film.poster;
-      box.append(img);
-    }
-    return box;
-  }
-
-  function watchButton(film, variant) {
-    return el('button', {
-      type: 'button',
-      class: 'watch' + (variant ? ' is-' + variant : ''),
-      'aria-pressed': String(film.watched),
-      title: variant === 'icon' ? (film.watched ? 'Stop watching' : 'Watch') : null,
-      dataset: { fid: 'watch:' + film.key },
-      onclick: (e) => toggleWatch(film.key, e.currentTarget),
-    },
-      icon('star'),
-      el('span', { class: variant === 'icon' ? 'vh' : null }, film.watched ? 'Watching' : 'Watch'),
-      el('span', { class: 'vh' }, ' ' + film.title));
-  }
-
-  function extLink(href, label, film) {
-    return el('a', { class: 'ext', href, target: '_blank', rel: 'noopener noreferrer' },
-      label, el('span', { class: 'vh' }, ' for ' + film.title + ' (opens in a new tab)'), icon('out'));
-  }
-
-  function statusLine(film) {
-    const p = el('p', { class: 'status' });
-    if (film.status === 'bookable') {
-      const range = fmtRange(film.firstDate, film.lastDate);
-      p.append(el('span', { class: 'pill' }, 'Bookable'), ' ', range ? el('span', { class: 'when' }, range) : 'now');
-      if (film.removed) p.append(' · removed from your list');
-      return p;
-    }
-    const day = parseDay(film.releaseDate);
-    let text = film.watched ? 'Waiting for screenings' : 'No screenings here yet';
-    if (day) text += ' · ' + (day < startOfToday() ? 'released ' : 'releases ') + fmtDay(film.releaseDate);
-    p.append(text);
-    return p;
-  }
-
-  function metaBits(film, showTbc) {
-    const bits = [];
-    const cert = film.certificate;
-    if (cert && (showTbc || cert.toUpperCase() !== 'TBC')) {
-      bits.push(el('span', { class: 'cert' }, el('span', { class: 'vh' }, 'Certificate '), cert));
-    }
-    const runtime = fmtRuntime(film.runtime);
-    if (runtime) bits.push(el('span', null, runtime));
-    return bits;
-  }
-
-  function watchingRow(film) {
-    return el('li', { class: 'row' + (film.removed ? ' is-removed' : '') },
-      poster(film),
-      el('div', { class: 'row-body' },
-        el('h3', { class: 'row-title' },
-          el('button', { type: 'button', class: 'hit', dataset: { fid: 'open:' + film.key }, onclick: () => openDetails(film.key) }, film.title)),
-        statusLine(film),
-        film.status === 'bookable' && film.url ? extLink(film.url, 'ODEON page', film) : null),
-      watchButton(film, 'icon'));
-  }
-
-  function filmCard(film) {
-    return el('article', { class: 'card' },
-      poster(film),
-      el('h4', { class: 'card-title' },
-        el('button', { type: 'button', class: 'hit', dataset: { fid: 'open:' + film.key }, onclick: () => openDetails(film.key) },
-          el('span', { class: 'clamp' }, film.title))),
-      el('p', { class: 'card-date' }, fmtDay(film.releaseDate) || 'Date to be announced'),
-      el('p', { class: 'card-meta' }, metaBits(film, false)),
-      el('div', { class: 'card-foot' }, watchButton(film)));
-  }
-
-  function renderHeader() {
-    const d = state.data;
-    if (!d) return;
-    ui.cinema.textContent = d.cinema || 'Showtime';
-    document.title = d.cinema ? 'Showtime · ' + d.cinema : 'Showtime';
-
-    const ago = d.checkedAt ? fmtAgo(d.checkedAt) : '';
-    const parts = [];
-    if (ago) {
-      const when = new Date(d.checkedAt);
-      parts.push('Last checked ', el('time', { datetime: d.checkedAt, title: when.toLocaleString() }, ago));
-    } else {
-      parts.push('Not checked yet');
-    }
-    if (state.stale) parts.push(' · can’t reach Showtime, showing earlier listings');
-    ui.checked.replaceChildren(...parts);
-    ui.checked.hidden = false;
-
-    ui.lastError.hidden = !d.lastError;
-    ui.lastError.textContent = d.lastError
-      ? 'The latest check didn’t finish, so these listings may be a little behind. Showtime will try again. (' + clip(d.lastError, 200) + ')'
-      : '';
-  }
-
-  function renderWatching() {
-    const films = state.data.films;
-    const byDate = (a, b) => (a || '9999').localeCompare(b || '9999');
-    const watching = films.filter((f) => f.watched).sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'bookable' ? -1 : 1;
-      return a.status === 'bookable' ? byDate(a.firstDate, b.firstDate) : byDate(a.releaseDate, b.releaseDate);
-    });
-    const removed = films.filter((f) => !f.watched && f.removed);
-    ui.watchingList.replaceChildren(...watching.map(watchingRow), ...removed.map(watchingRow));
-    ui.watchingList.hidden = watching.length + removed.length === 0;
-    ui.watchingEmpty.hidden = watching.length + removed.length > 0;
-    ui.watchingCount.textContent = watching.length ? String(watching.length) : '';
-  }
-
-  function renderComing() {
-    const all = state.data.films.filter((f) => !f.watched && !f.removed && f.status !== 'bookable');
-    const q = fold(state.query.trim());
-    const shown = q ? all.filter((f) => fold(f.title).includes(q)) : all;
-
-    const groups = new Map();                       // insertion order = API order (by release date)
-    for (const film of shown) {
-      const key = monthKey(film);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(film);
-    }
-    const keys = [...groups.keys()].sort((a, b) => (a === 'tba') - (b === 'tba') || a.localeCompare(b));
-    ui.comingGroups.replaceChildren(...keys.map((key) =>
-      el('div', { class: 'month', dataset: { anchor: 'm:' + key } },
-        el('h3', null, monthLabel(key)),
-        el('div', { class: 'grid' }, groups.get(key).map(filmCard)))));
-
-    ui.comingCount.textContent = q
-      ? shown.length + ' of ' + all.length
-      : all.length + (all.length === 1 ? ' film' : ' films');
-    if (shown.length) {
-      ui.comingEmpty.hidden = true;
-    } else {
-      ui.comingEmpty.hidden = false;
-      ui.comingEmpty.textContent = q
-        ? 'No upcoming films match “' + clip(state.query.trim(), 40) + '”.'
-        : all.length === 0 && state.data.films.length
-          ? 'You’re watching everything that’s been announced.'
-          : 'No upcoming films are listed right now.';
-    }
-  }
-
-  function renderDialog() {
-    if (state.openKey == null) return;
-    const film = findFilm(state.openKey);
-    if (!film) { closeDetails(); return; }
-    const links = [
-      film.url ? extLink(film.url, 'ODEON page', film) : null,
-      film.trailer ? extLink(film.trailer, 'Trailer', film) : null,
-    ].filter(Boolean);
-    const date = fmtDay(film.releaseDate);
-    ui.dlgBody.replaceChildren(
-      el('button', { type: 'button', class: 'dlg-close', id: 'dlg-close', 'aria-label': 'Close', onclick: closeDetails }, icon('close')),
-      el('div', { class: 'dlg-top' },
-        poster(film),
-        el('div', null,
-          el('h2', { id: 'dlg-title' }, film.title),
-          el('p', { class: 'dlg-meta' }, date ? el('span', null, date) : null, metaBits(film, true)),
-          statusLine(film))),
-      film.synopsis ? el('p', { class: 'synopsis' }, film.synopsis) : null,
-      watchButton(film, 'big'),
-      links.length ? el('p', { class: 'links' }, links) : null);
-  }
-
-  // Keep keyboard focus sensible when the focused control is re-rendered or its film moves section.
-  function captureFocus() {
-    const active = document.activeElement;
-    const fid = active && active.dataset && active.dataset.fid;
-    const scope = fid && active.closest('[data-scope]');
-    if (!scope) return null;
-    const kind = fid.slice(0, fid.indexOf(':') + 1);
-    const order = [...scope.querySelectorAll('[data-fid]')].map((n) => n.dataset.fid).filter((f) => f.startsWith(kind));
-    return { scope, fid, order, index: order.indexOf(fid) };
-  }
-
-  function restoreFocus(saved) {
-    if (!saved) return;
-    const byFid = new Map();
-    for (const node of saved.scope.querySelectorAll('[data-fid]')) byFid.set(node.dataset.fid, node);
-    const candidates = [saved.fid, ...saved.order.slice(saved.index + 1), ...saved.order.slice(0, saved.index).reverse()];
-    for (const fid of candidates) {
-      const node = byFid.get(fid);
-      if (node) { node.focus({ preventScroll: true }); return; }
-    }
-    const fallback = $(saved.scope.dataset.fallback);
-    if (fallback) fallback.focus({ preventScroll: true });
-  }
-
-  // Films hop between sections; hold what the user is looking at in place while they do.
-  // Prefers the anchors around the control that was used, then whatever is on screen.
-  function captureScroll(trigger) {
-    const marks = [];
-    const add = (node) => {
-      if (!marks.some((m) => m.id === node.dataset.anchor)) marks.push({ id: node.dataset.anchor, top: node.getBoundingClientRect().top });
-    };
-    for (let n = trigger && trigger.closest('[data-anchor]'); n; n = n.parentElement && n.parentElement.closest('[data-anchor]')) add(n);
-    const visible = [...document.querySelectorAll('[data-anchor]')].filter((node) => {
-      const r = node.getBoundingClientRect();
-      return r.bottom > 0 && r.top < window.innerHeight;
-    });
-    visible.filter((n) => n.dataset.anchor.startsWith('m:')).forEach(add);
-    visible.filter((n) => n.dataset.anchor.startsWith('s:')).reverse().forEach(add);
-    return marks;
-  }
-
-  function restoreScroll(marks) {
-    if (!marks.length) return;
-    const now = new Map();
-    for (const node of document.querySelectorAll('[data-anchor]')) now.set(node.dataset.anchor, node);
-    for (const mark of marks) {
-      const node = now.get(mark.id);
-      if (!node) continue;                           // e.g. a month that just emptied; try the next one
-      const delta = node.getBoundingClientRect().top - mark.top;
-      if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
-      return;
-    }
-  }
-
-  function renderAll(trigger) {
-    if (!state.data) return;
-    const focus = captureFocus();
-    const root = document.documentElement;
-    // At the top of the page with no tap to anchor (first load), let content flow
-    // naturally; anchoring empty sections here would scroll the header out of view.
-    const marks = trigger || window.scrollY > 0 ? captureScroll(trigger) : [];
-    root.style.overflowAnchor = 'none';             // we do the anchoring ourselves for this render
-
-    renderHeader();
-    if (!settingSync) ui.alertAll.checked = state.data.alertAll;
-    renderWatching();
-    renderComing();
-    renderDialog();
-
-    restoreScroll(marks);
-    restoreFocus(focus);
-    requestAnimationFrame(() => { root.style.overflowAnchor = ''; });
-  }
-
-  /* ---------- wiring ---------- */
-
-  ui.search.addEventListener('input', () => {
-    state.query = ui.search.value;
-    if (state.data) renderComing();
-  });
-  ui.alertAll.addEventListener('change', onAlertAllChange);
-  ui.gateRetry.addEventListener('click', () => { showGate('loading'); load(); });
-  ui.dlg.addEventListener('close', onDialogClosed);
-  ui.dlg.addEventListener('click', (e) => { if (e.target === ui.dlg) closeDetails(); });   // tap on the backdrop
-
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  window.addEventListener('pageshow', (e) => { if (e.persisted) load(); });
-  setInterval(() => { if (state.data && !document.hidden) renderHeader(); }, 30000);
-
-  if (typeof ui.toast.showPopover !== 'function') { ui.toast.removeAttribute('popover'); ui.toast.hidden = true; }
-
-  showGate('loading');
-  load();
-})();
-</script>
+      <dl id="s-status" class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-box bg-base-200 p-4 text-sm"></dl>
+    </div>
+  </dialog>
+
+  <!-- A manual popover, so toasts also show above an open sheet -->
+  <div id="toasts" popover="manual" class="toast toast-bottom toast-center w-max max-w-[calc(100vw-2rem)] sm:toast-end" role="status" aria-live="polite"></div>
 </body>
 </html>
