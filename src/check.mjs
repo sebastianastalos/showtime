@@ -1,7 +1,8 @@
 // One check: alerts when a film gets screenings at a watched cinema for the first time.
 // Films on the watchlist always alert; others alert only while settings.alertAll is on.
 
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { dirname } from "node:path";
 import { Odeon, filmUrl, posterUrl } from "./odeon.mjs";
 import { sendAlerts, sendText } from "./notify.mjs";
 
@@ -12,6 +13,7 @@ export const filmKey = (title) => title.trim().replace(/\s+/g, " ").toLowerCase(
 export const readJson = (file, fallback) => readFile(file, "utf8").then(JSON.parse, () => fallback);
 
 export async function writeJson(file, data) {
+  await mkdir(dirname(file), { recursive: true });
   await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n");
   await rename(`${file}.tmp`, file);
 }

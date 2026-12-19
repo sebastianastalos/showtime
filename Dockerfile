@@ -23,6 +23,7 @@ ENV CURL_BIN=/opt/curl-impersonate/curl_chrome150 \
 WORKDIR /app
 COPY package.json config.json ./
 COPY src ./src
+RUN mkdir -p /app/data && chown 950:950 /app/data
 
 EXPOSE 8080
 USER 950:950
