@@ -16,9 +16,12 @@ It uses the Vista API behind odeon.co.uk. The approach is borrowed from
    refreshes titles, release dates and runtimes.
 
 Opening a bookable film on the page fetches its times from
-`showtimes/by-business-date/…`, with each showing's format (Dolby Cinema, iSense,
-Laser or standard). Those are cached for a few minutes. Each time links straight to
-that screening's seat picker on odeon.co.uk.
+`showtimes/by-business-date/…`, grouped by format (Dolby Cinema, IMAX, iSense,
+Infinity Vision, Laser or standard) with each showing's finish time and features such
+as recliners, subtitles or audio description. A bar under each time shows how full it
+is, from `showtimes/{id}/seat-availability`: one request per showing on screen,
+cached for two minutes. Each time links straight to that screening's seat picker on
+odeon.co.uk. Screening dates ODEON added in the last 48 hours are marked as new.
 
 Films it has already seen are kept in `state.json`. The first check for a cinema
 records what is already listed without sending alerts. It posts one message that
@@ -42,6 +45,15 @@ With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
 came out, and can filter to just those. It also fills in posters ODEON lacks. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key everything else still works.
+
+With an [MDBList](https://mdblist.com/preferences/#api) key as well (free, 1,000
+requests a day), a film's sheet shows its IMDb, Rotten Tomatoes (critics and
+audience) and Letterboxd scores. A film is looked up only when its sheet is opened,
+and scores are cached for three days in `ratings-cache.json`.
+
+BBFC symbols come from ODEON's CDN. The Dolby and IMAX marks are public-domain
+vectors from Wikimedia Commons. The IMDb, Rotten Tomatoes and Letterboxd marks come
+from [Simple Icons](https://simpleicons.org) (CC0). All are trademarks of their owners.
 
 If checks keep failing for three hours, it posts a warning. When checks work again, it posts a recovery message.
 
@@ -68,15 +80,17 @@ profile) to be safe.
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
 | `TMDB_API_KEY` | none | TMDB API key or read access token, for re-release detection. |
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
+| `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
+| `RATINGS_CACHE_FILE` | `ratings-cache.json` beside `STATE_FILE` | Review score cache. |
 
 A `.env` file next to `package.json` is loaded if it exists.
 
 ## Running
 
 ```sh
-docker build -t showtime:0.4.1 .
+docker build -t showtime:0.5.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.4.1
+  --env-file .env -v /path/to/data:/app/data showtime:0.5.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12

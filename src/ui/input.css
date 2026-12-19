@@ -93,6 +93,17 @@
   --font-sans: "Archivo", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 }
 
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
 /* Month guide colours: band, text on band, tag text on the page (all WCAG AA). */
 [data-m="1"] { --m: oklch(56% 0.19 262); --m-d: oklch(66% 0.18 262); --m-t: oklch(70% 0.156 262); }
 [data-m="2"] { --m: oklch(58% 0.2 32); --m-d: oklch(66% 0.2 32); --m-t: oklch(70% 0.192 32); }
@@ -180,6 +191,92 @@
   .poster {
     background: var(--color-base-200);
     box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-content) 10%, transparent);
+    transition:
+      opacity 280ms ease-out,
+      transform 240ms var(--ease-out-expo),
+      box-shadow 240ms ease-out;
+  }
+  img.poster.is-loading {
+    opacity: 0;
+  }
+  /* Format names ODEON has no logo for, set the way ODEON writes them. */
+  .fmt {
+    font-size: 0.75rem;
+    font-weight: 750;
+    font-stretch: 88%;
+    line-height: 1;
+    letter-spacing: 0.005em;
+    white-space: nowrap;
+  }
+  .fmt-caps {
+    font-size: 0.6875rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .bbfc {
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  /* A showing: start and finish, then how full it is. */
+  .st-chip {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    padding: 0.375rem 0.625rem 0.5rem;
+    line-height: 1.25;
+    transition:
+      border-color 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+  a.st-chip:hover {
+    border-color: var(--color-base-content);
+    background: var(--color-base-200);
+  }
+  .st-chip-off {
+    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
+  }
+  .seat-bar {
+    position: relative;
+    min-width: 1.25rem;
+    height: 3px;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--color-base-300);
+  }
+  .seat-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in oklch, var(--color-base-content) 55%, transparent);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 700ms var(--ease-out-expo);
+  }
+  .seat-warning .seat-fill {
+    background: var(--color-warning);
+  }
+  .seat-error .seat-fill {
+    background: var(--color-error);
+  }
+  /* Newly added screening dates: an ink dot and the word, nothing louder. */
+  .new-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    color: var(--color-base-content);
+  }
+  .new-tag::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background: currentColor;
+  }
+  .fade-in {
+    animation: rise-in 260ms var(--ease-out-expo) both;
   }
   .clamp-2 {
     display: -webkit-box;
@@ -207,6 +304,16 @@
 .btn-ghost.star-btn[aria-pressed="true"]:not(:hover) {
   --btn-bg: transparent;
   --btn-border: transparent;
+}
+
+/* A film row's poster lifts a little under the pointer. */
+@media (hover: hover) {
+  .film-row:hover .poster {
+    transform: translateY(-1px) scale(1.05);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklch, var(--color-base-content) 10%, transparent),
+      0 6px 14px -6px oklch(0% 0 0 / 0.45);
+  }
 }
 
 #toasts[popover] {

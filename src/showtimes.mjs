@@ -14,10 +14,18 @@ const FORMATS = [
   [/^imax/i, "IMAX"],
   [/^laser/i, "Laser"],
 ];
-const FLAGS = [
-  [/subtit/i, "Subtitled"],
+// Kinds of showing, grouped with the format on the page ("Standard · Kids").
+const KINDS = [
   [/^odeon kids/i, "Kids"],
   [/relaxed|autism/i, "Relaxed"],
+];
+// What the showing offers, drawn as small icons.
+const FEATURES = [
+  [/subtit/i, "subtitled"],
+  [/audio desc/i, "audio-described"],
+  [/luxe|recliner/i, "recliners"],
+  [/wheelchair/i, "wheelchair"],
+  [/flash/i, "flashing-lights"],
 ];
 
 /**
@@ -69,16 +77,19 @@ export function createShowtimes(getOdeon) {
         .filter((s) => ids.has(s.filmId) && Date.parse(s.schedule.startsAt) > now)
         .map((s) => {
           const names = s.attributeIds.map((a) => attrs.get(a) ?? "");
-          const format = FORMATS.find(([re]) => names.some((n) => re.test(n)))?.[1] ?? "Standard";
-          const flags = FLAGS.filter(([re]) => names.some((n) => re.test(n))).map(([, label]) => label);
-          if (s.requires3dGlasses) flags.unshift("3D");
+          const has = (re) => names.some((n) => re.test(n));
+          const format = FORMATS.find(([re]) => has(re))?.[1] ?? "Standard";
+          const kinds = KINDS.filter(([re]) => has(re)).map(([, label]) => label);
+          if (s.requires3dGlasses) kinds.unshift("3D");
           // ODEON's own booking flow: seat picker for allocated seating, ticket picker otherwise.
           const page = s.isAllocatedSeating === false ? "ticket-picker" : "seat-picker";
           return {
             id: s.id,
             startsAt: s.schedule.startsAt,
+            endsAt: s.schedule.filmEndsAt ?? s.schedule.endsAt ?? null, // the film itself, after the ads
             format,
-            flags,
+            kinds,
+            features: FEATURES.filter(([re]) => has(re)).map(([, id]) => id),
             soldOut: Boolean(s.isSoldOut),
             screen: screens.get(s.screenId) ?? null,
             bookUrl: `https://www.odeon.co.uk/ticketing/${page}/?showtimeId=${encodeURIComponent(s.id)}`,
@@ -88,5 +99,65 @@ export function createShowtimes(getOdeon) {
       if (showtimes.length) out.push({ date: slice[i], showtimes });
     }
     return { days: out, more: wanted.length > MAX_DAYS };
+  };
+}
+
+// How full each showtime is. One request per showtime, so the page asks only for the
+// times it is showing, answers are cached and shared, and ODEON never sees more than
+// SEAT_CONCURRENCY of these at once however many pages are open: the alert loop shares
+// the same client and home IP, so it must never look like a scraper.
+const SEATS_TTL_MS = 5 * 60_000;
+const SEAT_CONCURRENCY = 3;
+export const MAX_SEAT_IDS = 60;
+
+export function createSeats(getOdeon) {
+  const cache = new Map(); // showtimeId -> {at, promise}
+  let running = 0;
+  const waiting = [];
+  const limited = async (fn) => {
+    if (running >= SEAT_CONCURRENCY) await new Promise((resolve) => waiting.push(resolve));
+    running++;
+    try {
+      return await fn();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
+
+  function one(id) {
+    const hit = cache.get(id);
+    if (hit && Date.now() - hit.at < SEATS_TTL_MS) return hit.promise;
+    const odeon = getOdeon();
+    if (!odeon) return Promise.reject(new Error("Showtime hasn't connected to ODEON yet"));
+    const promise = limited(() => odeon.seatAvailability(id)).then(({ seatAvailabilities = [], isSoldOut }) => {
+      let available = 0;
+      let blocked = 0;
+      for (const { status } of seatAvailabilities) {
+        if (status === "Available") available++;
+        else if (status === "Broken") blocked++; // can't be sold, so not part of the house
+      }
+      const total = seatAvailabilities.length - blocked;
+      return { available: isSoldOut ? 0 : available, total };
+    });
+    cache.set(id, { at: Date.now(), promise });
+    promise.catch(() => cache.delete(id));
+    if (cache.size > 2000) for (const [k, v] of cache) if (Date.now() - v.at > SEATS_TTL_MS) cache.delete(k);
+    return promise;
+  }
+
+  /** @param {string[]} ids  @returns {Promise<Record<string, {available:number,total:number}|null>>} */
+  return async function seats(ids) {
+    const out = {};
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, ids.length) }, async () => {
+        while (next < ids.length) {
+          const id = ids[next++];
+          out[id] = await one(id).catch(() => null); // one failure shouldn't hide the rest
+        }
+      }),
+    );
+    return out;
   };
 }

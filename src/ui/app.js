@@ -20,8 +20,12 @@ const state = {
   saving: new Set(), // film keys with a watch POST in flight
   detailsKey: null,
   times: new Map(), // film key -> {data|error|loading, at}
+  seats: new Map(), // showtime id -> {v: {available, total} | null, at, loading?}
   timesFormat: "all", // format filter in the open sheet
   timesAllDays: false,
+  timesShown: null, // film key whose times have faded in since the sheet opened
+  barsShown: new Set(), // showtime ids whose fullness bar has already grown in
+  scores: new Map(), // film key -> {ratings: [...], at} | {loading: true}
   nowOpen: null, // "Showing now" disclosure; null follows the filter
 };
 
@@ -55,7 +59,16 @@ function runtime(min) {
   const m = min % 60;
   return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
 }
-const meta = (f) => [f.certificate, runtime(f.runtime)].filter(Boolean).map(esc).join(" · ");
+// The official BBFC symbol (via ODEON) where there is one, otherwise the rating as text.
+function meta(f, size = 16, extra = []) {
+  const rating = f.certIcon
+    ? `<img class="bbfc" src="${esc(f.certIcon)}" alt="${esc(f.certificate)}" width="${size}" height="${size}" decoding="async">`
+    : "";
+  const rest = [!f.certIcon && esc(f.certificate), runtime(f.runtime) && esc(runtime(f.runtime)), ...extra].filter(Boolean).join(" · ");
+  return rating || rest ? `<span class="inline-flex flex-wrap items-center gap-x-1.5 align-top">${rating}${rest ? `<span>${rest}</span>` : ""}</span>` : "";
+}
+// Screening dates ODEON added in the last 48 hours.
+const fresh = (f) => (f.freshDates?.some((d) => d >= todayIso()) ? `<span class="font-semibold text-base-content">New dates</span>` : "");
 const month = (f) => Number(f.releaseDate.slice(5, 7));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -128,6 +141,7 @@ async function load() {
     state.loadError = null;
     state.fetchedAt = Date.now();
     first ? renderAll() : keepPlace(renderAll);
+    if (first) for (const id of ["#timeline", "#starred"]) $(id).classList.add("fade-in"); // out of the skeleton
     schedule(REFRESH_MS);
   } catch (err) {
     state.loadError = err.message === "Failed to fetch" ? "Can't reach Showtime" : err.message;
@@ -254,7 +268,7 @@ function renderFilter() {
 function railStatus(f) {
   if (f.status === "bookable") {
     const from = f.firstDate && f.firstDate > todayIso() ? ` · from ${shortDay(f.firstDate)}` : "";
-    return `<span class="font-semibold text-success">Bookable</span>${from}`;
+    return `<span class="font-semibold text-success">Bookable</span>${from}${fresh(f) ? ` · ${fresh(f)}` : ""}`;
   }
   return f.releaseDate > todayIso() ? `Waiting · opens ${shortDay(f.releaseDate)}` : "Waiting for screenings";
 }
@@ -273,7 +287,7 @@ function renderRail() {
     ? starred
         .map(
           (f) => `<li class="flex items-center gap-1 border-b border-base-300 py-1.5 last:border-b-0">
-  <button type="button" class="-ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box p-1.5 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
+  <button type="button" class="film-row -ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box p-1.5 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
     ${poster(f, "h-[54px] w-9 rounded-sm")}
     <span class="min-w-0">
       <span class="clamp-2 block font-semibold leading-snug">${titleHtml(f)}</span>
@@ -306,14 +320,17 @@ function listed() {
 }
 
 function filmRow(f, { quiet = false } = {}) {
-  const status = f.status === "bookable" && !quiet ? ` · <span class="font-semibold text-success">Bookable</span>` : "";
-  const event = f.event ? ` · Event` : "";
+  const extra = [
+    f.event && "Event",
+    f.status === "bookable" && !quiet && `<span class="font-semibold text-success">Bookable</span>`,
+    fresh(f),
+  ];
   return `<li class="flex items-center gap-1">
-  <button type="button" class="-ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box px-1.5 py-2 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
+  <button type="button" class="film-row -ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box px-1.5 py-2 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
     ${poster(f, "h-[60px] w-10 rounded-sm")}
     <span class="min-w-0">
       <span class="clamp-2 block font-semibold leading-snug">${titleHtml(f)}</span>
-      <span class="mt-0.5 block text-sm text-base-content/70">${meta(f) || "&nbsp;"}${event}${status}</span>
+      <span class="mt-1 block text-sm leading-4 text-base-content/70">${meta(f, 16, extra) || "&nbsp;"}</span>
       ${reTag(f, "mt-1.5")}
     </span>
   </button>
@@ -468,22 +485,80 @@ function renderDetails() {
   ${poster(f, "h-[150px] w-[100px] rounded-md")}
   <div class="min-w-0 pr-8">
     <h2 id="d-title" class="text-xl font-bold leading-tight text-balance">${titleHtml(f)}</h2>
-    <p class="mt-1 text-sm text-base-content/70">${meta(f)}${f.event ? `${meta(f) ? " · " : ""}Event` : ""}</p>
+    <p class="mt-1.5 text-sm leading-5 text-base-content/70">${meta(f, 20, [f.event && "Event"])}</p>
     <p class="mt-2.5 text-sm">${detailsStatus(f)}</p>
     ${reTag(f, "mt-2")}
   </div>
   <button type="button" class="btn btn-ghost btn-sm btn-square absolute right-3 top-3" data-close aria-label="Close">${icon("x", "size-5")}</button>
 </div>
 ${f.synopsis ? `<p class="px-5 text-[0.9375rem] leading-relaxed text-base-content/85 text-pretty">${esc(f.synopsis)}</p>` : ""}
+${state.data.scores && f.tmdbId ? `<div id="d-scores" class="px-5"></div>` : ""}
 <div class="flex flex-wrap gap-x-5 gap-y-1 px-5 pt-3 text-sm">${links.join("")}</div>
 ${f.status === "bookable" ? `<section id="d-times" class="px-5 pt-5" aria-labelledby="d-times-h"></section>` : ""}
 <div class="sticky bottom-0 mt-5 flex gap-2 border-t border-base-300 bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
   if (f.status === "bookable") renderTimes(f);
+  renderScores(f);
+}
+
+// ---------- review scores (details sheet) ----------
+
+const SCORES_TTL_MS = 30 * 60_000;
+// Each source in its own colours, the way a player app shows them.
+const SCORE_SOURCES = {
+  imdb: { mark: "s-imdb", box: "0 0 24 24", cls: "size-[1.125rem]", name: "IMDb", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 10` },
+  tomatoes: { mark: "s-tomatoes", box: "0 0 24 24", cls: "size-[1.125rem]", name: "Rotten Tomatoes critics", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
+  popcorn: { mark: "s-popcorn", box: "0 0 24 24", cls: "size-[1.125rem]", name: "Rotten Tomatoes audience", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
+  letterboxd: { mark: "s-letterboxd", box: "0 0 24 9", cls: "h-[0.6875rem] w-auto", name: "Letterboxd", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 5` },
+};
+
+async function loadScores(f) {
+  const hit = state.scores.get(f.key);
+  if (hit && (hit.loading || Date.now() - hit.at < SCORES_TTL_MS)) return;
+  state.scores.set(f.key, { ...hit, loading: true });
+  let ratings = hit?.ratings ?? [];
+  let ok = false;
+  try {
+    const r = await fetch(`/api/ratings?key=${encodeURIComponent(f.key)}`, { cache: "no-store" });
+    if (r.ok) {
+      ratings = (await r.json()).ratings ?? [];
+      ok = true;
+    }
+  } catch {}
+  // A failed lookup is retried after a minute rather than the full half hour.
+  state.scores.set(f.key, { ratings, at: ok ? Date.now() : Date.now() - SCORES_TTL_MS + 60_000 });
+  if ($("#details").open && state.detailsKey === f.key) renderScores(f, !hit?.ratings); // fade in only the first time
+}
+
+function renderScores(f, arriving = false) {
+  const el = $("#d-scores");
+  if (!el) return;
+  const hit = state.scores.get(f.key);
+  if (!hit?.ratings) {
+    el.innerHTML = `<div class="flex gap-5 pt-4" aria-hidden="true"><div class="skeleton h-[1.125rem] w-14"></div><div class="skeleton h-[1.125rem] w-14"></div><div class="skeleton h-[1.125rem] w-14"></div></div>`;
+    if (!hit) loadScores(f);
+    return;
+  }
+  if (!hit.loading && Date.now() - hit.at > SCORES_TTL_MS) loadScores(f); // shows the old scores meanwhile
+  const items = ["imdb", "tomatoes", "popcorn", "letterboxd"]
+    .map((id) => [SCORE_SOURCES[id], hit.ratings.find((r) => r.id === id)])
+    .filter(([, r]) => r);
+  el.innerHTML = items.length
+    ? `<ul class="flex flex-wrap items-center gap-x-5 gap-y-2 pt-4 ${arriving ? "fade-in" : ""}" aria-label="Review scores">${items
+        .map(
+          ([s, r]) => `<li class="flex items-center gap-1.5" title="${s.name}">
+  <svg class="${s.cls} shrink-0" viewBox="${s.box}" aria-hidden="true"><use href="#${s.mark}"/></svg>
+  <span class="text-[0.9375rem] font-semibold tabular-nums" aria-hidden="true">${s.show(r.value)}</span>
+  <span class="sr-only">${s.name} ${s.say(r.value)}</span>
+</li>`,
+        )
+        .join("")}</ul>`
+    : "";
 }
 
 function openDetails(key) {
   if (state.detailsKey !== key) Object.assign(state, { timesFormat: "all", timesAllDays: false });
   state.detailsKey = key;
+  state.timesShown = null;
   renderDetails();
   const dlg = $("#details");
   if (!dlg.open) dlg.showModal();
@@ -494,8 +569,30 @@ function openDetails(key) {
 
 const TIMES_TTL_MS = 3 * 60_000;
 const TIMES_DAYS = 3; // days shown before "Show more"
-const PREMIUM = new Set(["Dolby Cinema", "iSense", "IMAX", "Infinity Vision"]);
+const FORMAT_ORDER = ["Dolby Cinema", "IMAX", "iSense", "Infinity Vision", "Laser", "Standard"];
 const londonTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+
+// Monochrome format marks: the Dolby and IMAX logos; ODEON's own formats set the way ODEON writes them.
+const MARK_SVG = {
+  "Dolby Cinema": ["f-dolby", "0 0 1484 378", "h-[0.6875rem]"], // the outer box is always 0 0 w h
+  IMAX: ["f-imax", "0 0 979 190", "h-[0.5625rem]"],
+};
+function formatMark(format) {
+  const svg = MARK_SVG[format];
+  if (svg) return `<svg class="${svg[2]} w-auto shrink-0 fill-current" viewBox="${svg[1]}" role="img" aria-label="${esc(format)}"><use href="#${svg[0]}"/></svg>`;
+  if (format === "Standard") return `<span class="text-xs">Standard</span>`;
+  return `<span class="fmt${format === "iSense" ? "" : " fmt-caps"}">${esc(format)}</span>`;
+}
+
+// What a showing offers. Anything every showing has is said once, above the days.
+const FEATURES = {
+  recliners: ["armchair", "Recliners"],
+  wheelchair: ["wheelchair", "Wheelchair access"],
+  "audio-described": ["headphones", "Audio description"],
+  subtitled: ["captions", "Subtitles"],
+  "flashing-lights": ["zap", "Flashing images"],
+};
+const featureIcon = (id) => `<span class="inline-flex" title="${FEATURES[id][1]}">${icon(FEATURES[id][0], "size-3.5")}</span>`;
 
 async function loadTimes(f) {
   const hit = state.times.get(f.key);
@@ -514,63 +611,185 @@ async function loadTimes(f) {
   if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
 }
 
-function showtimeChip(s, day) {
-  const premium = PREMIUM.has(s.format);
-  const label = s.soldOut ? "Sold out" : s.format;
-  const extra = s.flags.length ? ` · ${s.flags.map(esc).join(" · ")}` : "";
-  const time = londonTime(s.startsAt);
-  const inner = `<span class="font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${time}</span>
-  <span class="text-xs ${premium && !s.soldOut ? "font-semibold" : "text-base-content/70"}">${esc(label)}${extra}</span>`;
-  const box = `flex min-w-[4.75rem] flex-col rounded-field border px-2.5 py-1.5 leading-tight ${premium && !s.soldOut ? "border-base-content/40" : "border-base-300"}`;
-  // Each time opens that screening's seat picker on ODEON; sold-out ones aren't links.
-  return s.soldOut || !s.bookUrl
-    ? `<li class="${box} text-base-content/50">${inner}</li>`
-    : `<li class="flex"><a class="${box} transition-colors duration-150 hover:border-base-content hover:bg-base-200" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" aria-label="Book ${time}, ${esc(s.format)}${s.flags.length ? `, ${s.flags.map(esc).join(", ")}` : ""}, ${esc(day)}">${inner}</a></li>`;
+function seatInfo(id) {
+  const hit = state.seats.get(id);
+  if (!hit?.v || !hit.v.total) return null;
+  const { available, total } = hit.v;
+  return { available, pct: Math.round(((total - available) / total) * 100) };
 }
 
-function renderTimes(f) {
+// How full a showing is: a 3px bar, ink below 70%, amber from 70% and red from 90%,
+// with the seats left spelled out in ink once it's getting tight.
+function seatLine(s, seat, icons, pending) {
+  const extras = icons ? `<span class="flex gap-1 text-base-content/60">${icons}</span>` : "";
+  if (s.soldOut) return `<span class="mt-1.5 flex items-center gap-1.5 text-[0.6875rem] font-semibold leading-none">Sold out${extras}</span>`;
+  const tone = !seat ? "" : seat.pct >= 90 ? "seat-error" : seat.pct >= 70 ? "seat-warning" : "";
+  const left =
+    seat && seat.pct >= 70
+      ? `<span class="text-[0.6875rem] font-semibold leading-none tabular-nums">${seat.available ? `${seat.available} left` : "Full"}</span>`
+      : "";
+  const bar = seat
+    ? `<span class="seat-bar ${tone}" aria-hidden="true"><span class="seat-fill" data-pct="${seat.pct}"></span></span>`
+    : pending
+      ? `<span class="seat-bar" aria-hidden="true"></span>`
+      : `<span class="flex-1"></span>`; // ODEON didn't say how full it is
+  return `<span class="mt-1.5 flex h-3 items-center gap-1.5">${bar}${left}${extras}</span>`;
+}
+
+const SEATS_TTL_MS = 2 * 60_000;
+const SEATS_RETRY_MS = 30_000;
+const SEAT_BATCH = 12;
+async function loadSeats(f) {
+  const now = Date.now();
+  const ids = $$("#d-times [data-showtime]")
+    .map((el) => el.dataset.showtime)
+    .filter((id) => {
+      const hit = state.seats.get(id);
+      return !hit || (!hit.loading && now - hit.at > SEATS_TTL_MS);
+    });
+  if (!ids.length) return;
+  for (const id of ids) state.seats.set(id, { loading: true, at: now });
+  // Small batches in page order, re-rendering after each, so the first day fills in first.
+  for (let i = 0; i < ids.length; i += SEAT_BATCH) {
+    if (i && $("#details").open && state.detailsKey === f.key) renderTimes(f, { seats: false });
+    const batch = ids.slice(i, i + SEAT_BATCH);
+    try {
+      const r = await fetch(`/api/seats?ids=${batch.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
+      const body = r.ok ? await r.json() : {};
+      for (const id of batch) state.seats.set(id, { v: body[id] ?? null, at: Date.now() });
+    } catch {
+      // Offline or the server restarting: try again in half a minute, not on every render.
+      for (const id of batch) state.seats.set(id, { v: null, at: Date.now() - SEATS_TTL_MS + SEATS_RETRY_MS });
+    }
+  }
+  if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
+}
+
+// Bars grow from empty the first time they appear, then hold still on later renders.
+function settleBars() {
+  for (const el of $$("#d-times .seat-fill")) {
+    const id = el.closest("[data-showtime]")?.dataset.showtime;
+    const scale = `scaleX(${Number(el.dataset.pct) / 100})`;
+    if (state.barsShown.has(id)) {
+      el.style.transition = "none";
+      el.style.transform = scale;
+    } else {
+      state.barsShown.add(id);
+      requestAnimationFrame(() => requestAnimationFrame(() => (el.style.transform = scale)));
+    }
+  }
+}
+
+function showtimeChip(s, day, common) {
+  const time = londonTime(s.startsAt);
+  const end = s.endsAt ? londonTime(s.endsAt) : "";
+  const seat = s.soldOut ? null : seatInfo(s.id);
+  const own = s.features.filter((x) => FEATURES[x] && !common.has(x));
+  const inner = `<span class="flex items-baseline gap-1 whitespace-nowrap"><span class="text-[0.9375rem] font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${time}</span>${
+    end ? `<span class="text-[0.6875rem] tabular-nums text-base-content/60">–${end}</span>` : ""
+  }</span>${seatLine(s, seat, own.map(featureIcon).join(""), !state.seats.get(s.id) || state.seats.get(s.id).loading)}`;
+  if (s.soldOut || !s.bookUrl) return `<li class="st-chip st-chip-off">${inner}</li>`;
+  const label = [
+    `Book ${time}${end ? `, ends about ${end}` : ""}`,
+    s.format,
+    ...s.kinds,
+    ...own.map((x) => FEATURES[x][1]),
+    day,
+    seat && `${seat.pct}% full, ${plural(seat.available, "seat")} left`,
+  ].filter(Boolean);
+  // Each time opens that screening's seat picker on ODEON.
+  return `<li class="flex"><a class="st-chip" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" data-showtime="${esc(s.id)}" aria-label="${esc(label.join(", "))}">${inner}</a></li>`;
+}
+
+// One row per format (and 3D, Kids or Relaxed) within a day, best format first.
+function formatGroups(showtimes) {
+  const groups = new Map();
+  for (const s of showtimes) {
+    const k = [s.format, ...s.kinds].join("|");
+    if (!groups.has(k)) groups.set(k, { format: s.format, kinds: s.kinds, list: [] });
+    groups.get(k).list.push(s);
+  }
+  return [...groups.values()].sort(
+    (a, b) => FORMAT_ORDER.indexOf(a.format) - FORMAT_ORDER.indexOf(b.format) || a.kinds.length - b.kinds.length,
+  );
+}
+
+const CHIPS = "grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5";
+
+function renderTimes(f, { seats = true } = {}) {
   const el = $("#d-times");
   if (!el) return;
+  const focused = el.contains(document.activeElement) ? document.activeElement : null;
+  const focusSel = focused
+    ? ["showtime", "timesFormat", "action"]
+        .filter((k) => focused.dataset[k])
+        .map((k) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(focused.dataset[k])}"]`)[0]
+    : null;
   const hit = state.times.get(f.key);
-  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times <span class="font-normal text-base-content/60">· tap one to book it on ODEON</span></h3>`;
+  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times <span class="font-normal text-base-content/60">· tap one to book; the bar shows how full it is</span></h3>`;
   if (!hit || hit.loading) {
     el.setAttribute("aria-busy", "true");
-    el.innerHTML = `${head}<div class="mt-3 space-y-2" aria-hidden="true"><div class="skeleton h-3 w-20"></div><div class="flex gap-1.5"><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div></div></div>`;
+    el.innerHTML = `${head}<div class="mt-4" aria-hidden="true"><div class="skeleton h-2.5 w-20"></div><div class="mt-3 skeleton h-2.5 w-12"></div><div class="mt-2 ${CHIPS}"><div class="skeleton h-[2.875rem]"></div><div class="skeleton h-[2.875rem]"></div><div class="skeleton h-[2.875rem]"></div></div></div>`;
     if (!hit) loadTimes(f);
     return;
   }
   el.removeAttribute("aria-busy");
+  const enter = state.timesShown !== f.key ? "fade-in" : "";
+  state.timesShown = f.key;
   if (hit.error) {
     el.innerHTML = `${head}<p class="mt-2 text-sm text-base-content/70">Couldn't load times: ${esc(hit.error)}. <button type="button" class="link font-semibold" data-action="retry-times">Try again</button></p>`;
     return;
   }
   const { more } = hit.data;
-  // Format filter: only when the film plays in more than one format.
-  const order = ["Dolby Cinema", "IMAX", "iSense", "Infinity Vision", "Laser", "Standard"];
-  const formats = [...new Set(hit.data.days.flatMap((d) => d.showtimes.map((s) => s.format)))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const every = hit.data.days.flatMap((d) => d.showtimes);
+  const common = new Set(Object.keys(FEATURES).filter((x) => every.length && every.every((s) => s.features.includes(x))));
+  const formats = [...new Set(every.map((s) => s.format))].sort((a, b) => FORMAT_ORDER.indexOf(a) - FORMAT_ORDER.indexOf(b));
   if (!formats.includes(state.timesFormat)) state.timesFormat = "all";
   const pick = state.timesFormat;
   const all = hit.data.days
     .map((d) => ({ ...d, showtimes: pick === "all" ? d.showtimes : d.showtimes.filter((s) => s.format === pick) }))
     .filter((d) => d.showtimes.length);
   const days = state.timesAllDays ? all : all.slice(0, TIMES_DAYS);
+  const hidden = all.length - days.length;
+  const freshDays = new Set(f.freshDates ?? []);
+
+  const always = common.size
+    ? `<p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70"><span>Every showing:</span>${[...common]
+        .map((x) => `<span class="inline-flex items-center gap-1">${icon(FEATURES[x][0], "size-3.5")}${FEATURES[x][1]}</span>`)
+        .join("")}</p>`
+    : "";
+  // Format filter: only when the film plays in more than one format.
   const filter =
     formats.length > 1
-      ? `<div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Format">${["all", ...formats]
-          .map((fm) => `<button type="button" class="seg btn btn-xs" data-times-format="${esc(fm)}" aria-pressed="${fm === pick}">${fm === "all" ? "All formats" : esc(fm)}</button>`)
+      ? `<div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Format">${["all", ...formats]
+          .map(
+            (fm) =>
+              `<button type="button" class="seg btn btn-xs" data-times-format="${esc(fm)}" aria-pressed="${fm === pick}">${fm === "all" ? "All formats" : fm === "Standard" ? "Standard" : formatMark(fm)}</button>`,
+          )
           .join("")}</div>`
       : "";
-  const hidden = all.length - days.length;
+  const dayHtml = (d) => `<section class="mt-5" aria-label="${esc(longDay(d.date))}${freshDays.has(d.date) ? ", newly added" : ""}">
+  <h4 class="guide-dow flex items-center gap-2 after:h-px after:flex-1 after:bg-base-300 after:content-['']">${shortDay(d.date)}${freshDays.has(d.date) ? `<span class="new-tag">New</span>` : ""}</h4>
+  <div class="mt-2 space-y-3">${formatGroups(d.showtimes)
+    .map(
+      (g) => `<div class="sm:grid sm:grid-cols-[5.75rem_minmax(0,1fr)] sm:gap-x-3">
+    <p class="flex min-h-4 flex-wrap items-center gap-x-1.5 sm:h-[2.875rem] sm:content-center">${formatMark(g.format)}${g.kinds
+      .map((k) => `<span class="text-xs text-base-content/70">${esc(k)}</span>`)
+      .join("")}</p>
+    <ul class="mt-1.5 sm:mt-0 ${CHIPS}">${g.list.map((s) => showtimeChip(s, longDay(d.date), common)).join("")}</ul>
+  </div>`,
+    )
+    .join("")}</div>
+</section>`;
+
   el.innerHTML = days.length
-    ? `${head}${filter}${days
-        .map(
-          (d) => `<div class="mt-3">
-  <p class="guide-dow text-base-content/70">${shortDay(d.date)}</p>
-  <ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="${esc(longDay(d.date))}">${d.showtimes.map((s) => showtimeChip(s, longDay(d.date))).join("")}</ul>
-</div>`,
-        )
-        .join("")}${hidden ? `<button type="button" class="btn btn-sm btn-ghost -ml-3 mt-2" data-action="all-days">Show ${plural(hidden, "more day")}</button>` : ""}${more ? `<p class="mt-3 text-sm"><a class="link link-hover" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a></p>` : ""}`
+    ? `${head}<div class="${enter}">${always}${filter}${days.map(dayHtml).join("")}${
+        hidden ? `<button type="button" class="btn btn-sm btn-ghost -ml-3 mt-3" data-action="all-days">Show ${plural(hidden, "more day")}</button>` : ""
+      }${more ? `<p class="mt-3 text-sm"><a class="link link-hover" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a></p>` : ""}</div>`
     : `${head}<p class="mt-2 text-sm text-base-content/70">No more showings listed today or later.</p>`;
+  settleBars();
+  if (focusSel) $(`#d-times ${focusSel}`)?.focus({ preventScroll: true });
+  if (seats) loadSeats(f);
 }
 
 // ---------- settings sheet ----------
@@ -774,12 +993,27 @@ $("#test-alert").addEventListener("click", async (e) => {
   }
 });
 
+// Posters still downloading fade in when they arrive; cached ones show at once.
+function settleImages(root) {
+  for (const img of $$("img.poster", root)) if (!img.complete) img.classList.add("is-loading");
+}
+document.addEventListener("load", (e) => e.target.classList?.remove("is-loading"), true);
+new MutationObserver((records) => {
+  for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) settleImages(n);
+}).observe(document.body, { childList: true, subtree: true });
+
 // A poster that fails to load becomes a plain placeholder of the same size.
 document.addEventListener(
   "error",
   (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
+    img.classList.remove("is-loading");
+    if (img.classList.contains("bbfc")) {
+      // No symbol for this rating: fall back to the rating as text.
+      img.replaceWith(Object.assign(document.createElement("span"), { textContent: img.alt }));
+      return;
+    }
     if (img.dataset.fallback) {
       // ODEON has no poster for this film: try TMDB's before giving up.
       img.src = img.dataset.fallback;

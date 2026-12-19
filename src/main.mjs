@@ -16,6 +16,8 @@
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB v3 key or v4 read token, for re-release detection
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
+//   MDBLIST_API_KEY      optional MDBList key, for IMDb, Rotten Tomatoes and Letterboxd scores (needs TMDB)
+//   RATINGS_CACHE_FILE   score cache (default ratings-cache.json beside STATE_FILE)
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -23,7 +25,8 @@ import { fileURLToPath } from "node:url";
 import { check } from "./check.mjs";
 import { sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
-import { createShowtimes } from "./showtimes.mjs";
+import { createSeats, createShowtimes } from "./showtimes.mjs";
+import { Ratings } from "./ratings.mjs";
 import { Tmdb } from "./tmdb.mjs";
 
 try {
@@ -70,9 +73,11 @@ if (!args.has("--loop")) {
     await sendText(opts.webhook, "🔔 Test from Showtime: alerts are reaching this channel.");
   };
   const showtimes = createShowtimes(() => cache.odeon ?? null);
-  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
+  const seats = createSeats(() => cache.odeon ?? null);
+  const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
+  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats, ratings, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
 
-  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}`);
+  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
   for (;;) {
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs });

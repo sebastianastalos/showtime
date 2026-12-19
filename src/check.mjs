@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
-import { Odeon, filmUrl, posterUrl } from "./odeon.mjs";
+import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
 import { sendAlerts, sendText } from "./notify.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
@@ -21,6 +21,8 @@ export async function writeJson(file, data) {
 export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false };
 
 const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an unknown film
+const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
+const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
 
 /**
  * `cache` persists between checks in --loop mode: the ODEON client (and its token),
@@ -68,6 +70,8 @@ export async function check({
   const cinemaNames = [];
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
+  const freshByKey = new Map(); // screening dates first seen in the last FRESH_MS
+  const now = Date.now();
 
   for (const siteId of cinemas) {
     const site = siteById.get(siteId);
@@ -77,7 +81,16 @@ export async function check({
     const screening = screeningBySite.get(siteId);
 
     const firstRun = !state.cinemas[siteId];
-    const seen = (state.cinemas[siteId] ??= { name: cinema, films: {} }).films;
+    const record = (state.cinemas[siteId] ??= { name: cinema, films: {} });
+    const seen = record.films;
+    // Date tracking began after this cinema's first run: what is listed right now is the
+    // baseline, and every film seen so far starts tracking (so a later return counts as new).
+    const startTracking = firstRun || !record.datesTracked;
+    if (startTracking) {
+      for (const entry of Object.values(seen)) entry.dates ??= {};
+      record.datesTracked = true;
+    }
+    for (const entry of Object.values(seen)) for (const d of Object.keys(entry.dates ?? {})) if (d < today) delete entry.dates[d];
 
     const current = new Map();
     for (const [filmId, dates] of screening) {
@@ -93,12 +106,26 @@ export async function check({
       (idsByKey.get(k) ?? idsByKey.set(k, new Set()).get(k)).add(filmId);
     }
 
+    // When each screening date first appeared, so the page can mark newly added screenings.
+    // 0 means it was already there when tracking began.
+    for (const [k, { dates }] of current) {
+      const firstSeen = seen[k] ? (seen[k].dates ??= {}) : {};
+      for (const d of dates) {
+        if (!(d in firstSeen)) firstSeen[d] = startTracking ? 0 : now;
+        if (firstSeen[d] && now - firstSeen[d] < FRESH_MS) (freshByKey.get(k) ?? freshByKey.set(k, new Set()).get(k)).add(d);
+      }
+      current.get(k).firstSeen = firstSeen;
+    }
+
     let fresh = 0;
     const upcoming = [];
-    for (const [k, { film, dates }] of current) {
-      if (seen[k]) continue;
+    for (const [k, { film, dates, firstSeen }] of current) {
+      if (seen[k]) {
+        seen[k].dates = firstSeen;
+        continue;
+      }
       const title = film.title.text.trim();
-      seen[k] = { title, firstSeen: today };
+      seen[k] = { title, firstSeen: today, dates: firstSeen };
       fresh++;
       const watched = watch.has(k);
       if (firstRun && !watched) {
@@ -126,9 +153,10 @@ export async function check({
   if (refresh || !cache.list) ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, datesByKey, tmdb));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
   const filmIds = new Map([...idsByKey].map(([k, set]) => [k, [...set]]));
+  const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
   return {
     alerts,
-    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, filmIds, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
+    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, filmIds, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
   };
 }
 
@@ -138,9 +166,11 @@ async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb) {
   for (const f of catalogue.films) {
     const k = filmKey(f.title.text);
     const cert = certById.get(f.censorRatingId) ?? null;
+    const certIcon = BBFC.has(cert) ? ratingIconUrl(f.censorRatingId) : null;
     const e = films.get(k);
     if (e) {
-      if (!e.certificate || / Ire$/.test(e.certificate)) e.certificate = cert ?? e.certificate; // prefer UK classification
+      // Prefer the UK classification when one of the title's entries is Irish.
+      if (cert && (!e.certificate || (!e.certIcon && certIcon))) Object.assign(e, { certificate: cert, certIcon });
       continue;
     }
     films.set(k, {
@@ -149,6 +179,7 @@ async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb) {
       releaseDate: f.releaseDate,
       runtime: f.runtimeInMinutes || null,
       certificate: cert,
+      certIcon,
       synopsis: (f.synopsis?.text || f.shortSynopsis?.text || "").trim(), // shortSynopsis is cut mid-sentence
       poster: posterUrl(f),
       trailer: f.trailerUrl || null,

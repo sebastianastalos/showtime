@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { DEFAULT_SETTINGS, readJson, writeJson } from "./check.mjs";
+import { MAX_SEAT_IDS } from "./showtimes.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
 const STATIC = {
@@ -27,9 +28,11 @@ const CSP =
  * @param {() => {snapshot: any, lastError: string|null, nextCheckAt: string|null}} o.status
  * @param {() => Promise<void>} o.testAlert  posts a test message to the webhook
  * @param {(filmIds: string[], dates: string[], siteIds: string[]) => Promise<any>} o.showtimes
+ * @param {(ids: string[]) => Promise<any>} o.seats  how full each showtime is
+ * @param {import("./ratings.mjs").Ratings} [o.ratings]  review scores, when MDBLIST_API_KEY is set
  * @param {boolean} o.tmdbEnabled
  */
-export function startServer({ port, settingsFile, status, testAlert, showtimes, tmdbEnabled, log = console.log }) {
+export function startServer({ port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdbEnabled, log = console.log }) {
   // Serialise settings writes so two quick taps can't lose an update.
   let queue = Promise.resolve();
   const updateSettings = (fn) =>
@@ -79,6 +82,7 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
               lastDate: d.at(-1) ?? null,
+              freshDates: snapshot.freshDates?.get(f.key) ?? [], // screening dates added in the last 48 hours
             };
           })
           // Drop catalogue entries that opened elsewhere and never came here.
@@ -92,8 +96,28 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
           nextCheckAt,
           lastError,
           reReleases: tmdbEnabled ? (snapshot.tmdbError ? "degraded" : "on") : "off",
+          scores: Boolean(ratings?.enabled),
           films,
         });
+      }
+
+      if (req.method === "GET" && pathname === "/api/seats") {
+        const ids = [...new Set((new URL(req.url, "http://x").searchParams.get("ids") ?? "").split(",").filter(Boolean))];
+        if (!ids.length || ids.length > MAX_SEAT_IDS || !ids.every((id) => /^\d+-\d+$/.test(id))) {
+          return send(400, { error: `Expected ids=<showtime id>,... (at most ${MAX_SEAT_IDS})` });
+        }
+        return send(200, await seats(ids));
+      }
+
+      if (req.method === "GET" && pathname === "/api/ratings") {
+        const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
+        const film = status().snapshot?.films.find((f) => f.key === key);
+        if (!film?.tmdbId || !ratings?.enabled) return send(200, { ratings: [] });
+        try {
+          return send(200, { ratings: await ratings.forFilm(film.tmdbId) });
+        } catch (err) {
+          return send(502, { error: err.message });
+        }
       }
 
       if (req.method === "GET" && pathname === "/api/showtimes") {

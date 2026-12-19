@@ -83,6 +83,11 @@ export class Odeon {
     return this.get(`showtimes/by-business-date/${date}`, { siteIds: siteIds.join(",") });
   }
 
+  /** Status of every seat for one showtime: Available, Sold, Broken, ... */
+  async seatAvailability(showtimeId) {
+    return this.get(`showtimes/${encodeURIComponent(showtimeId)}/seat-availability`);
+  }
+
   /** Map of filmId -> sorted list of business dates with screenings at the site. */
   async screeningDates(siteId) {
     const { filmScreeningDates } = await this.get("film-screening-dates", { siteIds: siteId });
@@ -110,4 +115,7 @@ export const slugify = (s) =>
 export const filmUrl = (film) => `https://www.odeon.co.uk/films/${slugify(film.title.text)}/${film.id}/`;
 export const posterUrl = (film, width = 300) =>
   `https://vwc.odeon.co.uk/CDN/media/entity/get/FilmPosterGraphic/${film.id}?width=${width}`;
+// ODEON's copy of the official BBFC symbol for a censor rating.
+export const ratingIconUrl = (ratingId, width = 64) =>
+  `https://vwc.odeon.co.uk/CDN/media/entity/get/RatingIconGraphic/${ratingId}?width=${width}`;
 export const cinemaUrl = (site) => `https://www.odeon.co.uk/cinemas/${slugify(site.name.text)}/`;

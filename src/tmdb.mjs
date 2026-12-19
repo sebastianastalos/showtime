@@ -62,17 +62,17 @@ export class Tmdb {
     const want = norm(search);
     const exact = results
       .filter((r) => r.release_date && (norm(r.title) === want || norm(r.original_title) === want))
-      .map((r) => ({ year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null }));
-    if (!exact.length) return { originalYear: null, poster: null };
+      .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null }));
+    if (!exact.length) return { originalYear: null, poster: null, tmdbId: null };
     // A same-titled film released around ODEON's date is the new film itself (or a remake).
     const current = exact.find((r) => Math.abs(r.year - odeonYear) <= 1);
-    if (current) return { originalYear: odeonYear, poster: current.poster };
+    if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id };
     const older = exact.filter((r) => r.year <= odeonYear - 2).sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
-    return { originalYear: older[0]?.year ?? null, poster: older[0]?.poster ?? null };
+    return { originalYear: older[0]?.year ?? null, poster: older[0]?.poster ?? null, tmdbId: older[0]?.id ?? null };
   }
 
   /**
-   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster}.
+   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId}.
    * @param {{key:string,title:string,releaseDate:string}[]} films
    */
   async annotate(films) {
@@ -88,7 +88,7 @@ export class Tmdb {
       let hit = this.cache[id];
       const stale =
         (hit && hit.originalYear == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
-        (hit && !("poster" in hit)); // cached before posters were kept
+        (hit && !("tmdbId" in hit)); // cached before posters and ids were kept
 
       if (this.enabled && !failed && (!hit || stale) && lookups < MAX_LOOKUPS_PER_RUN) {
         try {
@@ -107,6 +107,7 @@ export class Tmdb {
       f.reRelease = reRelease;
       f.originalYear = reRelease ? originalYear : null;
       f.tmdbPoster = hit?.poster ?? null; // fallback when ODEON has no poster
+      f.tmdbId = hit?.tmdbId ?? null; // for review scores
     }
 
     if (dirty) await writeJson(this.cacheFile, this.cache);
