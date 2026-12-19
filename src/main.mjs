@@ -2,7 +2,7 @@
 //
 //   node src/main.mjs              one check
 //   node src/main.mjs --dry-run    one check; print alerts, don't post or save
-//   node src/main.mjs --loop       check every CHECK_EVERY_MINUTES (default 30), forever
+//   node src/main.mjs --loop       check every CHECK_EVERY_MINUTES (default 5), forever
 //
 // Settings come from the environment (a .env file is read if present), falling back
 // to config.json:
@@ -10,8 +10,9 @@
 //   WEBHOOK_URL          Discord or Slack incoming webhook; unset = print to console
 //   STATE_FILE           where seen films are kept (default ./state.json)
 //   SETTINGS_FILE        watchlist + alert settings (default settings.json beside STATE_FILE)
-//   CHECK_EVERY_MINUTES  loop interval
-//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default 6)
+//   CHECK_EVERY_MINUTES  loop interval (default 5; each check is one small request per cinema)
+//   CATALOGUE_EVERY_MINUTES  how often the full film catalogue is refreshed (default 30)
+//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: 3 hours' worth)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB v3 key or v4 read token, for re-release detection
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
@@ -22,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { check } from "./check.mjs";
 import { sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
+import { createShowtimes } from "./showtimes.mjs";
 import { Tmdb } from "./tmdb.mjs";
 
 try {
@@ -52,8 +54,11 @@ if (!opts.cinemas.length) {
 if (!args.has("--loop")) {
   await check(opts);
 } else {
-  const every = Number(env.CHECK_EVERY_MINUTES || 30) * 60_000;
-  const alertAfter = Number(env.ALERT_AFTER_FAILURES || 6);
+  const every = Number(env.CHECK_EVERY_MINUTES || 5) * 60_000;
+  const alertAfter = Number(env.ALERT_AFTER_FAILURES || Math.max(1, Math.ceil((180 * 60_000) / every)));
+  // Kept between checks: the ODEON client and its token, the catalogue, the page's film list.
+  const cache = {};
+  const catalogueEveryMs = Number(env.CATALOGUE_EVERY_MINUTES || 30) * 60_000;
   let failures = 0;
   let latest = { snapshot: null, lastError: null, nextCheckAt: null };
   // PID 1 in a container gets no default signal handlers, so exit explicitly.
@@ -64,12 +69,13 @@ if (!args.has("--loop")) {
     if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
     await sendText(opts.webhook, "🔔 Test from Showtime: alerts are reaching this channel.");
   };
-  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
+  const showtimes = createShowtimes(() => cache.odeon ?? null);
+  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
 
   opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}`);
   for (;;) {
     try {
-      const { snapshot } = await check(opts);
+      const { snapshot } = await check({ ...opts, cache, catalogueEveryMs });
       latest = { snapshot, lastError: null, nextCheckAt: null };
       if (failures >= alertAfter) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;

@@ -19,6 +19,9 @@ const state = {
   filter: "all", // "all" | "rere"
   saving: new Set(), // film keys with a watch POST in flight
   detailsKey: null,
+  times: new Map(), // film key -> {data|error|loading, at}
+  timesFormat: "all", // format filter in the open sheet
+  timesAllDays: false,
   nowOpen: null, // "Showing now" disclosure; null follows the filter
 };
 
@@ -182,11 +185,15 @@ function posterless(cls, letter) {
   return `<span class="poster grid shrink-0 place-items-center ${cls}" aria-hidden="true"><span class="guide-date text-base-content/40 ${big(cls) ? "text-5xl" : "text-xl"}">${esc(letter)}</span></span>`;
 }
 
+const tmdbUrl = (path, large) => `https://image.tmdb.org/t/p/${large ? "w342" : "w92"}${path}`;
+
 function poster(f, cls) {
   const src = big(cls) ? f.poster : thumbUrl(f);
   return src
-    ? `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}">`
-    : posterless(cls, initial(f));
+    ? `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}"${f.tmdbPoster ? ` data-fallback="${esc(tmdbUrl(f.tmdbPoster, big(cls)))}"` : ""}>`
+    : f.tmdbPoster
+      ? `<img class="poster shrink-0 object-cover ${cls}" src="${esc(tmdbUrl(f.tmdbPoster, big(cls)))}" alt="" loading="lazy" decoding="async" data-initial="${esc(initial(f))}">`
+      : posterless(cls, initial(f));
 }
 
 function reTag(f, cls = "") {
@@ -469,15 +476,97 @@ function renderDetails() {
 </div>
 ${f.synopsis ? `<p class="px-5 text-[0.9375rem] leading-relaxed text-base-content/85 text-pretty">${esc(f.synopsis)}</p>` : ""}
 <div class="flex flex-wrap gap-x-5 gap-y-1 px-5 pt-3 text-sm">${links.join("")}</div>
-<div class="mt-5 flex gap-2 border-t border-base-300 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
+${f.status === "bookable" ? `<section id="d-times" class="px-5 pt-5" aria-labelledby="d-times-h"></section>` : ""}
+<div class="sticky bottom-0 mt-5 flex gap-2 border-t border-base-300 bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
+  if (f.status === "bookable") renderTimes(f);
 }
 
 function openDetails(key) {
+  if (state.detailsKey !== key) Object.assign(state, { timesFormat: "all", timesAllDays: false });
   state.detailsKey = key;
   renderDetails();
   const dlg = $("#details");
   if (!dlg.open) dlg.showModal();
   $("#d-body").scrollTop = 0;
+}
+
+// ---------- showtimes (details sheet) ----------
+
+const TIMES_TTL_MS = 3 * 60_000;
+const TIMES_DAYS = 3; // days shown before "Show more"
+const PREMIUM = new Set(["Dolby Cinema", "iSense", "IMAX", "Infinity Vision"]);
+const londonTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+
+async function loadTimes(f) {
+  const hit = state.times.get(f.key);
+  if (hit && (hit.loading || Date.now() - hit.at < TIMES_TTL_MS)) return;
+  state.times.set(f.key, { loading: true, at: Date.now() });
+  let next;
+  try {
+    const r = await fetch(`/api/showtimes?key=${encodeURIComponent(f.key)}`, { cache: "no-store" });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+    next = { data: body, at: Date.now() };
+  } catch (err) {
+    next = { error: err.message, at: 0 };
+  }
+  state.times.set(f.key, next);
+  if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
+}
+
+function showtimeChip(s) {
+  const premium = PREMIUM.has(s.format);
+  const label = s.soldOut ? "Sold out" : s.format;
+  const extra = s.flags.length ? ` · ${s.flags.map(esc).join(" · ")}` : "";
+  return `<li class="flex min-w-[4.75rem] flex-col rounded-field border px-2.5 py-1.5 leading-tight ${premium && !s.soldOut ? "border-base-content/40" : "border-base-300"} ${s.soldOut ? "text-base-content/50" : ""}">
+  <span class="font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${londonTime(s.startsAt)}</span>
+  <span class="text-xs ${premium && !s.soldOut ? "font-semibold" : "text-base-content/70"}">${esc(label)}${extra}</span>
+</li>`;
+}
+
+function renderTimes(f) {
+  const el = $("#d-times");
+  if (!el) return;
+  const hit = state.times.get(f.key);
+  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times</h3>`;
+  if (!hit || hit.loading) {
+    el.setAttribute("aria-busy", "true");
+    el.innerHTML = `${head}<div class="mt-3 space-y-2" aria-hidden="true"><div class="skeleton h-3 w-20"></div><div class="flex gap-1.5"><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div><div class="skeleton h-11 w-20"></div></div></div>`;
+    if (!hit) loadTimes(f);
+    return;
+  }
+  el.removeAttribute("aria-busy");
+  if (hit.error) {
+    el.innerHTML = `${head}<p class="mt-2 text-sm text-base-content/70">Couldn't load times: ${esc(hit.error)}. <button type="button" class="link font-semibold" data-action="retry-times">Try again</button></p>`;
+    return;
+  }
+  const { more } = hit.data;
+  // Format filter: only when the film plays in more than one format.
+  const order = ["Dolby Cinema", "IMAX", "iSense", "Infinity Vision", "Laser", "Standard"];
+  const formats = [...new Set(hit.data.days.flatMap((d) => d.showtimes.map((s) => s.format)))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (!formats.includes(state.timesFormat)) state.timesFormat = "all";
+  const pick = state.timesFormat;
+  const all = hit.data.days
+    .map((d) => ({ ...d, showtimes: pick === "all" ? d.showtimes : d.showtimes.filter((s) => s.format === pick) }))
+    .filter((d) => d.showtimes.length);
+  const days = state.timesAllDays ? all : all.slice(0, TIMES_DAYS);
+  const filter =
+    formats.length > 1
+      ? `<div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Format">${["all", ...formats]
+          .map((fm) => `<button type="button" class="seg btn btn-xs" data-times-format="${esc(fm)}" aria-pressed="${fm === pick}">${fm === "all" ? "All formats" : esc(fm)}</button>`)
+          .join("")}</div>`
+      : "";
+  const hidden = all.length - days.length;
+  el.innerHTML = days.length
+    ? `${head}${filter}${days
+        .map(
+          (d) => `<div class="mt-3">
+  <p class="guide-dow text-base-content/70">${shortDay(d.date)}</p>
+  <ul class="mt-1.5 flex flex-wrap gap-1.5" aria-label="${esc(longDay(d.date))}">${d.showtimes.map(showtimeChip).join("")}</ul>
+</div>`,
+        )
+        .join("")}${hidden ? `<button type="button" class="btn btn-sm btn-ghost -ml-3 mt-2" data-action="all-days">Show ${plural(hidden, "more day")}</button>` : ""}${more ? `<p class="mt-3 text-sm"><a class="link link-hover" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a></p>` : ""}`
+    : `${head}<p class="mt-2 text-sm text-base-content/70">No more showings listed today or later.</p>`;
 }
 
 // ---------- settings sheet ----------
@@ -611,6 +700,19 @@ document.addEventListener("click", (e) => {
     return scrollListingsIntoView();
   }
   if (t.dataset.action === "retry") return load();
+  if (t.dataset.timesFormat) {
+    state.timesFormat = t.dataset.timesFormat;
+    renderTimes(film(state.detailsKey));
+    return $(`#d-times [data-times-format="${CSS.escape(state.timesFormat)}"]`)?.focus({ preventScroll: true });
+  }
+  if (t.dataset.action === "all-days") {
+    state.timesAllDays = true;
+    return renderTimes(film(state.detailsKey));
+  }
+  if (t.dataset.action === "retry-times") {
+    state.times.delete(state.detailsKey);
+    return renderTimes(film(state.detailsKey));
+  }
   if (t.dataset.action === "toggle-now") {
     state.nowOpen = t.getAttribute("aria-expanded") !== "true";
     renderTimeline();
@@ -674,6 +776,12 @@ document.addEventListener(
   (e) => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement)) return;
+    if (img.dataset.fallback) {
+      // ODEON has no poster for this film: try TMDB's before giving up.
+      img.src = img.dataset.fallback;
+      delete img.dataset.fallback;
+      return;
+    }
     const cls = img.className.replace(/\b(poster|shrink-0|object-cover)\b/g, "").trim();
     img.insertAdjacentHTML("afterend", posterless(cls, img.dataset.initial ?? ""));
     img.remove();

@@ -31,19 +31,39 @@ export async function guestToken() {
   return token;
 }
 
+// The guest token is a JWT that lasts about 12 hours; reuse it until it nearly expires.
+const tokenExpiry = (token) => {
+  try {
+    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).exp * 1000;
+  } catch {
+    return 0;
+  }
+};
+const TOKEN_MARGIN_MS = 10 * 60_000;
+
 export class Odeon {
   constructor(token) {
+    this.setToken(token);
+  }
+
+  setToken(token) {
     this.token = token;
+    this.expiresAt = tokenExpiry(token) || Date.now() + 60 * 60_000;
   }
 
   static async connect() {
     return new Odeon(await guestToken());
   }
 
-  async get(path, query = {}) {
+  async get(path, query = {}, retried = false) {
+    if (Date.now() > this.expiresAt - TOKEN_MARGIN_MS) this.setToken(await guestToken());
     const url = new URL(path, API);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${this.token}`, "User-Agent": UA } });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${this.token}`, "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
+    if (res.status === 401 && !retried) {
+      this.setToken(await guestToken()); // revoked early: fetch a fresh one once
+      return this.get(path, query, true);
+    }
     if (!res.ok) throw new Error(`GET ${url.pathname} -> HTTP ${res.status}`);
     return res.json();
   }
@@ -56,6 +76,11 @@ export class Odeon {
   /** Every film in ODEON's catalogue, including ones not yet showing. */
   async films() {
     return (await this.get("films")).films;
+  }
+
+  /** Every showtime on one business date at the given sites, with attributes and screens. */
+  async showtimes(date, siteIds) {
+    return this.get(`showtimes/by-business-date/${date}`, { siteIds: siteIds.join(",") });
   }
 
   /** Map of filmId -> sorted list of business dates with screenings at the site. */

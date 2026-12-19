@@ -17,7 +17,7 @@ const STATIC = {
 const RECENT_DAYS = 7; // a film released this recently may still arrive here
 const TEST_ALERT_COOLDOWN_MS = 60_000;
 const CSP =
-  "default-src 'self'; img-src 'self' data: https://vwc.odeon.co.uk; style-src 'self'; script-src 'self'; " +
+  "default-src 'self'; img-src 'self' data: https://vwc.odeon.co.uk https://image.tmdb.org; style-src 'self'; script-src 'self'; " +
   "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /**
@@ -26,9 +26,10 @@ const CSP =
  * @param {string} o.settingsFile
  * @param {() => {snapshot: any, lastError: string|null, nextCheckAt: string|null}} o.status
  * @param {() => Promise<void>} o.testAlert  posts a test message to the webhook
+ * @param {(filmIds: string[], dates: string[], siteIds: string[]) => Promise<any>} o.showtimes
  * @param {boolean} o.tmdbEnabled
  */
-export function startServer({ port, settingsFile, status, testAlert, tmdbEnabled, log = console.log }) {
+export function startServer({ port, settingsFile, status, testAlert, showtimes, tmdbEnabled, log = console.log }) {
   // Serialise settings writes so two quick taps can't lose an update.
   let queue = Promise.resolve();
   const updateSettings = (fn) =>
@@ -93,6 +94,20 @@ export function startServer({ port, settingsFile, status, testAlert, tmdbEnabled
           reReleases: tmdbEnabled ? (snapshot.tmdbError ? "degraded" : "on") : "off",
           films,
         });
+      }
+
+      if (req.method === "GET" && pathname === "/api/showtimes") {
+        const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
+        const { snapshot } = status();
+        const ids = snapshot?.filmIds?.get(key);
+        const dates = snapshot?.dates.get(key);
+        if (!ids || !dates?.length) return send(404, { error: "No screenings for that film" });
+        try {
+          return send(200, await showtimes(ids, dates, snapshot.siteIds));
+        } catch (err) {
+          log(`showtimes failed: ${err.message}`);
+          return send(502, { error: `ODEON didn't return times: ${err.message}` });
+        }
       }
 
       if (req.method === "POST" && ["/api/watch", "/api/settings", "/api/test-alert"].includes(pathname)) {

@@ -1,16 +1,23 @@
 # Showtime
 
 Posts to Discord or Slack when a new film becomes bookable at your ODEON cinema.
-It runs as a small container on a home server and checks every 30 minutes.
+It runs as a small container on a home server and checks every 5 minutes.
 
 ## How it works
 
-Each check makes three requests to the Vista API behind odeon.co.uk. The approach is
-borrowed from [andycroll/odeon_uk](https://github.com/andycroll/odeon_uk):
+It uses the Vista API behind odeon.co.uk. The approach is borrowed from
+[andycroll/odeon_uk](https://github.com/andycroll/odeon_uk):
 
-1. It reads the site's public guest token from `odeon.co.uk/my-account/`.
-2. `film-screening-dates?siteIds=…` returns every film with screenings at the cinema.
-3. `films` returns titles, release dates and runtimes.
+1. It reads the site's public guest token from `odeon.co.uk/my-account/`, and reuses
+   it until it nearly expires (about 12 hours).
+2. Every check, `film-screening-dates?siteIds=…` returns every film with screenings at
+   the cinema. This is the only request most checks make.
+3. Every 30 minutes, or sooner when a film it doesn't know gets screenings, `films`
+   refreshes titles, release dates and runtimes.
+
+Opening a bookable film on the page fetches its times from
+`showtimes/by-business-date/…`, with each showing's format (Dolby Cinema, iSense,
+Laser or standard). Those are cached for a few minutes.
 
 Films it has already seen are kept in `state.json`. The first check for a cinema
 records what is already listed without sending alerts. It posts one message that
@@ -32,11 +39,10 @@ on Tailscale.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
-came out, and can filter to just those. Lookups are cached in `tmdb-cache.json`
+came out, and can filter to just those. It also fills in posters ODEON lacks. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key everything else still works.
 
-If six checks in a row fail, it posts a warning. That is three hours at the
-default interval. When checks work again, it posts a recovery message.
+If checks keep failing for three hours, it posts a warning. When checks work again, it posts a recovery message.
 
 ### Why a home server and not GitHub Actions
 
@@ -53,8 +59,9 @@ profile) to be safe.
 |---|---|---|
 | `CINEMAS` | `config.json` | Comma-separated site ids. Find yours with `node src/cinemas.mjs <town>`. |
 | `WEBHOOK_URL` | none | Discord or Slack incoming webhook. If unset, alerts are printed to the log. |
-| `CHECK_EVERY_MINUTES` | `30` | Loop interval. |
-| `ALERT_AFTER_FAILURES` | `6` | Consecutive failures before the warning is posted. |
+| `CHECK_EVERY_MINUTES` | `5` | Loop interval. Each check is one small request per cinema. |
+| `CATALOGUE_EVERY_MINUTES` | `30` | How often the full film catalogue is refreshed. |
+| `ALERT_AFTER_FAILURES` | three hours' worth | Consecutive failures before the warning is posted. |
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
 | `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
@@ -66,9 +73,9 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.3.0 .
+docker build -t showtime:0.4.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.3.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.4.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
