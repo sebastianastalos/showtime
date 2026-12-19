@@ -22,7 +22,8 @@ const state = {
   times: new Map(), // film key -> {data|error|loading, at}
   seats: new Map(), // showtime id -> {v: {available, total} | null, at, loading?}
   timesFormat: "all", // format filter in the open sheet
-  timesAllDays: false,
+  timesDay: null,
+  screening: null,
   timesShown: null, // film key whose times have faded in since the sheet opened
   barsShown: new Set(), // showtime ids whose fullness bar has already grown in
   scores: new Map(), // film key -> {ratings: [...], at} | {loading: true}
@@ -224,8 +225,9 @@ function renderAll() {
   if ($("#details").open && state.detailsKey) {
     // A background refresh must not drop keyboard focus out of the open sheet.
     const inSheet = $("#d-body").contains(document.activeElement);
+    const restore = timesFocus() ?? (document.activeElement.closest("#booking") ? "#booking a" : null);
     renderDetails();
-    if (inSheet) ($("#d-body [data-star]") ?? $("#d-body [data-close]"))?.focus({ preventScroll: true });
+    if (inSheet) ((restore && $(restore)) ?? $("#d-body [data-star]") ?? $("#d-body [data-close]"))?.focus({ preventScroll: true });
   }
   renderSettings();
 }
@@ -456,7 +458,7 @@ function renderDetails() {
 
   let actions;
   if (f.status === "bookable") {
-    actions = `<a class="btn btn-success flex-1" href="${esc(f.url)}" target="_blank" rel="noopener">Book now${icon("arrow", "size-4")}</a>
+    actions = `<div id="booking" class="min-w-0 flex-1"></div>
       <button type="button" class="star-btn btn btn-ghost" data-star="${esc(f.key)}" aria-pressed="${f.watched}">${icon("star", "size-4")}${f.watched ? "Starred" : "Star"}</button>`;
   } else if (f.watched) {
     actions = `<p class="flex flex-1 items-center gap-2 text-sm font-semibold">${icon("star", "size-4 shrink-0 fill-current")}Starred · Discord will ping you</p>
@@ -465,21 +467,26 @@ function renderDetails() {
     actions = `<button type="button" class="star-btn btn btn-primary flex-1" data-star="${esc(f.key)}" aria-pressed="false">${icon("star", "size-4")}Star and alert me</button>`;
   }
 
-  $("#d-body").innerHTML = `<div class="relative flex gap-4 p-5 pb-4">
-  ${poster(f, "h-[150px] w-[100px] rounded-md")}
-  <div class="min-w-0 pr-8">
-    <h2 id="d-title" class="text-xl font-bold leading-tight text-balance">${titleHtml(f)}</h2>
-    <p class="mt-1.5 text-sm leading-5 text-base-content/70">${meta(f, 20, [f.event && "Event"])}</p>
-    <p class="mt-2.5 text-sm">${detailsStatus(f)}</p>
+  const expanded = $("#details").open && $("#about-film")?.open;
+  $("#d-body").innerHTML = `<div class="film-hero">
+  ${poster(f, "film-art")}
+  <div class="relative">
+    <p class="mb-1 text-xs font-semibold tracking-widest uppercase">${esc(state.data.cinema)}</p>
+    <h2 id="d-title" class="text-3xl font-bold leading-tight text-balance">${titleHtml(f)}</h2>
+    <p class="mt-2 text-sm">${meta(f, 20, [f.event && "Event"])}</p>
+    <p class="mt-2 text-sm">${detailsStatus(f)}</p>
     ${reTag(f, "mt-2")}
   </div>
-  <button type="button" class="btn btn-ghost btn-sm btn-square absolute right-3 top-3" data-close aria-label="Close">${icon("x", "size-5")}</button>
+  <button type="button" class="btn btn-circle absolute right-3 top-3 border-0 bg-black/70 text-white" data-close aria-label="Close">${icon("x", "size-5")}</button>
 </div>
-${f.synopsis ? `<p class="px-5 text-[0.9375rem] leading-relaxed text-base-content/85 text-pretty">${esc(f.synopsis)}</p>` : ""}
+${f.synopsis ? `<details id="about-film" class="border-b border-base-300 px-5 py-3" ${expanded ? "open" : ""}>
+  <summary class="cursor-pointer font-semibold">About the film</summary>
+  <p class="mt-2 text-[0.9375rem] leading-relaxed text-base-content/85">${esc(f.synopsis)}</p>
+</details>` : ""}
 ${state.data.scores && f.tmdbId ? `<div id="d-scores" class="px-5"></div>` : ""}
-<div class="flex flex-wrap gap-x-5 gap-y-1 px-5 pt-3 text-sm">${links.join("")}</div>
+<div class="flex flex-wrap gap-x-5 gap-y-1 px-5 pt-3 text-sm empty:hidden">${links.join("")}</div>
 ${f.status === "bookable" ? `<section id="d-times" class="px-5 pt-5" aria-labelledby="d-times-h"></section>` : ""}
-<div class="sticky bottom-0 mt-5 flex gap-2 border-t border-base-300 bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
+<div class="sticky bottom-0 z-10 mt-5 flex items-center gap-2 border-t border-base-300 bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
   if (f.status === "bookable") renderTimes(f);
   renderScores(f);
 }
@@ -540,9 +547,11 @@ function renderScores(f, arriving = false) {
 }
 
 function openDetails(key) {
-  if (state.detailsKey !== key) Object.assign(state, { timesFormat: "all", timesAllDays: false });
+  if (state.detailsKey !== key) Object.assign(state, { timesFormat: "all", timesDay: null, screening: null });
   state.detailsKey = key;
   state.timesShown = null;
+  const cached = state.times.get(key);
+  if (cached && !cached.loading && Date.now() - cached.at >= TIMES_TTL_MS) state.times.delete(key);
   renderDetails();
   const dlg = $("#details");
   if (!dlg.open) dlg.showModal();
@@ -552,7 +561,6 @@ function openDetails(key) {
 // ---------- showtimes (details sheet) ----------
 
 const TIMES_TTL_MS = 3 * 60_000;
-const TIMES_DAYS = 3; // days shown before "Show more"
 const FORMAT_ORDER = ["Dolby Cinema", "IMAX", "iSense", "Infinity Vision", "Laser", "Standard"];
 const londonTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 
@@ -669,73 +677,87 @@ function showtimeChip(s, day, common) {
   const end = s.endsAt ? londonTime(s.endsAt) : "";
   const seat = s.soldOut ? null : seatInfo(s.id);
   const own = s.features.filter((x) => FEATURES[x] && !common.has(x));
-  const inner = `<span class="flex items-baseline gap-1 whitespace-nowrap"><span class="text-[0.9375rem] font-semibold tabular-nums ${s.soldOut ? "line-through" : ""}">${time}</span>${
-    end ? `<span class="text-[0.6875rem] tabular-nums text-base-content/60">–${end}</span>` : ""
-  }</span>${seatLine(s, seat, own.map(featureIcon).join(""), !state.seats.get(s.id) || state.seats.get(s.id).loading)}`;
+  const inner = `<span class="flex flex-wrap items-baseline gap-x-1 tabular-nums">
+    <span class="font-bold ${s.soldOut ? "line-through" : ""}">${time}</span>
+    ${end ? `<span class="text-xs text-base-content/70">– ${end}</span>` : ""}
+  </span>
+  <span class="flex flex-wrap items-center gap-1.5">${formatMark(s.format)}
+    ${s.kinds.map((k) => `<span class="text-xs">${esc(k)}</span>`).join("")}
+  </span>
+  <span>${seatLine(s, seat, own.map(featureIcon).join(""), !state.seats.get(s.id) || state.seats.get(s.id).loading)}</span>`;
   if (s.soldOut || !s.bookUrl) return `<li class="st-chip st-chip-off">${inner}</li>`;
   const label = [
-    `Book ${time}${end ? `, ends about ${end}` : ""}`,
-    s.format,
-    ...s.kinds,
-    ...own.map((x) => FEATURES[x][1]),
-    day,
+    `${time}${end ? `, ends about ${end}` : ""}`,
+    s.format, ...s.kinds, ...own.map((x) => FEATURES[x][1]), day,
     seat && `${seat.pct}% full, ${plural(seat.available, "seat")} left`,
   ].filter(Boolean);
-  // Each time opens that screening's seat picker on ODEON.
-  return `<li class="flex"><a class="st-chip" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" data-showtime="${esc(s.id)}" aria-label="${esc(label.join(", "))}">${inner}</a></li>`;
+  return `<li><button type="button" class="st-chip" data-showtime="${esc(s.id)}" aria-pressed="${state.screening === s.id}" aria-label="${esc(label.join(", "))}">${inner}</button></li>`;
 }
 
-// One row per format (and 3D, Kids or Relaxed) within a day, best format first.
-function formatGroups(showtimes) {
-  const groups = new Map();
-  for (const s of showtimes) {
-    const k = [s.format, ...s.kinds].join("|");
-    if (!groups.has(k)) groups.set(k, { format: s.format, kinds: s.kinds, list: [] });
-    groups.get(k).list.push(s);
+function updateBooking(f, selected, fallback = false) {
+  const booking = $("#booking");
+  if (!booking) return;
+  if (!selected && !fallback) {
+    booking.innerHTML = `<button class="btn w-full" disabled>Choose a showing</button>`;
+    return;
   }
-  return [...groups.values()].sort(
-    (a, b) => FORMAT_ORDER.indexOf(a.format) - FORMAT_ORDER.indexOf(b.format) || a.kinds.length - b.kinds.length,
-  );
+  const label = selected ? `Book ${shortDay(state.timesDay)} · ${londonTime(selected.startsAt)}` : "View on ODEON";
+  const focused = booking.contains(document.activeElement);
+  booking.innerHTML = `<a class="btn btn-success w-full" href="${esc(selected?.bookUrl ?? f.url)}" target="_blank" rel="noopener">${label}${icon("arrow", "size-4")}</a>`;
+  if (focused) $("a", booking).focus({ preventScroll: true });
 }
 
-const CHIPS = "grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5";
+function timesFocus() {
+  const focused = document.activeElement;
+  if (!$("#d-times")?.contains(focused)) return null;
+  for (const attr of ["data-showtime", "data-times-format", "data-times-day", "data-action"]) {
+    if (focused.hasAttribute(attr)) return `[${attr}="${CSS.escape(focused.getAttribute(attr))}"]`;
+  }
+  return null;
+}
 
 function renderTimes(f, { seats = true } = {}) {
   const el = $("#d-times");
   if (!el) return;
-  const focused = el.contains(document.activeElement) ? document.activeElement : null;
-  const focusSel = focused
-    ? ["showtime", "timesFormat", "action"]
-        .filter((k) => focused.dataset[k])
-        .map((k) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(focused.dataset[k])}"]`)[0]
-    : null;
+  const focusSel = timesFocus();
   const hit = state.times.get(f.key);
-  const head = `<h3 id="d-times-h" class="text-sm font-bold">Times <span class="font-normal text-base-content/60">· tap one to book; the bar shows how full it is</span></h3>`;
+  const head = `<h3 id="d-times-h" class="text-lg font-bold">Showtimes</h3>`;
   if (!hit || hit.loading) {
+    updateBooking(f, null, true);
     el.setAttribute("aria-busy", "true");
-    el.innerHTML = `${head}<div class="mt-4" aria-hidden="true"><div class="skeleton h-2.5 w-20"></div><div class="mt-3 skeleton h-2.5 w-12"></div><div class="mt-2 ${CHIPS}"><div class="skeleton h-[2.875rem]"></div><div class="skeleton h-[2.875rem]"></div><div class="skeleton h-[2.875rem]"></div></div></div>`;
+    el.innerHTML = `${head}<div class="skeleton mt-3 h-12"></div><div class="skeleton mt-3 h-24"></div>`;
     if (!hit) loadTimes(f);
     return;
   }
   el.removeAttribute("aria-busy");
   const enter = state.timesShown !== f.key ? "fade-in" : "";
   state.timesShown = f.key;
-  if (hit.error) {
-    el.innerHTML = `${head}<p class="mt-2 text-sm text-base-content/70">Couldn't load times: ${esc(hit.error)}. <button type="button" class="link font-semibold" data-action="retry-times">Try again</button></p>`;
+  if (hit.error || !hit.data.days.length) {
+    updateBooking(f, null, true);
+    el.innerHTML = hit.error
+      ? `${head}<p class="mt-2 text-sm">Couldn't load times: ${esc(hit.error)}. <button type="button" class="link" data-action="retry-times">Try again</button></p>`
+      : `${head}<p class="mt-2 text-sm">No more showings listed today or later.</p>`;
     return;
   }
-  const { more } = hit.data;
-  const every = hit.data.days.flatMap((d) => d.showtimes);
-  const common = new Set(Object.keys(FEATURES).filter((x) => every.length && every.every((s) => s.features.includes(x))));
+  const { days, more } = hit.data;
+  const day = days.find((d) => d.date === state.timesDay) ?? days[0];
+  state.timesDay = day.date;
+  const freshDays = new Set(f.freshDates ?? []);
+  const dates = `<div class="screening-days" role="group" aria-label="Screening date">${days.map((d) =>
+    `<button type="button" class="seg btn h-auto min-h-12 shrink-0 flex-col gap-1" data-times-day="${esc(d.date)}" aria-pressed="${d === day}">
+      ${shortDay(d.date)}${freshDays.has(d.date) ? '<span class="new-tag">New</span>' : ""}
+    </button>`
+  ).join("")}</div>`;
+  const every = day.showtimes;
+  const common = new Set(Object.keys(FEATURES).filter((x) => every.every((s) => s.features.includes(x))));
   const formats = [...new Set(every.map((s) => s.format))].sort((a, b) => FORMAT_ORDER.indexOf(a) - FORMAT_ORDER.indexOf(b));
   if (!formats.includes(state.timesFormat)) state.timesFormat = "all";
   const pick = state.timesFormat;
-  const all = hit.data.days
-    .map((d) => ({ ...d, showtimes: pick === "all" ? d.showtimes : d.showtimes.filter((s) => s.format === pick) }))
-    .filter((d) => d.showtimes.length);
-  const days = state.timesAllDays ? all : all.slice(0, TIMES_DAYS);
-  const hidden = all.length - days.length;
-  const freshDays = new Set(f.freshDates ?? []);
+  const visible = every.filter((s) => pick === "all" || s.format === pick)
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const selected = visible.find((s) => s.id === state.screening && s.bookUrl && !s.soldOut);
+  if (!selected) state.screening = null;
+  updateBooking(f, selected, !visible.some((s) => s.bookUrl && !s.soldOut));
 
   const always = common.size
     ? `<p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70"><span>Every showing:</span>${[...common]
@@ -748,29 +770,23 @@ function renderTimes(f, { seats = true } = {}) {
       ? `<div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Format">${["all", ...formats]
           .map(
             (fm) =>
-              `<button type="button" class="seg btn btn-xs" data-times-format="${esc(fm)}" aria-pressed="${fm === pick}">${fm === "all" ? "All formats" : fm === "Standard" ? "Standard" : formatMark(fm)}</button>`,
+              `<button type="button" class="seg btn btn-sm" data-times-format="${esc(fm)}" aria-pressed="${fm === pick}">${fm === "all" ? "All formats" : fm === "Standard" ? "Standard" : formatMark(fm)}</button>`,
           )
           .join("")}</div>`
       : "";
-  const dayHtml = (d) => `<section class="mt-5" aria-label="${esc(longDay(d.date))}${freshDays.has(d.date) ? ", newly added" : ""}">
-  <h4 class="guide-dow flex items-center gap-2 after:h-px after:flex-1 after:bg-base-300 after:content-['']">${shortDay(d.date)}${freshDays.has(d.date) ? `<span class="new-tag">New</span>` : ""}</h4>
-  <div class="mt-2 space-y-3">${formatGroups(d.showtimes)
-    .map(
-      (g) => `<div class="sm:grid sm:grid-cols-[5.75rem_minmax(0,1fr)] sm:gap-x-3">
-    <p class="flex min-h-4 flex-wrap items-center gap-x-1.5 sm:h-[2.875rem] sm:content-center">${formatMark(g.format)}${g.kinds
-      .map((k) => `<span class="text-xs text-base-content/70">${esc(k)}</span>`)
-      .join("")}</p>
-    <ul class="mt-1.5 sm:mt-0 ${CHIPS}">${g.list.map((s) => showtimeChip(s, longDay(d.date), common)).join("")}</ul>
-  </div>`,
-    )
-    .join("")}</div>
-</section>`;
-
-  el.innerHTML = days.length
-    ? `${head}<div class="${enter}">${always}${filter}${days.map(dayHtml).join("")}${
-        hidden ? `<button type="button" class="btn btn-sm btn-ghost -ml-3 mt-3" data-action="all-days">Show ${plural(hidden, "more day")}</button>` : ""
-      }${more ? `<p class="mt-3 text-sm"><a class="link link-hover" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a></p>` : ""}</div>`
-    : `${head}<p class="mt-2 text-sm text-base-content/70">No more showings listed today or later.</p>`;
+  const oldScroll = $(".screening-days", el)?.scrollLeft ?? 0;
+  el.innerHTML = `${head}<div class="${enter}">${dates}${filter}
+    <ul class="mt-3" aria-label="${longDay(day.date)}">${visible.map((s) => showtimeChip(s, longDay(day.date), common)).join("")}</ul>
+    <p class="mt-3 text-xs text-base-content/70">Longer bars mean fuller screenings.</p>
+    ${always}
+    ${more ? `<a class="link mt-3 inline-block text-sm" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON</a>` : ""}
+  </div>`;
+  const strip = $(".screening-days", el);
+  strip.scrollLeft = oldScroll;
+  const active = $('[aria-pressed="true"]', strip);
+  if (active.offsetLeft < strip.scrollLeft || active.offsetLeft + active.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+    strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+  }
   settleBars();
   if (focusSel) $(`#d-times ${focusSel}`)?.focus({ preventScroll: true });
   if (seats) loadSeats(f);
@@ -936,13 +952,10 @@ document.addEventListener("click", (e) => {
     return scrollListingsIntoView();
   }
   if (t.dataset.action === "retry") return load();
-  if (t.dataset.timesFormat) {
-    state.timesFormat = t.dataset.timesFormat;
-    renderTimes(film(state.detailsKey));
-    return $(`#d-times [data-times-format="${CSS.escape(state.timesFormat)}"]`)?.focus({ preventScroll: true });
-  }
-  if (t.dataset.action === "all-days") {
-    state.timesAllDays = true;
+  if (t.dataset.timesDay || t.dataset.timesFormat || t.dataset.showtime) {
+    if (t.dataset.timesDay) state.timesDay = t.dataset.timesDay;
+    if (t.dataset.timesFormat) state.timesFormat = t.dataset.timesFormat;
+    if (t.dataset.showtime) state.screening = t.dataset.showtime;
     return renderTimes(film(state.detailsKey));
   }
   if (t.dataset.action === "retry-times") {

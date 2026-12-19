@@ -16,11 +16,11 @@ It uses the Vista API behind odeon.co.uk. The approach is borrowed from
    refreshes titles, release dates and runtimes.
 
 Opening a bookable film on the page fetches its times from
-`showtimes/by-business-date/…`, grouped by format (Dolby Cinema, IMAX, iSense,
+`showtimes/by-business-date/…`, ordered by start time for the selected day and filterable by format (Dolby Cinema, IMAX, iSense,
 Infinity Vision, Laser or standard) with each showing's finish time and features such
 as recliners, subtitles or audio description. A bar under each time shows how full it
 is, from `showtimes/{id}/seat-availability`: one request per showing on screen,
-cached for two minutes. Each time links straight to that screening's seat picker on
+cached for two minutes. Selecting a time updates the booking link to that screening's seat or ticket picker on
 odeon.co.uk. Screening dates ODEON added in the last 48 hours are marked as new.
 
 Films it has already seen are kept in `state.json`. The first check for a cinema
@@ -88,9 +88,9 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.6.0 .
+docker build -t showtime:0.7.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.6.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.7.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
