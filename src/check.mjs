@@ -1,28 +1,44 @@
 // One check: alerts when a film gets screenings at a watched cinema for the first time.
+// Films on the watchlist always alert; others alert only while settings.alertAll is on.
 
 import { readFile, writeFile, rename } from "node:fs/promises";
-import { Odeon, filmUrl } from "./odeon.mjs";
+import { Odeon, filmUrl, posterUrl } from "./odeon.mjs";
 import { sendAlerts, sendText } from "./notify.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
 // versions), so a film is identified by its normalised title.
-const key = (title) => title.trim().replace(/\s+/g, " ").toLowerCase();
+export const filmKey = (title) => title.trim().replace(/\s+/g, " ").toLowerCase();
 
-export async function check({ cinemas, ignore = [], stateFile, webhook = "", dryRun = false, log = console.log }) {
+export const readJson = (file, fallback) => readFile(file, "utf8").then(JSON.parse, () => fallback);
+
+export async function writeJson(file, data) {
+  await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n");
+  await rename(`${file}.tmp`, file);
+}
+
+export const DEFAULT_SETTINGS = { watch: [], alertAll: true };
+
+export async function check({ cinemas, ignore = [], stateFile, settingsFile, webhook = "", dryRun = false, log = console.log }) {
   const ignoreRe = ignore.map((p) => new RegExp(p, "i"));
-  const state = await readFile(stateFile, "utf8").then(JSON.parse, () => ({ cinemas: {} }));
+  const state = await readJson(stateFile, { cinemas: {} });
+  const settings = { ...DEFAULT_SETTINGS, ...(settingsFile ? await readJson(settingsFile, {}) : {}) };
+  const watch = new Set(settings.watch);
 
   const odeon = await Odeon.connect();
-  const [sites, films] = await Promise.all([odeon.sites(), odeon.films()]);
+  const [sites, catalogue] = await Promise.all([odeon.sites(), odeon.get("films")]);
   const siteById = new Map(sites.map((s) => [s.id, s]));
-  const filmById = new Map(films.map((f) => [f.id, f]));
+  const filmById = new Map(catalogue.films.map((f) => [f.id, f]));
+  const certById = new Map((catalogue.relatedData?.censorRatings ?? []).map((c) => [c.id, c.classification?.text ?? null]));
   const today = new Date().toISOString().slice(0, 10);
   const alerts = [];
+  const cinemaNames = [];
+  const datesByKey = new Map(); // union over all watched cinemas, for the UI
 
   for (const siteId of cinemas) {
     const site = siteById.get(siteId);
     if (!site) throw new Error(`Unknown cinema id "${siteId}". Run \`node src/cinemas.mjs\` to list valid ids.`);
     const cinema = `ODEON ${site.name.text}`;
+    cinemaNames.push(cinema);
     const screening = await odeon.screeningDates(siteId);
 
     const firstRun = !state.cinemas[siteId];
@@ -32,10 +48,13 @@ export async function check({ cinemas, ignore = [], stateFile, webhook = "", dry
     for (const [filmId, dates] of screening) {
       const film = filmById.get(filmId);
       if (!film) continue; // catalogue lags occasionally; picked up next run
-      const k = key(film.title.text);
+      const k = filmKey(film.title.text);
       const entry = current.get(k) ?? { film, dates: new Set() };
       dates.forEach((d) => entry.dates.add(d));
       current.set(k, entry);
+      const all = datesByKey.get(k) ?? new Set();
+      dates.forEach((d) => all.add(d));
+      datesByKey.set(k, all);
     }
 
     let fresh = 0;
@@ -45,15 +64,16 @@ export async function check({ cinemas, ignore = [], stateFile, webhook = "", dry
       const title = film.title.text.trim();
       seen[k] = { title, firstSeen: today };
       fresh++;
-      if (ignoreRe.some((re) => re.test(title))) continue;
-      if (firstRun) {
-        if (film.releaseDate > today) upcoming.push(title);
+      const watched = watch.has(k);
+      if (firstRun && !watched) {
+        if (film.releaseDate > today && !ignoreRe.some((re) => re.test(title))) upcoming.push(title);
         continue;
       }
-      alerts.push({ cinema, title, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
+      if (!watched && (!settings.alertAll || ignoreRe.some((re) => re.test(title)))) continue;
+      alerts.push({ cinema, title, watched, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
     }
 
-    log(`${cinema}: ${current.size} films listed, ${fresh} new${firstRun ? " (first run: recorded without alerts)" : ""}`);
+    log(`${cinema}: ${current.size} films listed, ${fresh} new${firstRun ? " (first run)" : ""}`);
     if (firstRun && !dryRun) {
       const already = upcoming.length ? `\nUpcoming releases already bookable: ${upcoming.join(", ")}.` : "";
       await sendText(webhook, `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when a new film becomes bookable.${already}`);
@@ -61,12 +81,33 @@ export async function check({ cinemas, ignore = [], stateFile, webhook = "", dry
   }
 
   if (!dryRun) await sendAlerts(webhook, alerts);
-  else for (const a of alerts) log(`[dry run] would alert: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
+  else for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   log(`${alerts.length} alert(s) ${dryRun ? "found" : webhook ? "sent" : "printed (no WEBHOOK_URL)"}`);
 
-  if (!dryRun) {
-    await writeFile(`${stateFile}.tmp`, JSON.stringify(state, null, 2) + "\n");
-    await rename(`${stateFile}.tmp`, stateFile);
+  if (!dryRun) await writeJson(stateFile, state);
+
+  // Catalogue view for the web UI, one entry per title.
+  const films = new Map();
+  for (const f of catalogue.films) {
+    const k = filmKey(f.title.text);
+    const cert = certById.get(f.censorRatingId) ?? null;
+    const e = films.get(k);
+    if (e) {
+      if (!e.certificate || / Ire$/.test(e.certificate)) e.certificate = cert ?? e.certificate; // prefer UK classification
+      continue;
+    }
+    films.set(k, {
+      key: k,
+      title: f.title.text.trim(),
+      releaseDate: f.releaseDate,
+      runtime: f.runtimeInMinutes || null,
+      certificate: cert,
+      synopsis: (f.shortSynopsis?.text || f.synopsis?.text || "").trim(),
+      poster: posterUrl(f),
+      trailer: f.trailerUrl || null,
+      url: filmUrl(f),
+    });
   }
-  return alerts;
+  const dates = new Map([...datesByKey].map(([k, s]) => [k, [...s].sort()]));
+  return { alerts, snapshot: { cinema: cinemaNames.join(" · "), films: [...films.values()], dates, checkedAt: new Date().toISOString() } };
 }

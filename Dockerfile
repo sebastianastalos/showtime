@@ -24,6 +24,7 @@ WORKDIR /app
 COPY package.json config.json ./
 COPY src ./src
 
+EXPOSE 8080
 USER 950:950
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "src/main.mjs", "--loop"]

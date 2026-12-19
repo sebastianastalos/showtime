@@ -83,4 +83,6 @@ export const slugify = (s) =>
     .replace(/^-|-$/g, "");
 
 export const filmUrl = (film) => `https://www.odeon.co.uk/films/${slugify(film.title.text)}/${film.id}/`;
+export const posterUrl = (film, width = 300) =>
+  `https://vwc.odeon.co.uk/CDN/media/entity/get/FilmPosterGraphic/${film.id}?width=${width}`;
 export const cinemaUrl = (site) => `https://www.odeon.co.uk/cinemas/${slugify(site.name.text)}/`;

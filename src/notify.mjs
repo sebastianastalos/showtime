@@ -11,20 +11,29 @@ function describe(a) {
   return lines.join("\n");
 }
 
-const discord = (alerts) =>
-  chunk(alerts, 10).map((batch) => ({
-    username: "Showtime",
-    content: batch.length === 1 ? "🎟️ New film bookable" : `🎟️ ${batch.length} new films bookable`,
-    embeds: batch.map((a) => ({ title: a.title, url: a.url, description: describe(a), color: 0x1d3c8f })),
-    allowed_mentions: { parse: [] },
-  }));
+// Watchlist films go in their own message so the notification preview names them.
+const discord = (alerts) => {
+  const watched = alerts.filter((a) => a.watched);
+  const other = alerts.filter((a) => !a.watched);
+  const build = (list, one, many, color) =>
+    chunk(list, 10).map((batch) => ({
+      username: "Showtime",
+      content: batch.length === 1 ? one(batch[0]) : many(batch.length),
+      embeds: batch.map((a) => ({ title: a.title, url: a.url, description: describe(a), color })),
+      allowed_mentions: { parse: [] },
+    }));
+  return [
+    ...build(watched, (a) => `⭐ **${a.title}** is now bookable`, (n) => `⭐ ${n} watchlist films are now bookable`, 0xf5b301),
+    ...build(other, () => "🎟️ New film bookable", (n) => `🎟️ ${n} new films bookable`, 0x1d3c8f),
+  ];
+};
 
 const slack = (alerts) =>
   chunk(alerts, 20).map((batch) => ({
-    text: batch.map((a) => `🎟️ ${a.title} is bookable at ${a.cinema}`).join("\n"),
+    text: batch.map((a) => `${a.watched ? "⭐" : "🎟️"} ${a.title} is bookable at ${a.cinema}`).join("\n"),
     blocks: batch.map((a) => ({
       type: "section",
-      text: { type: "mrkdwn", text: `🎟️ *<${a.url}|${a.title}>*\n${describe(a).replace(/\*\*/g, "*")}` },
+      text: { type: "mrkdwn", text: `${a.watched ? "⭐" : "🎟️"} *<${a.url}|${a.title}>*\n${describe(a).replace(/\*\*/g, "*")}` },
     })),
   }));
 
@@ -49,7 +58,7 @@ export async function sendText(webhook, text) {
 export async function sendAlerts(webhook, alerts) {
   if (!alerts.length) return;
   if (!webhook) {
-    for (const a of alerts) console.log(`[notify] ${a.title} @ ${a.cinema}\n  ${describe(a).replace(/\*\*/g, "").replace(/\n/g, "\n  ")}\n  ${a.url}`);
+    for (const a of alerts) console.log(`[notify] ${a.watched ? "⭐ " : ""}${a.title} @ ${a.cinema}\n  ${describe(a).replace(/\*\*/g, "").replace(/\n/g, "\n  ")}\n  ${a.url}`);
     return;
   }
   const payloads = /hooks\.slack\.com/.test(webhook) ? slack(alerts) : discord(alerts);

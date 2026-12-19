@@ -18,6 +18,15 @@ names any upcoming releases already bookable. After that, a film gets one alert
 the first time it has screenings there. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.
 
+### Watchlist
+
+In `--loop` mode a small web page runs on port 8080. It lists upcoming films from
+ODEON's catalogue, with posters, so you can star the ones you care about. A starred
+film gets its own ⭐ Discord message when it first gets screenings, so it stands
+out. A switch on the page turns off alerts for other films. Picks are saved in
+`settings.json` beside `state.json`. The page has no login, so expose it only on a
+private network, for example behind a reverse proxy on Tailscale.
+
 If six checks in a row fail, it posts a warning. That is three hours at the
 default interval. When checks work again, it posts a recovery message.
 
@@ -39,15 +48,17 @@ profile) to be safe.
 | `CHECK_EVERY_MINUTES` | `30` | Loop interval. |
 | `ALERT_AFTER_FAILURES` | `6` | Consecutive failures before the warning is posted. |
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
+| `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
+| `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
 
 A `.env` file next to `package.json` is loaded if it exists.
 
 ## Running
 
 ```sh
-docker build -t showtime:0.1.0 .
-docker run -d --name showtime --restart unless-stopped \
-  --env-file .env -v /path/to/data:/app/data showtime:0.1.0
+docker build -t showtime:0.2.0 .
+docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
+  --env-file .env -v /path/to/data:/app/data showtime:0.2.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
