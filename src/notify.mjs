@@ -201,6 +201,32 @@ export async function sendAlerts(webhook, alerts) {
   for (const p of payloads) await post(webhook, p);
 }
 
+/**
+ * "Next week's times are out": one message when a film week's programme is released,
+ * naming the starred films that have times that week.
+ * @param {{cinema:string,start:string,end:string,total:number,starred:{title:string,url:string,days:number}[]}} w
+ */
+export async function sendWeek(webhook, w) {
+  const sameMonth = w.start.slice(0, 7) === w.end.slice(0, 7);
+  const range = `${sameMonth ? fmtDate(w.start).replace(/ \S+$/, "") : fmtDate(w.start)} – ${fmtDate(w.end)}`;
+  const headline = `🗓️ Times for **${range}** are out at ${w.cinema}`;
+  const list = (link) =>
+    w.starred.length
+      ? w.starred.map((f) => `⭐ ${link(f)} · ${f.days} day${f.days === 1 ? "" : "s"}`).join("\n")
+      : "None of your starred films have times that week.";
+  const films = `${w.total} film${w.total === 1 ? "" : "s"} showing.`;
+  if (!webhook) return console.log(`[notify] ${headline.replace(/\*\*/g, "")}\n  ${films}\n  ${list((f) => f.title).replace(/\n/g, "\n  ")}`);
+  if (/hooks\.slack\.com/.test(webhook)) {
+    return post(webhook, { text: `${headline.replace(/\*\*/g, "*")}\n${films}\n${list((f) => `<${f.url}|${f.title}>`)}` });
+  }
+  await post(webhook, {
+    username: "Showtime",
+    content: headline,
+    embeds: [{ title: range, description: `${films}\n\n${list((f) => `[${f.title}](${f.url})`)}`.slice(0, 4096), color: 0xf5b301 }],
+    allowed_mentions: { parse: [] },
+  });
+}
+
 // Showtimes for an alert's first few screening dates; an alert still goes out without them.
 export const ALERT_DAYS = 3;
 export async function addShowtimes(alerts, showtimes, log = console.log) {

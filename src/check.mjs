@@ -4,7 +4,8 @@
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
-import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
+import { addShowtimes, sendAlerts, sendText, sendWeek } from "./notify.mjs";
+import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
@@ -43,6 +44,7 @@ export async function check({
   cache = {},
   catalogueEveryMs = 30 * 60_000,
   showtimes = null, // the loop's shared showtimes reader; one-off checks make their own
+  releaseLog = "", // JSON Lines file recording when each film and date first appeared
 }) {
   const ignoreRe = ignore.map((p) => new RegExp(p, "i"));
   const state = await readJson(stateFile, { cinemas: {} });
@@ -73,6 +75,8 @@ export async function check({
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
   const freshByKey = new Map(); // screening dates first seen in the last FRESH_MS
+  const releaseEvents = [];
+  const weekReleases = [];
   const now = Date.now();
 
   for (const siteId of cinemas) {
@@ -110,13 +114,38 @@ export async function check({
 
     // When each screening date first appeared, so the page can mark newly added screenings.
     // 0 means it was already there when tracking began.
-    for (const [k, { dates }] of current) {
+    const added = new Map(); // film key -> dates that appeared in this check
+    for (const [k, { film, dates }] of current) {
       const firstSeen = seen[k] ? (seen[k].dates ??= {}) : {};
       for (const d of dates) {
-        if (!(d in firstSeen)) firstSeen[d] = startTracking ? 0 : now;
+        if (!(d in firstSeen)) {
+          firstSeen[d] = startTracking ? 0 : now;
+          if (!startTracking) (added.get(k) ?? added.set(k, []).get(k)).push(d);
+        }
         if (firstSeen[d] && now - firstSeen[d] < FRESH_MS) (freshByKey.get(k) ?? freshByKey.set(k, new Set()).get(k)).add(d);
       }
       current.get(k).firstSeen = firstSeen;
+      if (added.has(k)) {
+        const title = film.title.text.trim();
+        releaseEvents.push({ at: new Date(now).toISOString(), site: siteId, key: k, title, newFilm: !seen[k], event: ignoreRe.some((re) => re.test(title)), dates: added.get(k).sort() });
+      }
+    }
+
+    // A weekly release: many regular films gaining dates in the same film week at once.
+    const regular = new Map([...added].filter(([k]) => !ignoreRe.some((re) => re.test(current.get(k).film.title.text))));
+    for (const start of releasedWeeks(record, regular, now)) {
+      const end = weekEnd(start);
+      const inWeek = [...current].filter(([, { film, dates }]) => !ignoreRe.some((re) => re.test(film.title.text)) && [...dates].some((d) => d >= start && d <= end));
+      weekReleases.push({
+        cinema,
+        start,
+        end,
+        total: inWeek.length,
+        starred: inWeek
+          .filter(([k]) => watch.has(k))
+          .map(([, { film, dates }]) => ({ title: film.title.text.trim(), url: filmUrl(film), days: [...dates].filter((d) => d >= start && d <= end).length }))
+          .sort((a, b) => a.title.localeCompare(b.title)),
+      });
     }
 
     let fresh = 0;
@@ -138,7 +167,9 @@ export async function check({
       alerts.push({ key: k, siteIds: [siteId], cinema, title, watched, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
     }
 
-    if (refresh || fresh || firstRun) log(`${cinema}: ${current.size} films listed, ${fresh} new${firstRun ? " (first run)" : ""}`);
+    const addedCount = [...added.values()].reduce((n, d) => n + d.length, 0);
+    if (refresh || fresh || firstRun || addedCount)
+      log(`${cinema}: ${current.size} films listed, ${fresh} new${addedCount ? `, ${addedCount} new date(s) for ${added.size} film(s)` : ""}${firstRun ? " (first run)" : ""}`);
     if (firstRun && !dryRun) {
       const already = upcoming.length ? `\nUpcoming releases already bookable: ${upcoming.join(", ")}.` : "";
       await sendText(webhook, `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when a new film becomes bookable.${already}`);
@@ -158,6 +189,12 @@ export async function check({
   if (!dryRun) await sendAlerts(webhook, alerts);
   else for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   if (alerts.length || refresh) log(`${alerts.length} alert(s) ${dryRun ? "found" : webhook ? "sent" : "printed (no WEBHOOK_URL)"}`);
+  for (const w of weekReleases) {
+    log(`${w.cinema}: times for ${w.start} to ${w.end} are out (${w.total} films, ${w.starred.length} starred)`);
+    // Film alerts have gone out already, so a failure here mustn't fail the check and resend them.
+    if (!dryRun) await sendWeek(webhook, w).catch((err) => log(`couldn't send the weekly release message: ${err.message}`));
+  }
+  if (!dryRun) await appendReleaseLog(releaseLog, releaseEvents, log);
 
   if (!dryRun) await writeJson(stateFile, state);
 

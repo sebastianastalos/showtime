@@ -1,7 +1,8 @@
 # Showtime
 
 Posts to Discord or Slack when a new film becomes bookable at your ODEON cinema.
-It runs as a small container on a home server and checks every 5 minutes.
+It runs as a small container on a home server and checks every 5 minutes, or every
+minute when ODEON usually releases next week's times.
 
 ## How it works
 
@@ -28,7 +29,15 @@ records what is already listed without sending alerts. It posts one message that
 names any upcoming releases already bookable. After that, a film gets one alert
 the first time it has screenings there. On Discord the alert shows the poster,
 rating and runtime, and the showtimes for the first three days, grouped by format,
-with each time linking to ODEON's seat picker. The `ignore` regexes in
+with each time linking to ODEON's seat picker.
+
+ODEON publishes each film week (Friday to Thursday) on Tuesday at around 5pm, or on
+Wednesday in a week with a bank holiday. Showtime checks every minute on Tuesday and
+Wednesday afternoons, so it sees a release within a minute or so. When many films
+get dates in the same week at once, it posts one "Times for … are out" message that
+names the starred films showing that week. Every film and screening date is logged
+as it first appears in `releases.jsonl` beside `state.json`, so the real pattern for
+your cinema can be checked later. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.
 
 ### Watchlist
@@ -75,8 +84,10 @@ profile) to be safe.
 | `CINEMAS` | `config.json` | Comma-separated site ids. Find yours with `node src/cinemas.mjs <town>`. |
 | `WEBHOOK_URL` | none | Discord or Slack incoming webhook. If unset, alerts are printed to the log. |
 | `CHECK_EVERY_MINUTES` | `5` | Loop interval. Each check is one small request per cinema. |
+| `FAST_CHECK_WINDOW` | `Tue,Wed 15:00-20:00` | When to check more often, in London time. `off` disables it. |
+| `FAST_CHECK_EVERY_MINUTES` | `1` | Loop interval inside that window. |
 | `CATALOGUE_EVERY_MINUTES` | `30` | How often the full film catalogue is refreshed. |
-| `ALERT_AFTER_FAILURES` | three hours' worth | Consecutive failures before the warning is posted. |
+| `ALERT_AFTER_FAILURES` | after three hours | Consecutive failures before the warning is posted. Unset, the warning comes after three hours of failures. |
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
 | `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
@@ -84,15 +95,16 @@ profile) to be safe.
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
 | `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
 | `RATINGS_CACHE_FILE` | `ratings-cache.json` beside `STATE_FILE` | Review score cache. |
+| `RELEASE_LOG_FILE` | `releases.jsonl` beside `STATE_FILE` | When each film and screening date first appeared. |
 
 A `.env` file next to `package.json` is loaded if it exists.
 
 ## Running
 
 ```sh
-docker build -t showtime:0.8.0 .
+docker build -t showtime:0.9.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.8.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.9.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12

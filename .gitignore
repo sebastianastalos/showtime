@@ -5,3 +5,7 @@ state.json.tmp
 src/ui/app.css
 .claude/skills/impeccable/
 .impeccable/review/
+settings.json
+tmdb-cache.json
+ratings-cache.json
+releases.jsonl

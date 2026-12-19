@@ -11,13 +11,17 @@
 //   STATE_FILE           where seen films are kept (default ./state.json)
 //   SETTINGS_FILE        watchlist + alert settings (default settings.json beside STATE_FILE)
 //   CHECK_EVERY_MINUTES  loop interval (default 5; each check is one small request per cinema)
+//   FAST_CHECK_WINDOW    when ODEON usually releases next week's times, London time (default
+//                        "Tue,Wed 15:00-20:00"; "off" disables)
+//   FAST_CHECK_EVERY_MINUTES  loop interval inside that window (default 1)
 //   CATALOGUE_EVERY_MINUTES  how often the full film catalogue is refreshed (default 30)
-//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: 3 hours' worth)
+//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours of failures)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB v3 key or v4 read token, for re-release detection
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
 //   MDBLIST_API_KEY      optional MDBList key, for IMDb, Rotten Tomatoes and Letterboxd scores (needs TMDB)
 //   RATINGS_CACHE_FILE   score cache (default ratings-cache.json beside STATE_FILE)
+//   RELEASE_LOG_FILE     log of when each film and date first appeared (default releases.jsonl beside STATE_FILE)
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -27,6 +31,7 @@ import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
+import { nextDelay, parseWindow } from "./releases.mjs";
 import { Tmdb } from "./tmdb.mjs";
 
 try {
@@ -47,6 +52,7 @@ const opts = {
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
 };
 opts.settingsFile = env.SETTINGS_FILE || join(dirname(opts.stateFile), "settings.json");
+opts.releaseLog = env.RELEASE_LOG_FILE || join(dirname(opts.stateFile), "releases.jsonl");
 opts.tmdb = new Tmdb({ key: env.TMDB_API_KEY, cacheFile: env.TMDB_CACHE_FILE || join(dirname(opts.stateFile), "tmdb-cache.json"), log: opts.log });
 
 if (!opts.cinemas.length) {
@@ -58,7 +64,14 @@ if (!args.has("--loop")) {
   await check(opts);
 } else {
   const every = Number(env.CHECK_EVERY_MINUTES || 5) * 60_000;
-  const alertAfter = Number(env.ALERT_AFTER_FAILURES || Math.max(1, Math.ceil((180 * 60_000) / every)));
+  const fast = Number(env.FAST_CHECK_EVERY_MINUTES || 1) * 60_000;
+  const fastWindow = parseWindow(env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00");
+  // Warn after a set number of failures if asked, else after three hours of them: the
+  // interval varies, so a fixed count would mean less time inside the fast window.
+  const alertAfter = Number(env.ALERT_AFTER_FAILURES) || 0;
+  const FAILING_MS = 180 * 60_000;
+  let failingSince = 0;
+  let warned = false;
   // Kept between checks: the ODEON client and its token, the catalogue, the page's film list.
   const cache = {};
   const catalogueEveryMs = Number(env.CATALOGUE_EVERY_MINUTES || 30) * 60_000;
@@ -91,22 +104,28 @@ if (!args.has("--loop")) {
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
   if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats, ratings, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
 
-  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
+  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${fastWindow && fast < every ? ` (every ${fast / 60_000} min ${env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00"})` : ""}${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
   for (;;) {
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
       latest = { snapshot, lastError: null, nextCheckAt: null };
-      if (failures >= alertAfter) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
+      if (warned) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;
+      failingSince = 0;
+      warned = false;
     } catch (err) {
       failures++;
+      failingSince ||= Date.now();
       latest = { ...latest, lastError: err.message };
       opts.log(`check failed (${failures} in a row): ${err.message}`);
-      if (failures === alertAfter) {
+      const due = alertAfter ? failures >= alertAfter : Date.now() - failingSince >= FAILING_MS;
+      if (due && !warned) {
+        warned = true;
         await sendText(opts.webhook, `⚠️ Showtime has failed ${failures} checks in a row, so new films may be missed. Last error: ${err.message}`).catch(() => {});
       }
     }
-    latest.nextCheckAt = new Date(Date.now() + every).toISOString();
-    await new Promise((r) => setTimeout(r, every));
+    const delay = nextDelay(Date.now(), every, fast, fastWindow);
+    latest.nextCheckAt = new Date(Date.now() + delay).toISOString();
+    await new Promise((r) => setTimeout(r, delay));
   }
 }
