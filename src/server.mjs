@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, readJson, writeJson } from "./check.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule, titleKey } from "./sources.mjs";
+import { programmeLookup } from "./programme.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
 const STATIC = {
@@ -44,6 +45,7 @@ const CSP =
  */
 export function startServer({ port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby, history, log = console.log }) {
   let horizon;
+  const lookup = programmeLookup(tmdb);
   let refreshAt = 0;
   // Serialise settings writes so two quick taps can't lose an update.
   let queue = Promise.resolve();
@@ -82,6 +84,19 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
         return send(200, body, type, file.startsWith("fonts/") ? "public, max-age=31536000, immutable" : "no-cache");
       }
       if (req.method === "GET" && pathname === "/healthz") return send(200, { ok: true });
+
+      if (req.method === "GET" && pathname === "/api/programme-art") {
+        if (!tmdb?.enabled) return send(200, null);
+        const params = new URL(req.url, "http://x").searchParams;
+        const title = params.get("title")?.trim();
+        const year = params.get("year");
+        if (!title || title.length > 200 || (year !== null && !/^[12]\d{3}$/.test(year))) return send(400, { error: "Invalid title or year" });
+        try {
+          return send(200, await lookup(title, Number(year) || null));
+        } catch {
+          return send(502, { error: "Poster lookup unavailable" });
+        }
+      }
 
       if (req.method === "GET" && ["/api/search", "/api/horizon"].includes(pathname)) {
         if (!tmdb?.enabled) return send(503, { error: "TMDB is not configured" });
