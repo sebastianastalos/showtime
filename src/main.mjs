@@ -15,7 +15,8 @@
 //                        "Tue,Wed 15:00-20:00"; "off" disables)
 //   FAST_CHECK_EVERY_MINUTES  loop interval inside that window (default 1)
 //   CATALOGUE_EVERY_MINUTES  how often the full film catalogue is refreshed (default 30)
-//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours of failures)
+//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours
+//                        of failures, or 20 minutes inside FAST_CHECK_WINDOW)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB key or read token for re-releases, film search and UK dates
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
@@ -31,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
 import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
 import { historyReader } from "./history.mjs";
+import { failureWarnings } from "./loop.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
@@ -71,16 +73,12 @@ if (!args.has("--loop")) {
   const every = Number(env.CHECK_EVERY_MINUTES || 5) * 60_000;
   const fast = Number(env.FAST_CHECK_EVERY_MINUTES || 1) * 60_000;
   const fastWindow = parseWindow(env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00");
-  // Warn after a set number of failures if asked, else after three hours of them: the
-  // interval varies, so a fixed count would mean less time inside the fast window.
-  const alertAfter = Number(env.ALERT_AFTER_FAILURES) || 0;
-  const FAILING_MS = 180 * 60_000;
-  let failingSince = 0;
-  let warned = false;
+  const warnings = failureWarnings({
+    send: (text) => sendText(opts.webhook, text), alertAfter: Number(env.ALERT_AFTER_FAILURES) || 0, fastWindow,
+  });
   // Kept between checks: the ODEON client and its token, the catalogue, the page's film list.
   const cache = {};
   const catalogueEveryMs = Number(env.CATALOGUE_EVERY_MINUTES || 30) * 60_000;
-  let failures = 0;
   let latest = { snapshot: null, lastError: null, nextCheckAt: null };
   // PID 1 in a container gets no default signal handlers, so exit explicitly.
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
@@ -125,21 +123,12 @@ if (!args.has("--loop")) {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
       void nearby?.refresh();
       latest = { snapshot, lastError: null, nextCheckAt: null };
-      if (warned) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
-      failures = 0;
-      failingSince = 0;
-      warned = false;
+      await warnings.succeeded();
     } catch (err) {
-      failures++;
-      failingSince ||= Date.now();
       // A failed delivery still carries the check's data for the page.
       latest = { ...latest, snapshot: err.snapshot ?? latest.snapshot, lastError: err.message };
-      opts.log(`check failed (${failures} in a row): ${err.message}`);
-      const due = alertAfter ? failures >= alertAfter : Date.now() - failingSince >= FAILING_MS;
-      if (due && !warned) {
-        warned = true;
-        await sendText(opts.webhook, `⚠️ Showtime has failed ${failures} checks in a row, so new films may be missed. Last error: ${err.message}`).catch(() => {});
-      }
+      opts.log(`check failed (${warnings.failures + 1} in a row): ${err.message}`);
+      await warnings.failed(err);
     }
     const delay = nextDelay(Date.now(), every, fast, fastWindow);
     latest.nextCheckAt = new Date(Date.now() + delay).toISOString();
