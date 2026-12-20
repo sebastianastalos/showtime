@@ -145,7 +145,7 @@ function schedule(ms) {
 
 async function load() {
   try {
-    const r = await fetch("/api/films", { cache: "no-store" });
+    const r = await fetch("/api/films", { cache: "no-cache" });
     const body = await r.json().catch(() => ({}));
     if (r.status === 503) {
       renderPending(body.error);
@@ -302,6 +302,16 @@ function renderAll() {
   renderSettings();
 }
 
+// Discord can refuse a message (a deleted webhook, a bad payload). The warning about it
+// would go to the same webhook, so the page is the only place to say so.
+function deliveryProblem(e) {
+  if (!e || (e.resolvedAt && !e.setAside?.length)) return "";
+  const missed = e.setAside?.length ? ` Alerts for ${e.setAside.slice(0, 3).join(", ")}${e.setAside.length > 3 ? ` and ${e.setAside.length - 3} more` : ""} couldn't be sent.` : "";
+  return e.resolvedAt
+    ? missed.trim()
+    : `Discord is refusing Showtime's messages${e.status ? ` (HTTP ${e.status})` : ""}, so alerts aren't arriving.${missed}`;
+}
+
 function renderStatus() {
   const d = state.data;
   if (!d) return;
@@ -313,7 +323,7 @@ function renderStatus() {
     ? `${state.loadError}. Showing listings from ${clock(d.checkedAt)}; retrying.`
     : d.lastError
       ? `Checks are failing, so alerts are paused. Listings are from ${clock(d.checkedAt)}.`
-      : "";
+      : deliveryProblem(d.deliveryError);
   $("#sync").classList.toggle("stale", Boolean(problem));
   $("#health-dot").classList.toggle("hidden", !problem);
   $("#open-settings").setAttribute("aria-label", problem ? "Settings (checks are failing)" : "Settings");
@@ -1818,6 +1828,7 @@ function renderSettings() {
     ["Re-releases", rere],
     d.scheduleStatus && ["Distributor schedule", { current: "Current", stale: "Using cached dates", unavailable: "Temporarily unavailable" }[d.scheduleStatus]],
     d.lastError && ["Problem", `<span class="text-error">${esc(d.lastError)}</span>`],
+    deliveryProblem(d.deliveryError) && ["Discord", `<span class="text-error">${esc(d.deliveryError.message || deliveryProblem(d.deliveryError))}</span>`],
   ].filter(Boolean);
   $("#s-status").innerHTML = rows
     .map(([k, v]) => `<dt class="text-base-content/70">${k}</dt><dd class="min-w-0 break-words tabular-nums">${v}</dd>`)
