@@ -1,8 +1,7 @@
 // One check: alerts when a film gets screenings at a watched cinema for the first time.
 // Films on the watchlist always alert; others alert only while settings.alertAll is on.
 
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readJson, writeJson } from "./store.mjs";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
 import { addShowtimes, sendAlerts, sendText, sendWeek } from "./notify.mjs";
 import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
@@ -13,20 +12,8 @@ import { listingId, monitorUK } from "./horizon.mjs";
 // versions), so a film is identified by its normalised title.
 export const filmKey = (title) => title.trim().replace(/\s+/g, " ").toLowerCase();
 
-export async function readJson(file, fallback) {
-  try {
-    return JSON.parse(await readFile(file, "utf8"));
-  } catch (err) {
-    if (err.code === "ENOENT") return fallback;
-    throw err;
-  }
-}
-
-export async function writeJson(file, data) {
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n");
-  await rename(`${file}.tmp`, file);
-}
+// The JSON store moved to store.mjs; re-exported for existing importers.
+export { readJson, writeJson };
 
 export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false, ukAlerts: true };
 

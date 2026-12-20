@@ -2,7 +2,7 @@
 // Letterboxd, all via MDBList (https://mdblist.com) by TMDB id. Looked up only when a
 // film's sheet opens, and cached on disk (MDBList allows up to 7 days for personal use).
 
-import { readJson, writeJson } from "./check.mjs";
+import { readJson, writeJson } from "./store.mjs";
 
 const API = "https://api.mdblist.com/";
 const FOUND_TTL_MS = 3 * 864e5;
