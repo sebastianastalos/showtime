@@ -17,7 +17,7 @@ const STATIC = {
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/icon.svg": ["icon.svg", "image/svg+xml"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
-  "/fonts/archivo-latin.woff2": ["fonts/archivo-latin.woff2", "font/woff2"],
+  "/fonts/instrument-sans-latin.woff2": ["fonts/instrument-sans-latin.woff2", "font/woff2"],
 };
 const RECENT_DAYS = 7; // a film released this recently may still arrive here
 const TEST_ALERT_COOLDOWN_MS = 60_000;

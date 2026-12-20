@@ -4,7 +4,7 @@
   "description": "Star upcoming films and get a Discord ping when they're bookable.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fbfcfe",
-  "theme_color": "#18243a",
+  "background_color": "#14181c",
+  "theme_color": "#14181c",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

@@ -1,15 +1,13 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-theme="guide-dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Showtime</title>
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#fbfcfe" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#14181c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#14181c">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -45,74 +43,63 @@
 
   <a href="#listings" class="btn btn-sm btn-neutral sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50">Skip to listings</a>
 
-  <header id="searchbar" class="sticky z-20 border-b border-base-300 bg-base-100">
-    <div class="masthead mx-auto max-w-6xl px-4 sm:px-6">
-      <div class="flex min-w-0 items-center gap-3">
-        <h1 class="wordmark text-3xl leading-none">Showtime</h1>
-        <p id="cinema" class="min-w-0 truncate border-l border-base-300 pl-3 text-sm text-base-content/70"></p>
+  <header id="searchbar">
+    <div class="wrap masthead">
+      <button class="wordmark" data-page="films">Showtime</button>
+      <button class="cinema-btn" data-page="settings"><span id="cinema" class="truncate"></span><svg class="size-3.5 shrink-0" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      <nav class="site-nav" aria-label="Primary">
+        <button data-page="films" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5m8-5v5"/></svg>Films</button>
+        <button data-page="favourites"><svg aria-hidden="true"><use href="#i-star"/></svg>Favourites <span id="fav-count"></span></button>
+        <button data-page="horizon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 16h20M5 20h14M6 16a6 6 0 1 1 12 0M12 3v3M3 7l2 2m14 0 2-2"/></svg><span class="wide">On the horizon</span><span class="narrow">Horizon</span></button>
+        <button data-page="settings" class="narrow"><svg aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
+      </nav>
+      <button class="narrow icon-control" id="toggle-search" aria-controls="search-box" aria-label="Search films" aria-expanded="false"><svg class="size-5" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <div id="search-box">
+        <svg class="size-4" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="q" type="search" placeholder="Search films" maxlength="150" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search films">
+        <button id="clear-q" class="hidden icon-control" aria-label="Clear search"><svg class="size-4" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <kbd id="slash-hint" aria-hidden="true">/</kbd>
       </div>
-      <div class="tools flex items-center gap-2 max-[360px]:flex-col">
-        <label class="input bg-base-200 min-w-0 flex-1 max-[360px]:w-full max-[360px]:flex-none">
-          <svg class="size-4 shrink-0 opacity-60" aria-hidden="true"><use href="#i-search"/></svg>
-          <input id="q" type="search" class="min-w-0 grow" placeholder="Search films" maxlength="150" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search films">
-          <button id="clear-q" type="button" class="btn btn-ghost btn-xs btn-square hidden" aria-label="Clear search">
-            <svg class="size-4" aria-hidden="true"><use href="#i-x"/></svg>
-          </button>
-          <kbd id="slash-hint" class="kbd kbd-sm hidden lg:inline-flex" aria-hidden="true">/</kbd>
-        </label>
-        <div id="filter" class="join hidden max-[360px]:w-full" role="group" aria-label="Show">
-          <button type="button" class="seg btn join-item px-2 max-[360px]:flex-1 sm:px-4" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="seg btn join-item px-2 max-[360px]:flex-1 sm:px-4" data-filter="rere" aria-pressed="false">Re-releases</button>
-        </div>
-      </div>
-      <span class="indicator ml-auto">
-        <span id="health-dot" class="indicator-item status status-warning mr-2 mt-2 hidden" aria-hidden="true"></span>
-        <button id="open-settings" type="button" class="btn btn-ghost btn-square" aria-label="Settings" aria-haspopup="dialog">
-          <svg class="size-5" aria-hidden="true"><use href="#i-settings"/></svg>
-        </button>
-      </span>
+      <span id="sync"></span>
+      <button id="open-settings" data-page="settings" class="wide icon-control" aria-label="Settings">
+        <span id="health-dot" class="status status-warning hidden" aria-hidden="true"></span>
+        <svg class="size-5" aria-hidden="true"><use href="#i-settings"/></svg>
+      </button>
     </div>
   </header>
 
-  <div class="mx-auto max-w-6xl px-4 sm:px-6">
+  <div class="wrap">
     <div id="notice" class="mt-4 empty:hidden"></div>
-    <aside id="rail" data-zone="rail" tabindex="-1" aria-labelledby="starred-h" class="pt-5 outline-none">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 id="starred-h">
-          <button id="expand-stars" class="guide-band-title flex min-h-10 items-center gap-2 text-xl" aria-expanded="true" aria-controls="starred">
-            <svg class="size-5 fill-current" aria-hidden="true"><use href="#i-star"/></svg>
-            Starred <span id="starred-count" class="text-base-content/60 tabular-nums"></span>
-            <svg class="size-4" aria-hidden="true"><use href="#i-chevron"/></svg>
-          </button>
-        </h2>
-        <span id="starred-checked" class="ml-auto text-xs text-base-content/60 tabular-nums sm:hidden"></span>
-        <span id="rail-status" class="ml-auto hidden text-xs text-base-content/60 tabular-nums sm:block"></span>
+    <aside id="rail" data-zone="rail" tabindex="-1" aria-labelledby="starred-h" hidden>
+      <div class="strip-head">
+        <h2 id="starred-h">Favourites</h2>
+        <span id="starred-count"></span>
+        <span id="starred-news"></span>
+        <button data-page="favourites">See all</button>
       </div>
-      <ul id="starred" class="mt-2"></ul>
+      <ul id="starred"></ul>
     </aside>
 
-    <div id="browse" class="sticky z-20 mt-3 flex items-center gap-2 bg-base-100">
-      <span id="result-count" class="text-sm font-semibold text-base-content/70" aria-live="polite" hidden></span>
+    <div id="browse" hidden>
+      <span id="result-count" aria-live="polite" hidden></span>
       <nav id="periods" aria-label="Browse releases" hidden>
-        <button type="button" class="period-step" data-step="-1" aria-label="Previous period">
-          <svg class="size-4 rotate-90" aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
         <div id="months"></div>
-        <select id="period-picker" class="select" aria-label="Release period"></select>
-        <button type="button" class="period-step" data-step="1" aria-label="Next period">
-          <svg class="size-4 -rotate-90" aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
+        <button class="month-more" data-step="1" aria-label="More months"><svg class="size-4 -rotate-90" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       </nav>
-      <div id="views" class="join ml-auto shrink-0" role="group" aria-label="Film layout">
-        <button type="button" class="seg btn btn-square join-item" data-view="list" aria-label="List view" title="List view" aria-pressed="true">
-          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg>
-        </button>
-        <button type="button" class="seg btn btn-square join-item" data-view="grid" aria-label="Poster grid" title="Poster grid" aria-pressed="false">
+      <div id="filter" class="switcher hidden" role="group" aria-label="Show">
+        <button data-filter="all" aria-pressed="true">All films</button>
+        <button data-filter="rere" aria-pressed="false">Re-releases</button>
+      </div>
+      <div id="views" class="switcher" role="group" aria-label="Film layout">
+        <button type="button" class="view-btn" data-view="grid" aria-label="Poster grid" title="Poster grid" aria-pressed="false">
           <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button type="button" class="view-btn" data-view="list" aria-label="List view" title="List view" aria-pressed="true">
+          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg>
         </button>
       </div>
     </div>
-    <main id="listings" data-zone="timeline" tabindex="-1" class="pt-2 pb-28 outline-none">
+    <main id="listings" data-zone="timeline" tabindex="-1" class="outline-none">
       <h2 id="listings-h" class="sr-only">Listings</h2>
       <div id="timeline" aria-busy="true">
         <div class="space-y-3 pt-2" aria-hidden="true">
@@ -129,49 +116,38 @@
     <div id="d-body" class="modal-box max-h-[88dvh] p-0 sm:max-w-lg"></div>
   </dialog>
 
-  <dialog id="settings" class="modal modal-bottom sm:modal-middle" aria-labelledby="s-title">
-    <div class="modal-box sm:max-w-md">
-      <div class="flex items-center justify-between gap-3">
-        <h2 id="s-title" class="text-lg font-bold">Settings</h2>
-        <button type="button" class="btn btn-ghost btn-sm btn-square -mr-2" data-close aria-label="Close">
-          <svg class="size-5" aria-hidden="true"><use href="#i-x"/></svg>
-        </button>
-      </div>
-      <div class="mt-2 divide-y divide-base-300">
-        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
-          <span>
-            <span class="block font-semibold">Alert for every new film</span>
-            <span class="mt-0.5 block text-sm text-base-content/70">Starred films always alert. Turn this off to hear only about the ones you star.</span>
-          </span>
-          <input id="s-alertAll" type="checkbox" class="toggle mt-0.5 shrink-0">
-        </label>
-        <label id="uk-alert-setting" class="flex cursor-pointer items-start justify-between gap-4 py-4" hidden>
-          <span>
-            <span class="block font-semibold">Early UK date alerts</span>
-            <span class="mt-0.5 block text-sm text-base-content/70">Send an update when TMDB adds a UK cinema date for a starred film. Local booking alerts stay on either way.</span>
-          </span>
-          <input id="s-ukAlerts" type="checkbox" class="toggle mt-0.5 shrink-0">
-        </label>
-        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
-          <span>
-            <span class="block font-semibold">Show events</span>
-            <span class="mt-0.5 block text-sm text-base-content/70">Opera, ballet, theatre and exhibition broadcasts. Search always finds them.</span>
-          </span>
-          <input id="s-showEvents" type="checkbox" class="toggle mt-0.5 shrink-0">
-        </label>
-        <div class="flex items-start justify-between gap-4 py-4">
-          <span>
-            <span class="block font-semibold">Discord</span>
-            <span class="mt-0.5 block text-sm text-base-content/70">Send a sample alert to check alerts arrive.</span>
-          </span>
-          <button id="test-alert" type="button" class="btn btn-sm shrink-0">Send test</button>
-        </div>
-      </div>
-      <dl id="s-status" class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-box bg-base-200 p-4 text-sm"></dl>
-      <p class="mt-3 text-xs text-base-content/60">Film search, UK dates, anniversaries, re-release years and some posters come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  <section id="settings" class="wrap" tabindex="-1" aria-labelledby="s-title" hidden>
+    <h1 id="s-title">Settings</h1>
+    <h2>Preferred cinema</h2>
+    <p id="s-cinema"></p>
+    <p class="hint">Cinema listings and alerts follow the cinema configured on your server.</p>
+    <h2>Notifications</h2>
+    <div class="settings-block">
+      <label><span>All new films<small>Get Discord alerts for every new release. Favourites always trigger alerts.</small></span>
+        <input id="s-alertAll" type="checkbox" class="toggle"></label>
+      <label id="uk-alert-setting" hidden><span>Early UK date alerts<small>Hear when a favourite gets a UK cinema date, ahead of local ticket sales.</small></span>
+        <input id="s-ukAlerts" type="checkbox" class="toggle"></label>
+      <div><span>Discord<small>Check that alerts arrive in your channel.</small></span>
+        <button id="test-alert" class="btn shrink-0">Send test</button></div>
     </div>
-  </dialog>
-
+    <h2>Appearance</h2>
+    <div class="settings-block">
+      <label>Theme<select id="theme" class="select"><option value="dark">Dark</option><option value="black">Black (OLED)</option><option value="light">Light</option><option value="system">Match system</option></select></label>
+      <label>Poster size<select id="density" class="select"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
+      <label>Reduce motion<input id="reduce" type="checkbox" class="toggle"></label>
+    </div>
+    <h2>Browsing</h2>
+    <div class="settings-block">
+      <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option></select></label>
+      <label>Film layout<select id="view" class="select"><option value="grid">Poster grid</option><option value="list">Compact list</option></select></label>
+      <label><span>Show events<small>Opera, ballet, theatre and exhibition broadcasts. Search always finds them.</small></span>
+        <input id="s-showEvents" type="checkbox" class="toggle"></label>
+    </div>
+    <h2>Data and checks</h2>
+    <dl id="s-status" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"></dl>
+    <button id="export" class="btn my-5">Export favourites</button>
+    <p class="hint">Film search, UK dates, anniversaries, re-release years and some posters come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  </section>
   <!-- A manual popover, so toasts also show above an open sheet -->
   <div id="toasts" popover="manual" class="toast toast-bottom toast-center w-max max-w-[calc(100vw-2rem)] sm:toast-end" role="status" aria-live="polite"></div>
 </body>
