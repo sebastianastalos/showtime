@@ -102,7 +102,8 @@ if (!args.has("--loop")) {
       url: film.url, dates: snap.dates.get(film.key), releaseDate: film.releaseDate, ...alertDetails(film, snap.filmIds.get(film.key)),
     };
     await addShowtimes([alert], showtimes, opts.log);
-    await sendAlerts(opts.webhook, [alert]);
+    // The test must fail visibly, not be set aside like an undeliverable alert.
+    await sendAlerts(opts.webhook, [alert], undefined, (a, err) => { throw err; });
   };
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });

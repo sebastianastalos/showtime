@@ -190,9 +190,9 @@ const slack = (batch) => ({
 const TEXT_MAX = 1900; // Discord allows 2000 characters of content
 function textBody(webhook, batch) {
   const isSlack = SLACK.test(webhook);
-  const line = (a) => isSlack
+  const line = (a) => (a.test ? "🔔 Test from Showtime: " : "") + (isSlack
     ? `${icon(a)} <${a.url}|${a.title}> ${verb(a)} at ${a.cinema}`
-    : `${icon(a)} **${a.title}** ${verb(a)} at ${a.cinema}: <${a.url}>`;
+    : `${icon(a)} **${a.title}** ${verb(a)} at ${a.cinema}: <${a.url}>`);
   let text = batch.map(line).join("\n");
   if (text.length > TEXT_MAX) text = `${text.slice(0, TEXT_MAX - 1)}…`;
   return isSlack ? { text } : { username: "Showtime", content: text, allowed_mentions: { parse: [] } };

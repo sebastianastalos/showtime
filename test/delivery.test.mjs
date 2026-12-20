@@ -93,3 +93,16 @@ test("a rejected welcome message is skipped once", async (t) => {
   assert.equal(h.posts.length, 1);
   assert.equal((await h.state()).deliveryError.what, "welcome");
 });
+
+test("a test alert rejected in every form fails instead of being set aside", async (t) => {
+  const { sendAlerts } = await import("../src/notify.mjs");
+  const posts = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (options?.method !== "POST") return new Response(null, { status: 404 });
+    posts.push(JSON.parse(options.body));
+    return new Response("rejected", { status: 400 });
+  });
+  const alert = { test: true, title: "Alpha", cinema: "ODEON Example", url: "https://example.invalid/alpha", dates: [D(1)], siteIds: ["1"] };
+  await assert.rejects(sendAlerts("https://discord.invalid/api/webhooks/test", [alert], undefined, (a, err) => { throw err; }), /HTTP 400/);
+  assert.match(posts[1].content, /^🔔 Test from Showtime: /);
+});
