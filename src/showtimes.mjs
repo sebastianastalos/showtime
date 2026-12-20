@@ -109,13 +109,20 @@ export function createShowtimes(getOdeon) {
 const SEATS_TTL_MS = 5 * 60_000;
 const SEAT_CONCURRENCY = 3;
 export const MAX_SEAT_IDS = 60;
+// Requests waiting for a slot. Each page request queues at most CONCURRENCY at once, so
+// this allows a handful of open pages; past it, new requests are refused, not queued.
+export const MAX_SEAT_QUEUE = 24;
+const busy = () => Object.assign(new Error("Too many seat requests at once; try again shortly"), { code: "BUSY" });
 
 export function createSeats(getOdeon) {
   const cache = new Map(); // showtimeId -> {at, promise}
   let running = 0;
   const waiting = [];
   const limited = async (fn) => {
-    if (running >= SEAT_CONCURRENCY) await new Promise((resolve) => waiting.push(resolve));
+    if (running >= SEAT_CONCURRENCY) {
+      if (waiting.length >= MAX_SEAT_QUEUE) throw busy();
+      await new Promise((resolve) => waiting.push(resolve));
+    }
     running++;
     try {
       return await fn();
@@ -125,9 +132,14 @@ export function createSeats(getOdeon) {
     }
   };
 
-  function one(id) {
+  const cached = (id) => {
     const hit = cache.get(id);
-    if (hit && Date.now() - hit.at < SEATS_TTL_MS) return hit.promise;
+    return hit && Date.now() - hit.at < SEATS_TTL_MS ? hit.promise : null;
+  };
+
+  function one(id) {
+    const hit = cached(id);
+    if (hit) return hit;
     const odeon = getOdeon();
     if (!odeon) return Promise.reject(new Error("Showtime hasn't connected to ODEON yet"));
     const promise = limited(() => odeon.seatAvailability(id)).then(({ seatAvailabilities = [], isSoldOut }) => {
@@ -146,8 +158,13 @@ export function createSeats(getOdeon) {
     return promise;
   }
 
-  /** @param {string[]} ids  @returns {Promise<Record<string, {available:number,total:number,soldOut:boolean}|null>>} */
+  /**
+   * Rejects with code BUSY, before asking ODEON anything, when the queue is full and
+   * an answer isn't cached.
+   * @param {string[]} ids  @returns {Promise<Record<string, {available:number,total:number,soldOut:boolean}|null>>}
+   */
   return async function seats(ids) {
+    if (waiting.length >= MAX_SEAT_QUEUE && !ids.every(cached)) throw busy();
     const out = {};
     let next = 0;
     await Promise.all(

@@ -1,8 +1,10 @@
 // Watchlist web UI: serves src/ui/ and a small JSON API.
 // No auth - expose it only on a private network (e.g. behind Caddy on Tailscale).
 
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
 import { DEFAULT_SETTINGS } from "./check.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
@@ -26,6 +28,82 @@ const upcomingSchedule = (schedule) => {
   const today = new Date().toISOString().slice(0, 10);
   return schedule?.current.rows.filter((row) => row.date >= today) ?? [];
 };
+// Showtime ids the page may ask seat maps for: only ones this server listed recently.
+const SHOWTIME_ID_TTL_MS = 30 * 60_000;
+const COMPRESS_MIN_BYTES = 1024;
+const COMPRESSIBLE = /^(?:text\/|application\/(?:json|manifest\+json)|image\/svg\+xml)/;
+// Always reachable by these names, so Docker health checks and local use keep working.
+const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+
+/** "Host: name[:port]" -> {name, port}, lowercased, without a trailing dot. */
+export function parseHost(value) {
+  const m = /^(\[[0-9a-f:.]+\]|[^:[\]]+)(?::(\d{1,5}))?$/i.exec((value ?? "").trim());
+  return m ? { name: m[1].toLowerCase().replace(/\.$/, ""), port: m[2] ?? null } : null;
+}
+
+/**
+ * A test for the Host header. Each allowed entry is a hostname, optionally with a port:
+ * without one it matches any port. Unset or empty allows every host.
+ * @param {string[]} [allowed]
+ */
+export function hostAllowed(allowed) {
+  if (!allowed?.length) return () => true;
+  const entries = [...allowed, ...LOOPBACK].map(parseHost).filter(Boolean);
+  return (value) => {
+    const host = parseHost(value);
+    return Boolean(host && entries.some((e) => e.name === host.name && (!e.port || e.port === host.port)));
+  };
+}
+
+/** Whether an Origin header names the same host (and port, where Host gives one) as Host. */
+export function sameOrigin(origin, hostHeader) {
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false; // includes "null", sent by sandboxed frames and local files
+  }
+  const host = parseHost(hostHeader);
+  if (!host || !["http:", "https:"].includes(url.protocol)) return false;
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return url.hostname.toLowerCase().replace(/\.$/, "") === host.name && (!host.port || host.port === port);
+}
+
+/**
+ * /healthz: failing once no check has succeeded for `staleAfterMs`, and "starting"
+ * until the first check succeeds, within that same grace period after startup.
+ * @returns {[number, object]}
+ */
+export function healthReport({ startedAt, lastSuccessAt, staleAfterMs, now = Date.now() }) {
+  const minutes = (ms) => Math.round(ms / 60_000);
+  if (!lastSuccessAt) {
+    if (now - startedAt < staleAfterMs) return [200, { ok: true, status: "starting" }];
+    return [503, { ok: false, status: "failing", reason: `no successful check in the ${minutes(now - startedAt)} min since startup` }];
+  }
+  const age = now - lastSuccessAt;
+  const at = new Date(lastSuccessAt).toISOString();
+  if (age > staleAfterMs) return [503, { ok: false, status: "stale", reason: `last successful check was ${minutes(age)} min ago`, lastSuccessAt: at }];
+  return [200, { ok: true, status: "ok", lastSuccessAt: at }];
+}
+
+/** The best encoding the client accepts: br, then gzip, else null. */
+function encoding(header = "") {
+  const accepted = new Map(header.split(",").map((part) => {
+    const [name, ...params] = part.trim().toLowerCase().split(";");
+    const q = params.map((p) => /^\s*q=([\d.]+)\s*$/.exec(p)?.[1]).find(Boolean);
+    return [name, q === undefined ? 1 : Number(q)];
+  }));
+  const ok = (name) => (accepted.get(name) ?? accepted.get("*") ?? 0) > 0;
+  return ok("br") ? "br" : ok("gzip") ? "gzip" : null;
+}
+
+const compress = (body, coding, quality) => coding === "br"
+  ? brotliCompressSync(body, { params: { [zlib.BROTLI_PARAM_QUALITY]: quality, [zlib.BROTLI_PARAM_SIZE_HINT]: body.length } })
+  : gzipSync(body);
+const etagOf = (body) => `W/"${createHash("sha1").update(body).digest("base64url").slice(0, 27)}"`;
+const matches = (header, etag) => Boolean(header) &&
+  (header.trim() === "*" || header.split(",").some((tag) => tag.trim().replace(/^W\//, "") === etag.replace(/^W\//, "")));
+
 const CSP =
   "default-src 'self'; img-src 'self' data: https://vwc.odeon.co.uk https://image.tmdb.org; style-src 'self'; script-src 'self'; " +
   "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -40,11 +118,34 @@ const CSP =
  * @param {(ids: string[]) => Promise<any>} o.seats  how full each showtime is
  * @param {import("./ratings.mjs").Ratings} [o.ratings]  review scores, when MDBLIST_API_KEY is set
  * @param {import("./tmdb.mjs").Tmdb} [o.tmdb]
- * @param {ReturnType<import("./sources.mjs").feed>} [o.schedule]
- * @param {ReturnType<import("./sources.mjs").nearbyProgrammes>} [o.nearby]
- * @param {ReturnType<import("./history.mjs").historyReader>} [o.history]
+ * @param {ReturnType<typeof import("./sources.mjs").feed>} [o.schedule]
+ * @param {ReturnType<typeof import("./sources.mjs").nearbyProgrammes>} [o.nearby]
+ * @param {ReturnType<typeof import("./history.mjs").historyReader>} [o.history]
+ * @param {string[]} [o.allowedHosts]  Host names (optionally with a port) the page answers to; unset allows any
+ * @param {() => [number, object]} [o.health]  the /healthz status and body
+ * @param {(message: string) => void} [o.log]
  */
-export function startServer({ port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby, history, log = console.log }) {
+export function startServer({
+  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby, history,
+  allowedHosts, health, log = console.log,
+}) {
+  const allowHost = hostAllowed(allowedHosts);
+  if (!allowedHosts?.length) {
+    log("ALLOWED_HOSTS is unset, so the page answers to any Host header; set it to the page's hostname to block DNS rebinding");
+  }
+  const listed = new Map(); // showtime id -> when it stops being accepted by /api/seats
+  const statics = new Map(); // file -> {mtimeMs, size, body, etag, encoded}
+  const loadStatic = async (file) => {
+    const url = new URL(file, UI);
+    const info = await stat(url).catch(() => null);
+    if (!info?.isFile()) return null;
+    const hit = statics.get(file);
+    if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return hit;
+    const body = await readFile(url);
+    const entry = { mtimeMs: info.mtimeMs, size: info.size, body, etag: etagOf(body), encoded: new Map() };
+    statics.set(file, entry);
+    return entry;
+  };
   let horizon;
   const lookup = programmeLookup(tmdb);
   let refreshAt = 0;
@@ -63,28 +164,69 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
   let lastTestAlert = 0;
 
   const server = createServer(async (req, res) => {
-    const send = (code, body, type = "application/json; charset=utf-8", cache = "no-store") => {
-      res.writeHead(code, {
+    /**
+     * @param {number} code
+     * @param {any} body  a string, a Buffer, or anything else to send as JSON
+     * @param {string} [type]
+     * @param {string} [cache]
+     * @param {{etag?: string|boolean, static?: {encoded: Map<string, Buffer>}}} [o]
+     *   etag: true hashes the body; static caches compressed copies of a file
+     */
+    const send = (code, body, type = "application/json; charset=utf-8", cache = "no-store", o = {}) => {
+      let data = typeof body === "string" || Buffer.isBuffer(body) ? Buffer.from(body) : Buffer.from(JSON.stringify(body));
+      const headers = {
         "Content-Type": type,
         "Cache-Control": cache,
         "Content-Security-Policy": CSP,
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
-      });
-      res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+      };
+      const compressible = COMPRESSIBLE.test(type) && data.length >= COMPRESS_MIN_BYTES;
+      if (compressible) headers.Vary = "Accept-Encoding";
+      if (code === 200 && o.etag) {
+        const etag = o.etag === true ? etagOf(data) : o.etag;
+        headers.ETag = etag;
+        if (matches(req.headers["if-none-match"], etag)) {
+          res.writeHead(304, headers);
+          return res.end();
+        }
+      }
+      const coding = compressible ? encoding(req.headers["accept-encoding"]) : null;
+      if (coding) {
+        // Files are compressed once, as hard as brotli goes; API answers quickly.
+        const cached = o.static?.encoded.get(coding);
+        data = cached ?? compress(data, coding, o.static ? 11 : 5);
+        if (o.static && !cached) o.static.encoded.set(coding, data);
+        headers["Content-Encoding"] = coding;
+      }
+      headers["Content-Length"] = data.length;
+      res.writeHead(code, headers);
+      res.end(data);
     };
 
     try {
+      if (!allowHost(req.headers.host)) {
+        res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end("Unknown host. Add it to ALLOWED_HOSTS to use this address.\n");
+      }
+      // Browsers send Origin with every cross-site write; refuse one from another site.
+      if (!["GET", "HEAD"].includes(req.method) && req.headers.origin !== undefined && !sameOrigin(req.headers.origin, req.headers.host)) {
+        return send(403, { error: "Cross-origin request refused" });
+      }
       const { pathname } = new URL(req.url, "http://x");
 
       if (req.method === "GET" && STATIC[pathname === "/index.html" ? "/" : pathname]) {
         const [file, type] = STATIC[pathname === "/index.html" ? "/" : pathname];
-        const body = await readFile(new URL(file, UI)).catch(() => null);
-        if (!body) return send(404, { error: `${file} missing (run npm run build:css?)` });
+        const entry = await loadStatic(file);
+        if (!entry) return send(404, { error: `${file} missing (run npm run build:css?)` });
         // Fonts never change; everything else revalidates so a redeploy shows at once.
-        return send(200, body, type, file.startsWith("fonts/") ? "public, max-age=31536000, immutable" : "no-cache");
+        const cache = file.startsWith("fonts/") ? "public, max-age=31536000, immutable" : "no-cache";
+        return send(200, entry.body, type, cache, { etag: entry.etag, static: entry });
       }
-      if (req.method === "GET" && pathname === "/healthz") return send(200, { ok: true });
+      if (req.method === "GET" && pathname === "/healthz") {
+        const [code, body] = health?.() ?? [200, { ok: true }];
+        return send(code, body);
+      }
 
       if (req.method === "GET" && pathname === "/api/programme-art") {
         if (!tmdb?.enabled) return send(200, null);
@@ -186,7 +328,7 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
             }),
           scores: Boolean(ratings?.enabled),
           films,
-        });
+        }, undefined, "no-cache", { etag: true });
       }
 
       if (req.method === "GET" && pathname === "/api/seats") {
@@ -194,7 +336,17 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
         if (!ids.length || ids.length > MAX_SEAT_IDS || !ids.every((id) => /^\d+-\d+$/.test(id))) {
           return send(400, { error: `Expected ids=<showtime id>,... (at most ${MAX_SEAT_IDS})` });
         }
-        return send(200, await seats(ids));
+        // Each id costs a request to ODEON from this IP, so only ones this page was shown.
+        const now = Date.now();
+        const known = ids.filter((id) => listed.get(id) > now);
+        const out = Object.fromEntries(ids.map((id) => [id, null]));
+        try {
+          if (known.length) Object.assign(out, await seats(known));
+        } catch (err) {
+          if (err.code === "BUSY") return send(503, { error: err.message });
+          throw err;
+        }
+        return send(200, out);
       }
 
       if (req.method === "GET" && pathname === "/api/ratings") {
@@ -215,7 +367,11 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
         const dates = snapshot?.dates.get(key);
         if (!ids || !dates?.length) return send(404, { error: "No screenings for that film" });
         try {
-          return send(200, await showtimes(ids, dates, snapshot.siteIds));
+          const result = await showtimes(ids, dates, snapshot.siteIds);
+          const until = Date.now() + SHOWTIME_ID_TTL_MS;
+          for (const day of result?.days ?? []) for (const s of day.showtimes) listed.set(s.id, until);
+          if (listed.size > 5000) for (const [id, t] of listed) if (t <= Date.now()) listed.delete(id);
+          return send(200, result);
         } catch (err) {
           log(`showtimes failed: ${err.message}`);
           return send(502, { error: `ODEON didn't return times: ${err.message}` });
@@ -303,6 +459,12 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
     }
   });
 
+  server.on("error", (err) => {
+    // The alert loop carries on without the page.
+    const hint = err.code === "EADDRINUSE" ? `port ${port} is already in use; set PORT to a free port, or 0 to turn the page off`
+      : err.code === "EACCES" ? `no permission to listen on port ${port}` : err.message;
+    log(`watchlist UI unavailable: ${hint}`);
+  });
   server.listen(port, () => log(`watchlist UI on port ${port}`));
   return server;
 }
