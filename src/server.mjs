@@ -8,6 +8,8 @@ import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
 import { DEFAULT_SETTINGS } from "./check.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
+import { londonDate } from "./dates.mjs";
+import { watchMatcher } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule, titleKey } from "./sources.mjs";
 import { programmeLookup } from "./programme.mjs";
@@ -25,7 +27,7 @@ const STATIC = {
 const RECENT_DAYS = 7; // a film released this recently may still arrive here
 const TEST_ALERT_COOLDOWN_MS = 60_000;
 const upcomingSchedule = (schedule) => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = londonDate();
   return schedule?.current.rows.filter((row) => row.date >= today) ?? [];
 };
 // Showtime ids the page may ask seat maps for: only ones this server listed recently.
@@ -271,7 +273,7 @@ export function startServer({
             if (listing?.unavailable || !listing) throw suggestions.reason;
           }
           return send(200, withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
-            listing ?? { rows: [], unavailable: true }, new Date().toISOString().slice(0, 10)));
+            listing ?? { rows: [], unavailable: true }, londonDate()));
         } catch {
           if (pathname === "/api/horizon") refreshAt = 0;
           return send(502, { error: "Couldn't reach TMDB. Try again later." });
@@ -282,12 +284,11 @@ export function startServer({
         const { snapshot, lastError, nextCheckAt } = status();
         if (!snapshot) return send(503, { error: lastError ? `First check failed: ${lastError}` : "First check still running" });
         const settings = { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) };
-        const watch = new Set(settings.watch);
         const following = settings.following ?? [];
-        const ids = new Set(following.map((f) => f.tmdbId));
+        const isWatched = watchMatcher(settings);
         const scheduleRows = upcomingSchedule(schedule);
         const match = scheduleMatcher(scheduleRows);
-        const recent = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
+        const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
         const films = snapshot.films
           .map((f) => {
             const d = snapshot.dates.get(f.key) ?? [];
@@ -295,7 +296,7 @@ export function startServer({
             return {
               ...f,
               tmdbId,
-              watched: watch.has(f.key) || ids.has(tmdbId),
+              watched: isWatched({ ...f, tmdbId }),
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
@@ -305,7 +306,7 @@ export function startServer({
             };
           })
           // Drop catalogue entries that opened elsewhere and never came here.
-          .filter((f) => watch.has(f.key) || f.status === "bookable" || f.releaseDate >= recent)
+          .filter((f) => f.watched || f.status === "bookable" || f.releaseDate >= recent)
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
         const past = await history?.();
         const listed = new Set(past ? [...films, ...scheduleRows].map((f) => titleKey(f.title)) : []);
@@ -320,6 +321,7 @@ export function startServer({
           checkedAt: snapshot.checkedAt,
           nextCheckAt,
           lastError,
+          deliveryError: snapshot.deliveryError ?? null,
           reReleases: tmdb?.enabled ? (snapshot.tmdbError ? "degraded" : "on") : "off",
           discovery: Boolean(tmdb?.enabled),
           scheduleStatus: schedule ? (schedule.current.unavailable ? "unavailable" : schedule.current.stale ? "stale" : "current") : undefined,
