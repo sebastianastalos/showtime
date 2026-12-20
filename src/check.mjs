@@ -293,6 +293,7 @@ export async function check({
         if (entry.awaitingMatch && id) delete entry.awaitingMatch;
       }
       entry.listedAt = now;
+      entry.lastDate = [...dates].sort().at(-1); // kept once the run ends, for the page's Past group
       delete entry.unlistedAt;
 
       if (firstRun && !watched && !previous && film.releaseDate > today && !event) upcoming.push(title);
@@ -423,9 +424,18 @@ export async function check({
   const ukDates = Object.fromEntries(Object.entries(state.uk ?? {}).map(([id, record]) => [id, record.dates?.find((d) => d >= today)]));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
+  // The last date each film was listed for. Records from before lastDate was kept guess it
+  // from when the film stopped being listed.
+  const lastShown = new Map();
+  for (const siteId of cinemas) {
+    for (const [k, entry] of Object.entries(state.cinemas[siteId]?.films ?? {})) {
+      const last = entry.lastDate ?? (entry.unlistedAt != null ? londonDate(entry.unlistedAt - 864e5) : null);
+      if (last && !(lastShown.get(k) >= last)) lastShown.set(k, last);
+    }
+  }
   if (!dryRun && delivery.changed) await writeJson(stateFile, state);
   const snapshot = {
-    cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates,
+    cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates, lastShown,
     checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError, deliveryError: state.deliveryError ?? null,
   };
   // Still a failed check, but the page gets this check's data.

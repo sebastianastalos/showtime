@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS } from "./check.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
 import { londonDate } from "./dates.mjs";
-import { watchMatcher } from "./watchlist.mjs";
+import { MARK_STATES, markMatcher, watchMatcher, withMark } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { programmeLookup } from "./programme.mjs";
@@ -285,6 +285,7 @@ export function startServer({
         const settings = { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) };
         const following = settings.following ?? [];
         const isWatched = watchMatcher(settings);
+        const markOf = markMatcher(settings);
         const scheduleRows = upcomingSchedule(schedule);
         const match = scheduleMatcher(scheduleRows);
         const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
@@ -296,6 +297,9 @@ export function startServer({
               ...f,
               tmdbId,
               watched: isWatched({ ...f, tmdbId }),
+              mark: markOf({ ...f, tmdbId }), // Booked: {key, state, at}
+              // The last date of a run that has ended, so the page can file it under Past.
+              lastShown: d.length ? null : snapshot.lastShown?.get(f.key) ?? null,
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
@@ -322,10 +326,12 @@ export function startServer({
           scheduleStatus: schedule ? (schedule.current.unavailable ? "unavailable" : schedule.current.stale ? "stale" : "current") : undefined,
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
-              const film = { ...f, watched: true, ukDate: snapshot.ukDates?.[f.tmdbId] };
+              const key = f.key ?? `tmdb:${f.tmdbId}`;
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId] };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),
+          marks: settings.marks ?? {},
           films,
         }, undefined, "no-cache", { etag: true });
       }
@@ -377,7 +383,7 @@ export function startServer({
         }
       }
 
-      if (req.method === "POST" && ["/api/watch", "/api/settings", "/api/test-alert"].includes(pathname)) {
+      if (req.method === "POST" && ["/api/watch", "/api/mark", "/api/settings", "/api/test-alert"].includes(pathname)) {
         // A JSON content type forces a CORS preflight, so other sites can't post here.
         if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return send(415, { error: "Expected application/json" });
         let raw = "";
@@ -426,6 +432,15 @@ export function startServer({
             s.watch = [...set].sort();
           });
           log(`watchlist: ${watched ? "+" : "-"} ${key}`);
+        } else if (pathname === "/api/mark") {
+          const { key, state } = body ?? {};
+          if (typeof key !== "string" || !key || key.length > 200 || !(state === null || MARK_STATES.includes(state))) {
+            return send(400, { error: "Expected {key: string, state: \"booked\" | null}" });
+          }
+          await updateSettings((s) => {
+            s.marks = withMark(s.marks, key, state, new Date().toISOString());
+          });
+          log(`marks: ${key} ${state ?? "cleared"}`);
         } else if (pathname === "/api/settings") {
           const patch = {};
           for (const k of ["alertAll", "showEvents", "ukAlerts"]) {
