@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { formatRoute, lastShowing, nextShowings, parseRoute } from "../src/ui/booking.js";
+
+test("routes read pages, periods, searches and film pages from the hash", () => {
+  assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
+  assert.deepEqual(parseRoute("#favourites"), { page: "favourites", period: null, q: "", film: null });
+  assert.deepEqual(parseRoute("#films/2027-01"), { page: "films", period: "2027-01", q: "", film: null });
+  assert.deepEqual(parseRoute("#films?q=dune%20part"), { page: "films", period: null, q: "dune part", film: null });
+  assert.deepEqual(parseRoute("#horizon/film/tmdb%3A42"), { page: "horizon", period: null, q: "", film: "tmdb:42" });
+  assert.deepEqual(parseRoute("#film/a%2Fb%3F%23c"), { page: "films", period: null, q: "", film: "a/b?#c" });
+});
+
+test("routes ignore what they can't use", () => {
+  assert.deepEqual(parseRoute("#nowhere/2027-13"), { page: "films", period: null, q: "", film: null });
+  assert.deepEqual(parseRoute("#settings?q=x"), { page: "settings", period: null, q: "", film: null });
+  assert.equal(parseRoute("#film/%E0%A4%A").film, null);
+  assert.equal(parseRoute("#films/upcoming/film/").film, null);
+});
+
+test("routes round-trip through the hash", () => {
+  const routes = [
+    { page: "films", period: "now", q: "", film: null },
+    { page: "films", period: null, q: "a & b?", film: null },
+    { page: "films", period: "upcoming", q: "", film: "the key: part 2" },
+    { page: "favourites", period: null, q: "", film: "x/y" },
+    { page: "settings", period: null, q: "", film: null },
+  ];
+  for (const route of routes) assert.deepEqual(parseRoute(formatRoute(route)), route);
+  assert.equal(formatRoute({ page: "films" }), "");
+  assert.equal(formatRoute({ page: "films", period: "upcoming", q: "dune" }), "#films?q=dune");
+});
+
+test("a last showing needs a near date and later listings for other films", () => {
+  const film = { status: "bookable", lastDate: "2026-12-22" };
+  assert.equal(lastShowing(film, "2026-12-20", "2026-12-31"), "2026-12-22");
+  assert.equal(lastShowing(film, "2026-12-18", "2026-12-31"), null, "more than three days away");
+  assert.equal(lastShowing(film, "2026-12-20", "2026-12-22"), null, "the cinema lists nothing later yet");
+  assert.equal(lastShowing(film, "2026-12-23", "2026-12-31"), null, "already past");
+  assert.equal(lastShowing({ ...film, status: "upcoming" }, "2026-12-20", "2026-12-31"), null);
+  assert.equal(lastShowing({ status: "bookable", lastDate: "2027-01-01" }, "2026-12-29", "2027-01-05"), "2027-01-01");
+});
+
+test("next showings skip started ones and move to the next listed day", () => {
+  const at = (date, time) => ({ id: date + time, startsAt: `${date}T${time}:00+00:00` });
+  const days = [
+    { date: "2026-12-20", showtimes: [at("2026-12-20", "21:00"), at("2026-12-20", "12:00")] },
+    { date: "2026-12-21", showtimes: [at("2026-12-21", "18:00"), at("2026-12-21", "13:00"), at("2026-12-21", "20:00"), at("2026-12-21", "22:00")] },
+  ];
+  const evening = Date.parse("2026-12-20T18:00:00Z");
+  assert.deepEqual(nextShowings(days, evening).showings.map((s) => s.id), ["2026-12-2021:00"]);
+  const late = nextShowings(days, Date.parse("2026-12-20T21:30:00Z"));
+  assert.equal(late.date, "2026-12-21");
+  assert.deepEqual(late.showings.map((s) => s.id), ["2026-12-2113:00", "2026-12-2118:00", "2026-12-2120:00"]);
+  assert.equal(late.more, 1);
+  assert.equal(nextShowings(days, Date.parse("2026-12-22T00:00:00Z")), null);
+  assert.equal(nextShowings(undefined), null);
+});
