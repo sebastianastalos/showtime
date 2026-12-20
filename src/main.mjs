@@ -48,7 +48,7 @@ try {
 
 const stamp = () => new Date().toISOString();
 // A stray rejected promise is logged, not fatal: the alert loop should keep running.
-process.on("unhandledRejection", (reason) => console.error(`[${stamp()}] unhandled rejection: ${reason?.stack ?? reason}`));
+process.on("unhandledRejection", (/** @type {any} */ reason) => console.error(`[${stamp()}] unhandled rejection: ${reason?.stack ?? reason}`));
 process.on("uncaughtException", (err) => {
   console.error(`[${stamp()}] uncaught exception: ${err?.stack ?? err}`);
   process.exit(1);
@@ -157,7 +157,8 @@ if (!args.has("--loop")) {
   for (;;) {
     // Refresh optional sources independently of booking checks and web requests.
     void schedule?.read();
-    let settle;
+    /** @type {(value?: unknown) => void} */
+    let settle = () => {};
     busy = new Promise((r) => { settle = r; });
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });

@@ -165,6 +165,7 @@ export function createSeats(getOdeon) {
    */
   return async function seats(ids) {
     if (waiting.length >= MAX_SEAT_QUEUE && !ids.every(cached)) throw busy();
+    /** @type {Record<string, any>} */
     const out = {};
     let next = 0;
     await Promise.all(

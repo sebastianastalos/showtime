@@ -173,6 +173,7 @@ export function startServer({
      *   etag: true hashes the body; static caches compressed copies of a file
      */
     const send = (code, body, type = "application/json; charset=utf-8", cache = "no-store", o = {}) => {
+      /** @type {Buffer} */
       let data = typeof body === "string" || Buffer.isBuffer(body) ? Buffer.from(body) : Buffer.from(JSON.stringify(body));
       const headers = {
         "Content-Type": type,
@@ -264,12 +265,13 @@ export function startServer({
           }
           if (!schedule) return send(200, await horizon);
           const [suggestions, programme] = await Promise.allSettled([horizon, schedule.read()]);
+          const listing = programme.status === "fulfilled" ? programme.value : null;
           if (suggestions.status === "rejected") {
             refreshAt = 0;
-            if (programme.value?.unavailable || !programme.value) throw suggestions.reason;
+            if (listing?.unavailable || !listing) throw suggestions.reason;
           }
-          return send(200, withSchedule(suggestions.value ?? { films: [], partial: true },
-            programme.value ?? { rows: [], unavailable: true }, new Date().toISOString().slice(0, 10)));
+          return send(200, withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
+            listing ?? { rows: [], unavailable: true }, new Date().toISOString().slice(0, 10)));
         } catch {
           if (pathname === "/api/horizon") refreshAt = 0;
           return send(502, { error: "Couldn't reach TMDB. Try again later." });
@@ -400,6 +402,7 @@ export function startServer({
           }
           const external = /^tmdb:([1-9]\d{0,9})$/.exec(key);
           const local = !external && status?.().snapshot?.films.find((f) => f.key === key);
+          /** @type {any} */
           let item = watched && local?.tmdbId ? localProfile(local) : null;
           if (external && watched) {
             const id = Number(external[1]);
@@ -459,7 +462,7 @@ export function startServer({
     }
   });
 
-  server.on("error", (err) => {
+  server.on("error", (/** @type {NodeJS.ErrnoException} */ err) => {
     // The alert loop carries on without the page.
     const hint = err.code === "EADDRINUSE" ? `port ${port} is already in use; set PORT to a free port, or 0 to turn the page off`
       : err.code === "EACCES" ? `no permission to listen on port ${port}` : err.message;

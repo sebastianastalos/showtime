@@ -225,4 +225,5 @@ npm ci && npm run build:css
 ```
 
 Run `npm test` with Node 20.12 or later. The tests use temporary files and
-simulated services, so they can run offline without credentials.
+simulated services, so they can run offline without credentials. `npm run typecheck`
+checks the JSDoc types with TypeScript, fetched by npx.

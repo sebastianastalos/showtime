@@ -116,6 +116,7 @@ export class Odeon {
     }
   }
 
+  /** @returns {Promise<any>} the JSON response */
   async get(path, query = {}) {
     const url = new URL(path, API);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);

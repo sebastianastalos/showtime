@@ -23,6 +23,7 @@ export async function readCapped(response, max = MAX_BODY_BYTES) {
 export function feed(url, parse, { log = console.log, interval = 12 * HOUR } = {}) {
   let next = 0;
   let pending;
+  /** @type {{rows: any[], unavailable?: boolean, stale?: boolean, checkedAt?: number}} */
   let data = { rows: [], unavailable: true };
   async function refresh() {
     try {
@@ -95,8 +96,9 @@ export function parseProgramme(html, prefix) {
     });
 }
 
-/** @param {{name:string,url:string,prefix:string}[]} venues  @param {{area?:string, log?:Function}} o */
+/** @param {{name:string,url:string,prefix:string}[]} venues  @param {{area?:string, log?:(message: string) => void}} o */
 export function nearbyProgrammes(venues, { area, log } = {}) {
+  /** @type {[string, ReturnType<typeof feed>][]} */
   const sources = venues.map(({ name, url, prefix }) => [name, feed(url, (html) => parseProgramme(html, prefix), { log, interval: 6 * HOUR })]);
   return {
     refresh() { return Promise.all(sources.map(([, source]) => source.read())); },
