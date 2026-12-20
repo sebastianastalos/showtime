@@ -30,6 +30,22 @@ test("shouldAlert decides each alert from the film's situation", () => {
   for (const [situation, expected] of cases) assert.equal(shouldAlert(situation), expected, JSON.stringify(situation));
 });
 
+test("with no saved settings only starred films alert, and the welcome says so", async (t) => {
+  const h = await harness(t, { now: NOW, settings: null, films: [{ id: "0", title: "Other" }, { id: "1", title: "Home Alone" }, { id: "2", title: "Jaws" }], screenings: new Map([["0", [D(0)]]]) });
+  await h.run();
+  assert.match(h.posts[0].content, /when a film you've starred becomes bookable/);
+  h.clear();
+  await h.settings({ watch: ["jaws"] }); // saved by an older version, without alertAll
+  h.screenings.set("1", [D(1)]);
+  h.screenings.set("2", [D(1)]);
+  assert.deepEqual((await h.run()).alerts.map((a) => a.title), ["Jaws"]);
+  // A saved choice is kept.
+  await h.settings({ watch: [], alertAll: true });
+  h.films.push({ id: "3", title: "Alien" });
+  h.screenings.set("3", [D(2)]);
+  assert.deepEqual((await h.run()).alerts.map((a) => a.title), ["Alien"]);
+});
+
 async function established(t, options = {}) {
   const h = await harness(t, { now: NOW, films: [{ id: "0", title: "Other" }, { id: "1", title: "Home Alone" }], screenings: new Map([["0", [D(0), D(30)]]]), ...options });
   await h.run();

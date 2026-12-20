@@ -29,7 +29,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 - Data comes from ODEON's Vista API: film catalogue (title, release date, runtime, certificate, synopsis, trailer URL, poster) and per-cinema screening dates.
 - Film states: upcoming (no screenings at this cinema yet), bookable (screenings exist), watched (starred).
 - Starring an already-bookable film offers "Book now" instead of an alert, since there is nothing to wait for.
-- Settings: alert for every other new film (default on), and the ignore list for opera, ballet and theatre broadcasts.
+- Settings: also alert for every other new film (default off: only starred films alert), and the ignore list for opera, ballet and theatre broadcasts.
 - Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON and TMDB.
 - TMDB provides original years, film search and UK cinema dates. On the horizon keeps speculative anniversary picks separate from scheduled UK dates and ODEON's local listings.
 - A film followed before ODEON lists it is saved by TMDB ID. A new UK date can trigger an early update. Booking alerts require screenings at the selected cinema.

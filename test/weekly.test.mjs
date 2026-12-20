@@ -71,6 +71,7 @@ test("a failed weekly announcement retries without any new dates, then stays sen
   assert.equal(h.posts.length, 2);
   assert.match(h.posts[0].content, /Times for/);
   assert.match(h.posts[0].embeds[0].description, /4 films showing[\s\S]*\[Beta\]\(.*\) · 2 days/);
+  assert.equal(h.posts[0].embeds[0].footer.text, "Only starred films get their own alerts.");
   assert.deepEqual((await h.state()).cinemas[1].weeks.announced, [NEXT_WEEK]);
 });
 
@@ -81,5 +82,6 @@ test("the weekly message goes out even when an alert can't be sent", async (t) =
   assert.match(err?.message, /HTTP 503/);
   assert.deepEqual(h.titles(), ["Epsilon", "Fri 5 – Thu 11 Mar"]);
   assert.match(h.posts[1].content, /Times for/);
+  assert.equal(h.posts[1].embeds[0].footer, undefined); // every new film alerts, so no footnote
   assert.deepEqual((await h.state()).cinemas[1].weeks.announced, [NEXT_WEEK]);
 });

@@ -1,7 +1,7 @@
 // One check: alerts when a film gets screenings at a watched cinema for the first time,
 // or comes back for a new run after a break. Films on the watchlist always alert; others
-// alert only while settings.alertAll is on. A starred film whose first dates were only a
-// preview gets one more alert when general booking opens.
+// alert only while settings.alertAll is on, which it isn't by default. A starred film whose
+// first dates were only a preview gets one more alert when general booking opens.
 
 import { readJson, writeJson } from "./store.mjs";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
@@ -18,7 +18,9 @@ export { filmKey };
 // The JSON store moved to store.mjs; re-exported for existing importers.
 export { readJson, writeJson };
 
-export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false, ukAlerts: true };
+// Only starred films get their own alerts unless alertAll is turned on. A saved
+// settings.json keeps whatever it says.
+export const DEFAULT_SETTINGS = { watch: [], alertAll: false, showEvents: false, ukAlerts: true };
 
 const NEW_FILM_RETRY_MS = 2 * 60_000; // floor between refreshes forced by a film id not seen before
 const CATALOGUE_RETRY_MS = 10 * 60_000; // ... and by one the catalogue still lacked after that
@@ -252,6 +254,7 @@ export async function check({
         start,
         end,
         total: inWeek.length,
+        alertAll: settings.alertAll,
         starred: inWeek
           .filter(([k]) => watch.has(k))
           .map(([, { film, dates }]) => ({ title: film.title.text.trim(), url: filmUrl(film), days: [...dates].filter((d) => d >= start && d <= end).length }))
@@ -307,7 +310,8 @@ export async function check({
       log(`${cinema}: ${current.size} films listed, ${fresh} new${addedCount ? `, ${addedCount} new date(s) for ${added.size} film(s)` : ""}${firstRun ? " (first run)" : ""}`);
     if (firstRun && !dryRun) {
       const already = upcoming.length ? `\nUpcoming releases already bookable: ${upcoming.join(", ")}.` : "";
-      record.welcome = `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when a new film becomes bookable.${already}`;
+      const which = settings.alertAll ? "a new film" : "a film you've starred";
+      record.welcome = `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when ${which} becomes bookable.${already}`;
     }
   }
 

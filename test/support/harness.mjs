@@ -12,13 +12,14 @@ export const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
  * @param {object} o
  * @param {{id:string,title:string,releaseDate?:string}[]} o.films  the catalogue; edit freely between runs
  * @param {Map<string,string[]>} [o.screenings]  film id -> business dates; edit freely between runs
- * @param {object} [o.settings]
+ * @param {object|null} [o.settings]  saved settings.json; most detection tests want every new film
+ *   announced, so the default turns alertAll on. null leaves no settings file at all.
  * @param {boolean} [o.firstRun]  false: start as an established cinema with nothing seen yet
  * @param {(body:object) => number} [o.webhookStatus]  HTTP status for each webhook post
  * @param {number} [o.now]  start the clock here (Date only); advance with h.advance()
  * @param {boolean} [o.posters]  serve a poster image, so Discord alerts carry attachments
  */
-export async function harness(t, { films, screenings = new Map(), settings, firstRun = true, webhookStatus, now, posters = false } = {}) {
+export async function harness(t, { films, screenings = new Map(), settings = { alertAll: true }, firstRun = true, webhookStatus, now, posters = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "showtime-harness-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const stateFile = join(dir, "state.json");

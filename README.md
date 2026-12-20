@@ -28,8 +28,9 @@ selection for it. Screening dates ODEON added in the last 48 hours are marked as
 
 Films it has already seen are kept in `state.json`. The first check for a cinema
 records what is already listed and only alerts for starred films. It posts one
-confirmation naming upcoming releases already bookable. After that, a film gets one alert
-the first time it has screenings there. On Discord the alert shows the poster,
+confirmation naming upcoming releases already bookable. After that, a starred film gets
+one alert the first time it has screenings there. Other films alert only if **Also alert
+for every new film** is turned on in Settings; it is off by default. On Discord the alert shows the poster,
 rating and runtime, and the showtimes for the first three days, grouped by format,
 with each time linking to ODEON's seat picker.
 
@@ -37,7 +38,8 @@ ODEON publishes each film week (Friday to Thursday) on Tuesday at around 5pm, or
 Wednesday in a week with a bank holiday. Showtime checks every minute on Tuesday and
 Wednesday afternoons, so it sees a release within a minute or so. When many films
 get dates in the same week at once, it posts one "Times for … are out" message that
-names the starred films showing that week. Every film and screening date is logged
+names the starred films showing that week, and notes when only starred films get
+their own alerts. Every film and screening date is logged
 as it first appears in `releases.jsonl` beside `state.json`, so the real pattern for
 your cinema can be checked later. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.
@@ -53,10 +55,10 @@ message but Showtime loses the response or stops before saving the result.
 In `--loop` mode the web app runs on port 8080. **Films** is a cinema
 listings guide: upcoming films from ODEON's catalogue, grouped by month and
 opening date, with posters. Star the ones you care about. A starred film gets its
-own ⭐ Discord message when it first gets screenings, so it stands out. Starring a
-film that is already bookable offers a Book now link instead. Settings on the page
-turn off alerts for other films, show opera and theatre events, and send a sample
-alert. Picks are saved in `settings.json` beside `state.json`. The page has no
+own ⭐ Discord message when it first gets screenings. Starring a film that is
+already bookable offers a Book now link instead. Settings on the page turn on
+alerts for every other new film too, show opera and theatre events, and send a
+sample alert. Picks are saved in `settings.json` beside `state.json`. The page has no
 login, so expose it only on a private network, for example behind a reverse proxy
 on Tailscale. Publish the container's port on 127.0.0.1 only, and set
 `ALLOWED_HOSTS` to the name the page is reached by, so a web page elsewhere can't
@@ -176,7 +178,7 @@ profile) to be safe.
 | `CATALOGUE_EVERY_MINUTES` | `30` | How often the full film catalogue is refreshed. |
 | `ALERT_AFTER_FAILURES` | after three hours | Consecutive failures before the warning is posted. Unset, the warning comes after three hours of failures. |
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
-| `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
+| `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch (off unless saved on). |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
 | `ALLOWED_HOSTS` | any | Comma-separated host names the page answers to, each optionally with a port, e.g. `showtime.example.com`. Other `Host` headers get a 421. `localhost` and `127.0.0.1` always work. Unset, any host is accepted and a warning is logged at startup. |
 | `CURL_BIN` | `curl` (`curl_chrome150` in the image) | curl used to fetch ODEON's guest token. Point it at a [curl-impersonate](https://github.com/lexiforest/curl-impersonate) wrapper where Cloudflare blocks plain curl. |

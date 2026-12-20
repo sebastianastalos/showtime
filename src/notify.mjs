@@ -313,7 +313,7 @@ export async function sendAlerts(webhook, alerts, onSettled = async () => {}, on
 /**
  * "Next week's times are out": one message when a film week's programme is released,
  * naming the starred films that have times that week.
- * @param {{cinema:string,start:string,end:string,total:number,starred:{title:string,url:string,days:number}[]}} w
+ * @param {{cinema:string,start:string,end:string,total:number,alertAll?:boolean,starred:{title:string,url:string,days:number}[]}} w
  */
 export async function sendWeek(webhook, w) {
   const sameMonth = w.start.slice(0, 7) === w.end.slice(0, 7);
@@ -333,7 +333,10 @@ export async function sendWeek(webhook, w) {
     {
       username: "Showtime",
       content: headline,
-      embeds: [{ title: range, description: `${films}\n\n${list((f) => `[${f.title}](${f.url})`)}`.slice(0, 4096), color: 0xf5b301 }],
+      embeds: [{
+        title: range, description: `${films}\n\n${list((f) => `[${f.title}](${f.url})`)}`.slice(0, 4096), color: 0xf5b301,
+        ...(w.alertAll ? {} : { footer: { text: "Only starred films get their own alerts." } }),
+      }],
       allowed_mentions: { parse: [] },
     },
     { username: "Showtime", content: text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1)}…` : text, allowed_mentions: { parse: [] } },

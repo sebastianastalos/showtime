@@ -19,8 +19,9 @@ async function tempDir(t) {
   return dir;
 }
 
-// Each run gets a cold cache and reads the previous run's state from disk.
-async function fixture(t, titles, { failAt, firstRun, settings } = {}) {
+// Each run gets a cold cache and reads the previous run's state from disk. Every new film
+// alerts unless the test says otherwise.
+async function fixture(t, titles, { failAt, firstRun, settings = { alertAll: true } } = {}) {
   const dir = await tempDir(t);
   const stateFile = join(dir, "state.json");
   const settingsFile = join(dir, "settings.json");
@@ -50,7 +51,7 @@ async function fixture(t, titles, { failAt, firstRun, settings } = {}) {
 
 test("Discord retries only the failed batch, even when starred films were sent out of order", async (t) => {
   const { run, posts, state, releaseLog } = await fixture(t, ["Alpha", "Beta"], {
-    failAt: 2, settings: { watch: ["beta"] },
+    failAt: 2, settings: { watch: ["beta"], alertAll: true },
   });
   await assert.rejects(run(), /HTTP 503/);
   assert.deepEqual((await state()).pendingAlerts.map((a) => a.key), ["alpha"]);
@@ -134,7 +135,7 @@ test("dry runs preview TMDB results without sending alerts or changing files", a
   assert.equal(snapshot.films[0].originalYear, 1997);
   assert.deepEqual(posts, []);
   assert.deepEqual(await state(), before);
-  assert.deepEqual(await readdir(dir), ["state.json"]);
+  assert.deepEqual(await readdir(dir), ["settings.json", "state.json"]);
   await run({ tmdb, cache });
   assert.equal((await readJson(cacheFile))["alpha|2099"].tmdbId, 42);
   assert.equal(posts.length, 1);
