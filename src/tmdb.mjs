@@ -1,6 +1,9 @@
 // Re-release detection via TMDB. ODEON's catalogue has no original year, so each title
 // is looked up once (cached on disk) and a film counts as a re-release when TMDB knows
-// it from 2+ years before ODEON's release date, with no same-titled film near that date.
+// it from 3+ years before ODEON's release date, with no same-titled film near that date.
+// TMDB's date is the world premiere, so a festival film reaching UK cinemas a year or two
+// later is a new release, not a re-release. (TMDB's UK theatrical date would need a second
+// request per film.)
 // Any failure degrades to "unknown"; it never breaks a check.
 
 import { readJson, writeJson } from "./check.mjs";
@@ -10,6 +13,7 @@ import { baseTitle } from "./titles.mjs";
 const API = "https://api.themoviedb.org/3/";
 const RETRY_MISSES_AFTER_DAYS = 7;
 const MAX_LOOKUPS_PER_RUN = 40; // be gentle; the cache fills over a few runs
+const RE_RELEASE_YEARS = 3;
 
 const searchText = (title) =>
   title
@@ -120,7 +124,8 @@ export class Tmdb {
 
       let originalYear = hit?.originalYear ?? null;
       if (!originalYear && anniversary) originalYear = odeonYear - anniversary;
-      const reRelease = Boolean((originalYear && originalYear <= odeonYear - 2) || anniversary || markers);
+      // Decided here rather than cached, so the rule can change without a fresh lookup.
+      const reRelease = Boolean((originalYear && originalYear <= odeonYear - RE_RELEASE_YEARS) || anniversary || markers);
       f.reRelease = reRelease;
       f.originalYear = reRelease ? originalYear : null;
       f.tmdbPoster = hit?.poster ?? null; // fallback when ODEON has no poster
