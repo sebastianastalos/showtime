@@ -4,6 +4,7 @@
 // Any failure degrades to "unknown"; it never breaks a check.
 
 import { readJson, writeJson } from "./check.mjs";
+import { titleKey } from "./sources.mjs";
 
 const API = "https://api.themoviedb.org/3/";
 const RETRY_MISSES_AFTER_DAYS = 7;
@@ -21,15 +22,6 @@ export function parseTitle(title) {
     .trim();
   return { search, anniversary, markers };
 }
-
-const norm = (s) =>
-  s
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/&/g, "and")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
 
 export class Tmdb {
   constructor({ key, cacheFile, log = console.log }) {
@@ -57,26 +49,40 @@ export class Tmdb {
   }
 
   async lookup(title, odeonYear) {
-    const { search } = parseTitle(title);
+    const { search, anniversary } = parseTitle(title);
     const { results = [] } = await this.get("search/movie", { query: search, include_adult: "false", language: "en-GB" });
-    const want = norm(search);
+    const want = titleKey(search);
     const exact = results
-      .filter((r) => r.release_date && (norm(r.title) === want || norm(r.original_title) === want))
+      .filter((r) => want && r.release_date && (titleKey(r.title ?? "") === want || titleKey(r.original_title ?? "") === want))
       .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null }));
     if (!exact.length) return { originalYear: null, poster: null, tmdbId: null };
+    exact.sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
+    const explicitYear = Number(title.match(/\(((?:19|20)\d\d)\)/)?.[1]);
+    if (explicitYear || anniversary) {
+      const year = explicitYear || odeonYear - anniversary;
+      let match = exact.find((r) => r.year === year);
+      // An anniversary run can spill into January. Never relax a printed year
+      // or choose between two editions either side of the target.
+      if (!match && !explicitYear) {
+        const adjacent = exact.filter((r) => Math.abs(r.year - year) === 1);
+        if (adjacent.length === 1) match = adjacent[0];
+      }
+      return { originalYear: match?.year ?? year, poster: match?.poster ?? null, tmdbId: match?.id ?? null };
+    }
     // A same-titled film released around ODEON's date is the new film itself (or a remake).
-    const current = exact.find((r) => Math.abs(r.year - odeonYear) <= 1);
+    const current = exact.find((r) => r.year === odeonYear) ?? exact.find((r) => Math.abs(r.year - odeonYear) === 1);
     if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id };
-    const older = exact.filter((r) => r.year <= odeonYear - 2).sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
-    return { originalYear: older[0]?.year ?? null, poster: older[0]?.poster ?? null, tmdbId: older[0]?.id ?? null };
+    const older = exact.find((r) => r.year <= odeonYear - 2);
+    return { originalYear: older?.year ?? null, poster: older?.poster ?? null, tmdbId: older?.id ?? null };
   }
 
   /**
    * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId}.
    * @param {{key:string,title:string,releaseDate:string}[]} films
    */
-  async annotate(films) {
-    this.cache ??= await readJson(this.cacheFile, {});
+  async annotate(films, { dryRun = false } = {}) {
+    const cache = this.cache ?? await readJson(this.cacheFile, {});
+    if (!dryRun) this.cache = cache;
     let lookups = 0;
     let dirty = false;
     let failed = null;
@@ -84,18 +90,21 @@ export class Tmdb {
     for (const f of films) {
       const odeonYear = Number(f.releaseDate?.slice(0, 4)) || new Date().getFullYear();
       const { anniversary, markers } = parseTitle(f.title);
-      const id = `${f.key}|${odeonYear}`;
-      let hit = this.cache[id];
+      const edition = anniversary || /\((?:19|20)\d\d\)/.test(f.title);
+      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}`;
+      let hit = cache[id];
       const stale =
-        (hit && hit.originalYear == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
+        (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
         (hit && !("tmdbId" in hit)); // cached before posters and ids were kept
 
       if (this.enabled && !failed && (!hit || stale) && lookups < MAX_LOOKUPS_PER_RUN) {
         try {
           lookups++;
           hit = { ...(await this.lookup(f.title, odeonYear)), at: new Date().toISOString() };
-          this.cache[id] = hit;
-          dirty = true;
+          if (!dryRun) {
+            cache[id] = hit;
+            dirty = true;
+          }
         } catch (err) {
           failed = err.message; // stop for this run; keep whatever the cache already knows
         }
@@ -110,7 +119,7 @@ export class Tmdb {
       f.tmdbId = hit?.tmdbId ?? null; // for review scores
     }
 
-    if (dirty) await writeJson(this.cacheFile, this.cache);
+    if (dirty) await writeJson(this.cacheFile, cache);
     if (lookups) this.log(`tmdb: ${lookups} lookup(s)${failed ? `, stopped: ${failed}` : ""}`);
     return { failed };
   }

@@ -31,7 +31,9 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 - Starring an already-bookable film offers "Book now" instead of an alert, since there is nothing to wait for.
 - Settings: alert for every other new film (default on), and the ignore list for opera, ballet and theatre broadcasts.
 - Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON's CDN.
-- Undecided: re-release detection. ODEON's data has no original-release year. A TMDB API key is available to look one up.
+- TMDB provides original years, film search and UK cinema dates. On the horizon keeps speculative anniversary picks separate from scheduled UK dates and ODEON's local listings.
+- A film followed before ODEON lists it is saved by TMDB ID. A new UK date can trigger an early update. Booking alerts require screenings at the selected cinema.
+- Distributor schedules, independent cinema programmes and the cinema's release history are supporting information only. A suggested return needs a visible reason. Never infer ticket availability from another venue or from past years.
 
 ## Brand Commitments
 

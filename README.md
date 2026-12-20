@@ -21,12 +21,14 @@ Opening a bookable film on the page fetches its times from
 Infinity Vision, Laser or standard) with each showing's finish time and features such
 as recliners, subtitles or audio description. A bar under each time shows how full it
 is, from `showtimes/{id}/seat-availability`: one request per showing on screen,
-cached for two minutes. Selecting a time updates the booking link to that screening's seat or ticket picker on
-odeon.co.uk. Screening dates ODEON added in the last 48 hours are marked as new.
+cached for five minutes on the server and two minutes in the browser. Selecting a
+time links to that screening's seat or ticket picker on odeon.co.uk. If the seat
+map reports no seats left, the page marks the screening sold out and clears any
+selection for it. Screening dates ODEON added in the last 48 hours are marked as new.
 
 Films it has already seen are kept in `state.json`. The first check for a cinema
-records what is already listed without sending alerts. It posts one message that
-names any upcoming releases already bookable. After that, a film gets one alert
+records what is already listed and only alerts for starred films. It posts one
+confirmation naming upcoming releases already bookable. After that, a film gets one alert
 the first time it has screenings there. On Discord the alert shows the poster,
 rating and runtime, and the showtimes for the first three days, grouped by format,
 with each time linking to ODEON's seat picker.
@@ -39,6 +41,12 @@ names the starred films showing that week. Every film and screening date is logg
 as it first appears in `releases.jsonl` beside `state.json`, so the real pattern for
 your cinema can be checked later. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.
+
+Showtime saves pending film alerts and weekly announcements in `state.json`.
+It retries failed messages on the next check, even after a restart, until the
+last listed date or the end of the film week. Each successful webhook batch is
+recorded separately. A duplicate is still possible if the webhook accepts a
+message but Showtime loses the response or stops before saving the result.
 
 ### Watchlist
 
@@ -55,7 +63,62 @@ on Tailscale.
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
 came out, and can filter to just those. It also fills in posters ODEON lacks. Lookups are cached in `tmdb-cache.json`
-beside `state.json`. Without a key everything else still works.
+beside `state.json`. Without a key, local listings, stars and booking alerts still work.
+
+### On the horizon
+
+With `TMDB_API_KEY` configured, type a title to filter ODEON listings as usual.
+Press Enter or choose **Search TMDB** to send the title to TMDB and find films
+outside ODEON's catalogue. Star one to follow it by TMDB ID. The server verifies
+the film and saves it in `settings.json`. When an ODEON listing matches, it takes
+the place of the saved film. Unstarring it also removes the follow.
+
+New stars on ODEON listings also use the film's TMDB ID when available, so an
+anniversary edition can match even if its title changes. Older title-only stars
+and films with no known ID still use the ODEON title. A replacement run can
+trigger another alert when every currently advertised date is new.
+
+Choose **On the horizon** in the period picker to browse a selection of UK
+cinema dates and upcoming anniversaries over the next 180 days. The server
+loads these suggestions on demand and caches them in memory for 12 hours.
+Anniversaries are based on original release dates and never trigger alerts.
+UK dates can change and don't guarantee a screening at your cinema.
+
+The web app also checks the [Film Distributors’ Association schedule](https://filmdistributorsassociation.com/release-schedule/all-future-releases/)
+every 12 hours. UK and Ireland listings with matching titles and edition years
+or cinema dates appear on the relevant film. Other dated reissues are searchable
+under **Scheduled returns**. Only ODEON can mark a film locally bookable.
+An outage keeps the last schedule for up to 24 hours. Settings shows whether
+the schedule is current, cached or unavailable.
+
+Other cinemas near you can be listed too. Set `NEARBY_CINEMAS` to each venue's
+name, programme page and film page prefix, and Showtime reads the film links in
+the programme's headings every six hours. **Elsewhere nearby** (or **Elsewhere in**
+`NEARBY_AREA`) links directly to each cinema, even without a TMDB key.
+Matches in the film sheet
+are title hints only. Other venues never trigger a booking alert.
+
+**Local patterns** uses the configured cinema's own `releases.jsonl`. It
+looks at the last 12 weekly programme releases within 26 weeks. At least four
+observed programmes and a majority on one weekday are required before showing
+the weekday and median UK observation time. Advance sales over a week early
+and dates added after the film week started are excluded.
+
+Seasonal suggestions cover this month and the next two. A title must have
+screenings recorded for the same calendar month in at least two previous years
+within the last five years. The guide excludes event broadcasts and titles
+already listed by ODEON or the distributor schedule, including titles already
+logged for the target month. No history is inferred
+before logging started. Patterns are disabled for multi-cinema configurations.
+
+For films followed through TMDB, Showtime checks UK theatrical and limited
+theatrical dates daily, up to four films per check. The first lookup establishes
+the baseline. A newly added UK date triggers a separate heads-up. A date
+replaced in the same check updates the guide silently. Turn off **Early UK date
+alerts** in Settings to keep the dates on the page without receiving those
+messages. Muting these alerts also cancels any pending UK update. Only local
+screenings trigger the booking alert. Matching depends on ODEON's title and
+release year, so ambiguous remakes and unusual listing names can still be missed.
 
 With an [MDBList](https://mdblist.com/preferences/#api) key as well (free, 1,000
 requests a day), a film's sheet shows its IMDb, Rotten Tomatoes (critics and
@@ -95,6 +158,8 @@ profile) to be safe.
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
 | `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
 | `RATINGS_CACHE_FILE` | `ratings-cache.json` beside `STATE_FILE` | Review score cache. |
+| `NEARBY_CINEMAS` | none | Other local cinemas, as `Name \| programme URL \| film page prefix`, separated by `;`. For example `Picture House \| https://picture.example/whats-on \| https://picture.example/films/`. |
+| `NEARBY_AREA` | none | Area name for the nearby cinemas section, e.g. `Elsewhere in Exampleton`. |
 | `RELEASE_LOG_FILE` | `releases.jsonl` beside `STATE_FILE` | When each film and screening date first appeared. |
 
 A `.env` file next to `package.json` is loaded if it exists.
@@ -102,9 +167,9 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.9.0 .
+docker build -t showtime:0.10.0 .
 docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
-  --env-file .env -v /path/to/data:/app/data showtime:0.9.0
+  --env-file .env -v /path/to/data:/app/data showtime:0.10.0
 ```
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
@@ -122,3 +187,6 @@ image does this itself. To run the page outside Docker, build it once:
 ```sh
 npm ci && npm run build:css
 ```
+
+Run `npm test` with Node 20.12 or later. The tests use temporary files and
+simulated services, so they can run offline without credentials.

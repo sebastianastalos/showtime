@@ -276,9 +276,9 @@ Paper and ink, with one flat guide colour per month and two status colours; noth
 
 Content is centred within 72rem with 16px side padding, increasing to 24px at 640px. The sticky masthead contains the cinema, search, filters and settings. Search and filters wrap onto their own row below 832px and stack below 360px.
 
-Starred sits above the programme. Search and the Re-releases filter hide it while active. A horizontal row of month shortcuts appears when results span several months. Month headings stick below the masthead using its measured height.
+Starred sits above the programme. A sticky row below the masthead lets readers select Showing now, Upcoming or any month with listings. Each option shows its film count. Below 832px the row uses a date menu with previous and next arrows. Search and Re-releases span dates and hide Starred and the date controls until cleared.
 
-At 768px and above, Starred and the default programme list use two columns. Films read left to right, then down, with 32px between columns. Smaller screens use one column.
+Starred uses four columns from 992px and two on smaller screens. The programme list uses two columns from 768px and one on smaller screens. Films read left to right, then down.
 
 ## Elevation & Depth
 
@@ -306,7 +306,7 @@ The sticky masthead includes search, filters, the condensed wordmark, the cinema
 *Two ways in, side by side.* A daisyUI `input` (40px, 6px radius, 1px border) with a search icon at 60% opacity, a ghost clear button once there is text, and a `/` keyboard hint from 1024px. "/" focuses search from anywhere outside a field or sheet, and Escape clears it. Beside it, the All / Re-releases segment is a daisyUI `join` of two buttons: unpressed segments are Paper Shade with ink text, and the pressed one (`aria-pressed="true"`) fills with the theme's primary: Ink Navy with Paper White text by day, Moonlight with Night Ink text at night. The segment hides itself when re-release detection is off and no re-releases exist.
 
 ### Month heading
-The month and count sit above a 2px rule in the month colour. Showing now has a neutral rule and a chevron. It starts collapsed and opens under the Re-releases filter.
+Month headings stick below the release controls. Upcoming starts with today's releases and continues through future months. Selecting a month includes all releases that month, even those already open. Showing now groups bookable films released by today under a neutral rule.
 
 ### Poster grid
 Each film uses a 2∶3 poster with an independent star at the top right. The date, title and metadata sit below it. The grid fits two columns on phones and up to six on desktop. Switching layouts preserves the current filters and search.
@@ -318,7 +318,7 @@ A poster (96×144px, or 80×120px on phones) sits beside the date, title, certif
 *An ink star, 44px to hit.* A ghost square daisyUI button (44×44px) with a 20px Lucide star. Off is an outline, on is filled with the current colour, and a press scales the glyph to 0.86 (160ms, `cubic-bezier(0.16, 1, 0.3, 1)`). When on, the button's background stays transparent until hovered. Its label reads "Star …" or "Unstar …" with the film's title. Starring is optimistic, rolls back with an error toast if the save fails, and every star for the same film stays in sync.
 
 ### Starred
-Show two films by default, bookable first and then by release date. Show all expands the list in place. Each entry includes the title, status, poster and star, plus a Book link when tickets are available. The last check time appears beside the heading.
+Show all favourites by default, bookable first and then by release date. The Starred heading collapses or expands the whole collection. Each entry includes the title, release date or booking status, poster and star, plus a Book link when tickets are available. The last check time appears beside the heading.
 
 ### Details sheet
 The film poster fills the header behind a dark gradient. The cinema, title, certificate, runtime, booking status and release information sit above it. About the film expands the synopsis. Keep review scores, trailer and ODEON links available. The sticky footer keeps booking and starring within reach, including the alert action for upcoming films.

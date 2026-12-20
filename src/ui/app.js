@@ -1,5 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
+import { withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -27,7 +28,9 @@ const state = {
   timesShown: null, // film key whose times have faded in since the sheet opened
   barsShown: new Set(), // showtime ids whose fullness bar has already grown in
   scores: new Map(), // film key -> {ratings: [...], at} | {loading: true}
-  nowOpen: null, // "Showing now" disclosure; null follows the filter
+  period: "upcoming",
+  horizon: null,
+  search: null,
 };
 
 // ---------- dates and text ----------
@@ -136,6 +139,7 @@ async function load() {
     }
     if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
     for (const f of body.films) f._n = norm(f.title);
+    body.following ??= [];
     const first = !state.data;
     state.data = body;
     state.loadError = null;
@@ -150,11 +154,37 @@ async function load() {
   }
 }
 
-const film = (key) => state.data?.films.find((f) => f.key === key);
+function film(key) {
+  const local = state.data?.films.find((f) => f.key === key);
+  if (local) return local;
+  const saved = state.data?.following.find((f) => f.key === key);
+  const result = state.search?.films.find((f) => f.key === key) ?? state.horizon?.films.find((f) => f.key === key);
+  if (!saved && !result) return null;
+  return { ...result, ...saved, watched: Boolean(saved) };
+}
+
+async function explore(type) {
+  const search = type === "search";
+  const query = state.q.trim();
+  if (!state.data?.discovery || (search && !query)) return;
+  const request = { films: [], loading: true, at: Date.now() };
+  state[type] = request;
+  renderTimeline();
+  try {
+    const response = await fetch(search ? `/api/search?q=${encodeURIComponent(query)}` : "/api/horizon");
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Couldn't load films");
+    Object.assign(request, body);
+  } catch (err) {
+    request.error = err.message;
+  }
+  request.loading = false;
+  if (state[type] === request) keepPlace(renderTimeline);
+}
 
 // ---------- scroll and focus preservation ----------
 
-const stickyTop = () => $("#searchbar").getBoundingClientRect().bottom;
+const stickyTop = () => $("#searchbar").offsetHeight + $("#browse").offsetHeight;
 
 // Re-rendering above the reader (the Starred list on a phone) must not move what they're looking at.
 function keepPlace(fn, anchorEl = null) {
@@ -264,76 +294,137 @@ function renderFilter() {
 }
 
 function railStatus(f) {
+  if (f.status === "following" && f.distribution) return `Scheduled · ${dayMonth(f.distribution.date)}`;
+  if (f.status === "following") return f.ukDate ? `UK · ${dayMonth(f.ukDate)}` : "Waiting for ODEON";
   if (f.status === "bookable") {
-    const from = f.firstDate && f.firstDate > todayIso() ? ` · from ${shortDay(f.firstDate)}` : "";
+    const from = f.firstDate && f.firstDate > todayIso() ? ` · ${dayMonth(f.firstDate)}` : "";
     return `<span class="font-semibold text-success">Bookable</span>${from}${fresh(f) ? ` · ${fresh(f)}` : ""}`;
   }
-  return f.releaseDate > todayIso() ? `Waiting · releases ${shortDay(f.releaseDate)}` : "Waiting for screenings";
+  return f.releaseDate > todayIso() ? `<span class="sr-only">Releases </span>${shortDay(f.releaseDate)}` : "Awaiting times";
 }
 
 function renderRail() {
-  const starred = state.data.films
+  const starred = [...state.data.films, ...state.data.following]
     .filter((f) => f.watched)
     .sort(
       (a, b) =>
         (a.status === "bookable" ? 0 : 1) - (b.status === "bookable" ? 0 : 1) ||
-        a.releaseDate.localeCompare(b.releaseDate) ||
+        (a.releaseDate ?? a.ukDate ?? "z").localeCompare(b.releaseDate ?? b.ukDate ?? "z") ||
         a.title.localeCompare(b.title),
     );
   $("#starred-count").textContent = starred.length ? String(starred.length) : "";
-  const expand = $("#expand-stars");
-  expand.classList.toggle("hidden", starred.length <= 2);
-  const expanded = expand.getAttribute("aria-expanded") === "true";
-  expand.textContent = expanded ? "Show less" : "Show all";
   $("#starred").innerHTML = starred.length
-    ? starred.slice(0, expanded ? starred.length : 2)
+    ? starred
         .map(
-          (f) => `<li class="flex min-w-0 items-center gap-1 rounded-box bg-base-200 p-2 sm:p-3">
-  <button type="button" class="film-row -ml-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-box p-1.5 text-left transition-colors duration-150 hover:bg-base-200" data-open="${esc(f.key)}">
-    ${poster(f, "h-[66px] w-11 rounded-field sm:h-[96px] sm:w-16")}
+          (f) => `<li class="favourite">
+  <button type="button" class="film-row" data-open="${esc(f.key)}">
+    ${poster(f, "rounded-sm")}
     <span class="min-w-0">
-      <span class="clamp-2 font-semibold leading-snug sm:text-lg">${titleHtml(f)}</span>
-      <span class="mt-0.5 block text-sm text-base-content/70">${railStatus(f)}</span>
+      <span class="clamp-2 font-semibold leading-tight">${titleHtml(f)}</span>
+      <span class="mt-1 block text-xs text-base-content/70">${railStatus(f)}</span>
     </span>
   </button>
-  ${f.status === "bookable" ? `<a class="btn btn-sm btn-success shrink-0" href="${esc(f.url)}" target="_blank" rel="noopener" aria-label="Book ${esc(f.title)} on ODEON">Book</a>` : ""}
   ${starButton(f)}
+  ${f.status === "bookable" ? `<a class="book-favourite" href="${esc(f.url)}" target="_blank" rel="noopener" aria-label="Book ${esc(f.title)} on ODEON">Book ${icon("arrow","size-3")}</a>` : ""}
 </li>`,
         )
         .join("")
     : `<li class="col-span-full rounded-box border border-dashed border-base-300 px-4 py-3.5 text-sm text-base-content/70">Star a film and Discord will ping you the moment its screenings go on sale.</li>`;
 }
 
-// Returns {upcoming, still}: films opening this month or later, and older films still showing here.
+// Search and re-releases span dates. Browsing offers a rolling list plus complete calendar months.
+function releaseGroups(films) {
+  const months = new Map();
+  for (const film of films) {
+    const ym = film.releaseDate.slice(0, 7);
+    if (!months.has(ym)) months.set(ym, []);
+    months.get(ym).push(film);
+  }
+  return months;
+}
+
+function monthTitle(ym, short = false) {
+  return fmt(`${ym}-01`, { month: short ? "short" : "long", year: "numeric" });
+}
+
+function renderPeriods(periods) {
+  const picker = $("#period-picker");
+  const months = $("#months");
+  const options = [...periods].map(([key, films]) => {
+    const category = { upcoming: "Upcoming", now: "Showing now", horizon: "On the horizon" }[key];
+    const name = category ?? monthTitle(key);
+    const label = category ?? monthTitle(key, true);
+    return { key, name, label, count: films.length };
+  });
+  const previous = document.activeElement?.dataset.period;
+  const buttons = options.map(({ key, name, label, count }) =>
+    `<button type="button" data-period="${esc(key)}" aria-label="${key === "horizon" ? name : name + ", " + plural(count, "film")}" aria-pressed="${key === state.period}">
+      ${label}<span>${key === "horizon" ? "UK &amp; returns" : plural(count, "film")}</span>
+    </button>`
+  ).join("");
+  if (months.innerHTML !== buttons) months.innerHTML = buttons;
+  const choices = options.map(({ key, label, count }) =>
+    `<option value="${esc(key)}">${label}${key === "horizon" ? "" : ` (${count})`}</option>`
+  ).join("");
+  if (picker.innerHTML !== choices) picker.innerHTML = choices;
+  picker.value = state.period;
+  $('[data-step="-1"]').disabled = picker.selectedIndex === 0;
+  $('[data-step="1"]').disabled = picker.selectedIndex === options.length - 1;
+  const current = $('[aria-pressed="true"]', months);
+  if (previous && !months.contains(document.activeElement)) {
+    ($(`[data-period="${CSS.escape(previous)}"]`, months) ?? current).focus({ preventScroll: true });
+  }
+  if (current.offsetLeft < months.scrollLeft || current.offsetLeft + current.offsetWidth > months.scrollLeft + months.clientWidth) {
+    months.scrollLeft = current.offsetLeft - (months.clientWidth - current.offsetWidth) / 2;
+  }
+}
+
 function listed() {
   const { films, showEvents } = state.data;
+  const today = todayIso();
+  const words = norm(state.q).split(" ").filter(Boolean);
   const rere = state.filter === "rere";
-  const q = norm(state.q);
-  if (q) {
-    const words = q.split(" ");
-    return { upcoming: films.filter((f) => words.every((w) => f._n.includes(w)) && (!rere || f.reRelease)), still: [] };
+  const browsing = !state.q.trim() && !rere;
+  $("#rail").hidden = !browsing;
+  $("#periods").hidden = !browsing;
+  const shown = films.filter((f) => (words.length || !f.event || showEvents) && (!rere || f.reRelease));
+  if (state.q.trim()) return words.length ? shown.filter((f) => words.every((word) => f._n.includes(word))) : [];
+
+  const monthStart = today.slice(0, 7) + "-01";
+  const calendar = shown.filter((f) => f.releaseDate >= monthStart);
+  if (rere) return shown.filter((f) => f.releaseDate >= monthStart || f.status === "bookable");
+
+  const periods = new Map();
+  const now = shown.filter((f) => f.releaseDate.slice(0, 10) <= today && f.status === "bookable");
+  const upcoming = calendar.filter((f) => f.releaseDate >= today);
+  if (now.length) periods.set("now", now);
+  if (upcoming.length) periods.set("upcoming", upcoming);
+  if (state.data.discovery || state.data.nearby || state.data.following.length || state.data.history?.weekly || state.data.history?.seasonal.length) periods.set("horizon", []);
+  for (const [ym, list] of releaseGroups(calendar)) periods.set(ym, list);
+  if (!periods.size) {
+    $("#periods").hidden = true;
+    return [];
   }
-  const monthStart = `${todayIso().slice(0, 7)}-01`;
-  const shown = films.filter((f) => (!f.event || showEvents) && (!rere || f.reRelease));
-  return {
-    upcoming: shown.filter((f) => f.releaseDate.slice(0, 10) >= monthStart),
-    still: shown.filter((f) => f.releaseDate.slice(0, 10) < monthStart && f.status === "bookable"),
-  };
+  if (!periods.has(state.period)) state.period = periods.has("upcoming") ? "upcoming" : periods.keys().next().value;
+  if (state.period === "horizon") $("#rail").hidden = true;
+  renderPeriods(periods);
+  return periods.get(state.period);
 }
 
 function filmRow(f, quiet = false) {
-  const day = f.releaseDate.slice(0, 10);
-  const date = day === todayIso() ? "Today" : shortDay(day);
+  const day = f.releaseDate?.slice(0, 10);
+  const date = day ? (day === todayIso() ? "Today" : shortDay(day)) : discoveryDate(f);
   const extra = [
     f.event && "Event",
     f.status === "bookable" && !quiet && `<span class="font-semibold text-success">Bookable</span>`,
     fresh(f),
+    f.status === "following" && (f.distribution ? "Distributor schedule" : f.ukDate ? "UK cinema date" : f.anniversary ? "Possible return" : "Awaiting ODEON"),
   ];
   return `<li class="film-entry">
   <button type="button" class="film-row listing-row" data-open="${esc(f.key)}">
     ${poster(f, "rounded-field")}
     <span class="min-w-0">
-      <time datetime="${esc(day)}" class="release-date">${date}</time>
+      ${day ? `<time datetime="${esc(day)}" class="release-date">${date}</time>` : `<span class="release-date">${esc(date)}</span>`}
       <span class="clamp-2 text-lg font-semibold leading-tight">${titleHtml(f)}</span>
       <span class="film-meta mt-1 block text-sm">${meta(f, 16, extra)}</span>
       ${reTag(f, "mt-1")}
@@ -343,71 +434,175 @@ function filmRow(f, quiet = false) {
 </li>`;
 }
 
-const BAND = "flex min-h-12 items-center justify-between gap-2";
+function discoveryDate(f) {
+  if (f.distribution) return fmt(f.distribution.date, { day: "numeric", month: "short", year: "numeric" });
+  if (f.ukDate) return fmt(f.ukDate, { day: "numeric", month: "short", year: "numeric" });
+  if (f.anniversary) return `${f.anniversary} years · ${fmt(f.anniversaryDate, { month: "short", year: "numeric" })}`;
+  return f.originalYear ?? "Date unknown";
+}
+
+function discoverySection(id, title, note, films, colour) {
+  if (!films.length) return "";
+  return `<section class="discovery-section mb-6" data-m="${colour}" aria-labelledby="${id}">
+    <h3 tabindex="-1" id="${id}" class="guide-band flex min-h-12 items-center justify-between gap-2">
+      <span class="guide-band-title text-2xl leading-none">${title}</span>
+      <span class="text-sm font-semibold tabular-nums">${plural(films.length, "film")}</span>
+    </h3>
+    <p class="mt-3 text-sm text-base-content/75">${note}</p>
+    <ol class="catalogue">${films.map((f) => filmRow(f)).join("")}</ol>
+  </section>`;
+}
+
+const scheduleLink = '<a class="link" href="https://filmdistributorsassociation.com/release-schedule/all-future-releases/" target="_blank" rel="noopener">Film Distributors’ Association</a>';
+
+function scheduledReturns(rows) {
+  if (!rows.length) return "";
+  return `<section class="discovery-section mb-6" data-m="3" aria-labelledby="scheduled">
+    <h3 tabindex="-1" id="scheduled" class="guide-band flex min-h-12 items-center justify-between gap-2">
+      <span class="guide-band-title text-2xl leading-none">Scheduled returns</span>
+      <span class="text-sm font-semibold">${plural(rows.length, "film")}</span>
+    </h3>
+    <p class="mt-3 text-sm text-base-content/75">UK and Ireland dates from the ${scheduleLink}. Select a title to find the right edition.</p>
+    <ul class="mt-2 grid gap-x-6 md:grid-cols-2">${rows.map((r) => `<li class="border-b border-base-300">
+      <button type="button" class="programme-row" data-find="${esc(r.title)}">
+        <time datetime="${esc(r.date)}">${dayMonth(r.date)}<small>${esc(r.date.slice(0, 4))}</small></time>
+        <span>${esc(r.label)}<small>${esc(r.distributor)}</small></span>${icon("search","size-4")}
+      </button></li>`).join("")}</ul>
+  </section>`;
+}
+
+function venueLinks(venues) {
+  return venues.map((v) => `<a class="link link-hover" target="_blank" rel="noopener" href="${esc(v.url)}">${esc(v.name)}${v.stale ? " (cached)" : ""} ${icon("arrow", "inline size-3")}</a>`).join(" · ");
+}
+
+// The area comes from NEARBY_AREA ("in <area>") when set, else "nearby".
+const nearbyWhere = (data) => (data.area ? `in ${esc(data.area)}` : "nearby");
+
+function nearbySection(data) {
+  if (!data) return "";
+  const { titles, missing } = data;
+  const where = nearbyWhere(data);
+  const open = $("#nearby-more")?.open;
+  const rows = (list) => `<ul class="grid gap-x-6 md:grid-cols-2">${list.map(({ title, venues }) => `
+    <li class="flex items-center justify-between gap-3 border-b border-base-300 py-3">
+      <div><p class="font-semibold">${esc(title)}</p><p class="text-sm text-base-content/75">${venueLinks(venues)}</p></div>
+      <button type="button" class="btn btn-ghost btn-square" data-find="${esc(title)}" aria-label="Find ${esc(title)} in Showtime">${icon("search","size-4")}</button>
+    </li>`).join("")}</ul>`;
+  return `<section class="discovery-section mb-6" data-m="5" aria-labelledby="nearby">
+    <h3 tabindex="-1" id="nearby" class="guide-band flex min-h-12 items-center justify-between gap-2">
+      <span class="guide-band-title text-2xl leading-none">Elsewhere ${where}</span>
+      <span class="text-sm font-semibold">${plural(titles.length, "film")}</span>
+    </h3>
+    <p class="mt-3 text-sm text-base-content/75">Open a cinema’s listing for times or search for the title at ODEON.</p>
+    ${missing.length ? `<p class="mt-2 text-sm">Listings unavailable for ${esc(missing.join(" and "))}.</p>` : ""}
+    ${rows(titles.slice(0, 6))}
+    ${titles.length > 6 ? `<details id="nearby-more" ${open ? "open" : ""}><summary class="cursor-pointer py-3 text-sm font-semibold">More ${where} (${titles.length - 6})</summary>${rows(titles.slice(6))}</details>` : ""}
+  </section>`;
+}
+
+function historySection(history) {
+  if (!history) return "";
+  const { weekly, seasonal } = history;
+  if (!weekly && !seasonal.length) return "";
+  return `<section class="discovery-section mb-6" data-m="1" aria-labelledby="history">
+    <h3 tabindex="-1" id="history" class="guide-band flex min-h-12 items-center">
+      <span class="guide-band-title text-2xl leading-none">Local patterns</span>
+    </h3>
+    ${weekly ? `<p class="mt-3 text-sm">Showtime first spotted ${weekly.count} of the last ${weekly.total} weekly programmes on a <strong>${esc(weekly.weekday)}</strong>. The median time on that day was <strong>${esc(weekly.time)}</strong> UK time.</p>` : ""}
+    ${seasonal.length ? `<p class="mt-3 text-sm text-base-content/75">These titles have played here in the same month in previous years. A return is unconfirmed.</p>
+      <ul class="mt-2 grid gap-x-6 md:grid-cols-2">${seasonal.map((r) => `<li class="border-b border-base-300">
+        <button type="button" class="programme-row" data-find="${esc(r.title)}">
+          <time datetime="${r.month}">${fmt(r.month + "-01", { month: "short" })}</time>
+          <span>${esc(r.title)}<small>Shown in ${r.years.join(", ")}</small></span>${icon("search","size-4")}
+        </button></li>`).join("")}</ul>` : ""}
+  </section>`;
+}
+
+function discoveryResults(search) {
+  const type = search ? "search" : "horizon";
+  const request = state[type];
+  const nearby = search ? null : state.data.nearby;
+  const patterns = search ? "" : historySection(state.data.history);
+  const { following, films, discovery } = state.data;
+  const query = norm(state.q);
+  const saved = following.filter((f) => !search || (query ? norm(f.title).includes(query) : f.title.includes(state.q.trim())));
+  const known = new Set([...films, ...following].map((f) => f.tmdbId));
+  const more = (request?.films ?? []).filter((f) => !known.has(f.tmdbId));
+  const note = discovery ? "We'll check for UK cinema dates and local tickets." : "Follow checks need a TMDB key. Your saved films are still here.";
+  let html = discoverySection("following", "You're following", note, saved, 4);
+  if (!discovery) return html + patterns + nearbySection(nearby);
+  if (!request || request.error) {
+    const action = search && !request ? `Search TMDB for “${esc(state.q.trim())}”` : "Try again";
+    return html + patterns + nearbySection(nearby) + `<div class="discovery-prompt">
+      <p>${request ? esc(request.error) : "Find a film before ODEON lists it and star it for alerts."}</p>
+      <button type="button" data-explore="${type}" class="btn btn-sm">${icon("search", "size-4")}${action}</button>
+    </div>`;
+  }
+  if (request.loading) return html + `<p class="flex items-center gap-3 py-6 text-sm" role="status"><span class="loading loading-spinner loading-sm"></span>Checking TMDB…</p>`;
+  if (request.partial) html += '<p role="status" class="py-3 text-sm">Some TMDB results are temporarily unavailable. <button class="link" data-explore="horizon">Try again</button></p>';
+  if (request.scheduleUnavailable || request.scheduleStale) html += `<p class="py-2 text-sm" role="status">${request.scheduleStale ? "Using the last distributor schedule." : "Distributor schedule temporarily unavailable."}</p>`;
+  const returns = request.returns ?? [];
+  if (!more.length && !returns.length && !nearby && !patterns) return html + `<p class="py-6 text-sm text-base-content/70" role="status">${search ? "No additional matches on TMDB." : "No other films to show just yet."}</p>`;
+  if (search) return html + discoverySection("elsewhere", "More films on TMDB",
+    "Star a film to follow it before ODEON lists it. Years refer to the original release.", more, 8);
+  const possible = more.filter((f) => f.anniversary && !f.distribution);
+  const releases = more.filter((f) => f.ukDate || f.distribution).sort((a, b) =>
+    (a.distribution?.date ?? a.ukDate).localeCompare(b.distribution?.date ?? b.ukDate));
+  const links = [
+    saved.length && '<button data-jump="following">Following</button>',
+    patterns && '<button data-jump="history">Local patterns</button>',
+    returns.length && '<button data-jump="scheduled">Scheduled returns</button>',
+    nearby && `<button data-jump="nearby">${nearby.area ? `In ${esc(nearby.area)}` : "Nearby"}</button>`,
+    releases.length && '<button data-jump="uk-dates">UK dates</button>',
+    possible.length && '<button data-jump="anniversaries">Possible returns</button>',
+  ].filter(Boolean);
+  const jumps = links.length > 1 ? `<nav class="discovery-links" aria-label="On the horizon">${links.join("")}</nav>` : "";
+  return jumps + html + patterns + scheduledReturns(returns) + nearbySection(nearby) + discoverySection("uk-dates", "Cinema dates",
+    "Upcoming UK dates from TMDB and UK &amp; Ireland distributor listings. Local screenings are unconfirmed.", releases, 8)
+    + discoverySection("anniversaries", "Possible returns",
+      "These films have milestones coming up. No cinema return has been confirmed here.", possible, 11);
+}
 
 function renderTimeline() {
   const el = $("#timeline");
   el.removeAttribute("aria-busy");
-  const { upcoming, still } = listed();
-  const searching = Boolean(norm(state.q));
-  $("#rail").hidden = searching || state.filter === "rere";
-
-  if (!upcoming.length && !still.length) {
-    $("#months").replaceChildren();
-    const msg = searching
-      ? `Nothing here matches “${esc(state.q.trim())}”. ODEON may not have listed it yet.`
+  const films = listed();
+  const search = Boolean(state.q.trim());
+  const filtered = search || state.filter === "rere";
+  const result = $("#result-count");
+  result.hidden = !filtered;
+  result.textContent = filtered ? search ? `${films.length} at ODEON` : plural(films.length, "re-release") : "";
+  if (!filtered && state.period === "horizon") {
+    const retry = state.horizon?.partial || state.horizon?.error || state.horizon?.scheduleUnavailable || state.horizon?.scheduleStale;
+    if (state.data.discovery && (!state.horizon || Date.now() - state.horizon.at > (retry ? 1 : 12) * 3600_000)) return explore("horizon");
+    el.innerHTML = discoveryResults(false);
+    return;
+  }
+  const extra = search && state.filter === "all" ? discoveryResults(true) : "";
+  if (!films.length) {
+    const msg = search
+      ? `No matching ODEON listings for “${esc(state.q.trim())}”.`
       : state.filter === "rere"
         ? "No re-releases announced right now. They usually appear a few weeks before they open."
         : "Nothing announced yet. ODEON adds films a few weeks to months ahead.";
-    el.innerHTML = `<p class="py-10 text-center text-base-content/70">${msg}</p>`;
+    el.innerHTML = `<p class="py-6 text-center text-base-content/70 wrap-anywhere">${msg}</p>` + extra;
     return;
   }
 
-  const today = todayIso();
-  const thisYear = today.slice(0, 4);
-  const months = new Map();
-  for (const f of upcoming) {
-    const ym = f.releaseDate.slice(0, 7);
-    if (!months.has(ym)) months.set(ym, []);
-    months.get(ym).push(f);
-  }
-  const monthTitle = (ym) => fmt(`${ym}-01`, { month: "long" }) + (ym.startsWith(thisYear) ? "" : ` ${ym.slice(0, 4)}`);
-  const monthLinks = months.size > 1
-    ? [...months.keys()].map((ym) => `<button type="button" class="btn btn-ghost btn-sm shrink-0" data-month="${esc(ym)}">${monthTitle(ym)}</button>`).join("")
-    : "";
-  // Keep keyboard focus on month shortcuts across background refreshes.
-  if ($("#months").innerHTML !== monthLinks) $("#months").innerHTML = monthLinks;
-
-  // Older films still on screen: collapsed by default, open when hunting re-releases.
-  const nowOpen = state.nowOpen ?? state.filter === "rere";
-  const rereStill = state.filter === "rere" ? [] : still.filter((f) => f.reRelease);
-  const rereNow = rereStill.length;
-  const rereMonth = rereNow ? month(rereStill.at(-1)) : 0;
-  const nowSection = still.length
-    ? `<section class="${nowOpen ? "mb-6" : "mb-3"}" aria-labelledby="now-h">
-  <h3 id="now-h" class="border-b border-base-300">
-    <button type="button" class="${BAND} w-full text-left transition-colors duration-150 hover:bg-base-300" data-action="toggle-now" aria-expanded="${nowOpen}" aria-controls="now-list">
-      <span class="guide-band-title text-xl leading-none sm:text-2xl">Showing now</span>
-      <span class="flex items-center gap-1.5 text-sm font-semibold tabular-nums">${plural(still.length, "film")}${rereNow ? ` <span data-m="${rereMonth}"><span class="guide-chip ml-1 rounded-sm px-1.5 py-0.5 text-xs">${plural(rereNow, "re-release")}</span></span>` : ""}${icon("chevron", `size-4 transition-transform duration-200 ${nowOpen ? "rotate-180" : ""}`)}</span>
-    </button>
+  const now = !filtered && state.period === "now";
+  const groups = now ? new Map([["now", films]]) : releaseGroups(films);
+  const listings = [...groups].map(([ym, list]) => {
+    const title = now ? "Showing now" : monthTitle(ym);
+    const count = !filtered && state.period === "upcoming" ? `${list.length} upcoming` : plural(list.length, "film");
+    return `<section class="mb-6" data-m="${now ? 0 : month(list[0])}" aria-labelledby="m-${esc(ym)}">
+  <h3 id="m-${esc(ym)}" class="guide-band flex min-h-12 items-center justify-between gap-2">
+    <span class="guide-band-title text-2xl leading-none">${title}</span>
+    <span class="text-sm font-semibold tabular-nums">${count}</span>
   </h3>
-  <ol class="catalogue" id="now-list" ${nowOpen ? "" : "hidden"}>${still.map((f) => filmRow(f, true)).join("")}</ol>
-</section>`
-    : "";
-
-  el.innerHTML =
-    nowSection +
-    [...months]
-      .map(([ym, list]) => {
-        return `<section class="mb-6 scroll-mt-[var(--sticky-top)]" data-m="${Number(ym.slice(5, 7))}" aria-labelledby="m-${ym}">
-  <h3 id="m-${ym}" tabindex="-1" class="guide-band ${BAND}">
-    <span class="guide-band-title text-2xl leading-none">${monthTitle(ym)}</span>
-    <span class="text-sm font-semibold tabular-nums">${plural(list.length, "film")}</span>
-  </h3>
-  <ol class="catalogue">${list.map((f) => filmRow(f)).join("")}</ol>
+  <ol class="catalogue">${list.map((f) => filmRow(f, now)).join("")}</ol>
 </section>`;
-      })
-      .join("");
+  }).join("");
+  el.innerHTML = search && !state.search ? extra + listings : listings + extra;
 }
 
 function renderPending(error) {
@@ -433,6 +628,12 @@ function renderLoadError() {
 // ---------- details sheet ----------
 
 function detailsStatus(f) {
+  if (f.status === "following") {
+    if (f.distribution) return "Awaiting local screenings.";
+    if (f.ukDate) return `UK cinema date · ${discoveryDate(f)}<br>No local screenings announced.`;
+    if (f.anniversary) return `${f.anniversary} years in ${fmt(f.anniversaryDate, { month: "long", year: "numeric" })}. A return to cinemas is unconfirmed.`;
+    return f.watched ? "Following for future ODEON screenings." : "No current ODEON listing. Star this film to follow future screenings.";
+  }
   if (f.status === "bookable") {
     const range =
       f.firstDate && f.lastDate && f.firstDate !== f.lastDate
@@ -443,17 +644,18 @@ function detailsStatus(f) {
     return `<span class="font-semibold text-success">Bookable</span>${range ? ` · ${range}` : ""}`;
   }
   return f.releaseDate.slice(0, 10) > todayIso()
-    ? `Opens ${longDay(f.releaseDate)}`
+    ? `ODEON lists ${longDay(f.releaseDate)} · awaiting local times`
     : `Released ${dayMonth(f.releaseDate)} · no screenings here yet`;
 }
 
 function renderDetails() {
   const f = film(state.detailsKey);
   if (!f) return $("#details").close();
+  const nearby = state.data.nearby?.titles.find((item) => norm(item.title) === norm(f.title) && norm(f.title));
   const links = [
     f.trailer && `<a class="link link-hover inline-flex items-center gap-1.5" href="${esc(f.trailer)}" target="_blank" rel="noopener">${icon("play", "size-3.5")}Trailer</a>`,
     f.status !== "bookable" &&
-      `<a class="link link-hover inline-flex items-center gap-1" href="${esc(f.url)}" target="_blank" rel="noopener">ODEON page${icon("arrow", "size-3.5")}</a>`,
+      `<a class="link link-hover inline-flex items-center gap-1" href="${esc(f.url)}" target="_blank" rel="noopener">${f.status === "following" ? "TMDB" : "ODEON"} page${icon("arrow", "size-3.5")}</a>`,
   ].filter(Boolean);
 
   let actions;
@@ -471,10 +673,11 @@ function renderDetails() {
   $("#d-body").innerHTML = `<div class="film-hero">
   ${poster(f, "film-art")}
   <div class="relative">
-    <p class="mb-1 text-xs font-semibold tracking-widest uppercase">${esc(state.data.cinema)}</p>
+    <p class="mb-1 text-xs font-semibold tracking-widest uppercase">${f.status === "following" ? "On the horizon" : esc(state.data.cinema)}</p>
     <h2 id="d-title" class="text-3xl font-bold leading-tight text-balance">${titleHtml(f)}</h2>
-    <p class="mt-2 text-sm">${meta(f, 20, [f.event && "Event"])}</p>
+    <p class="mt-2 text-sm">${meta(f, 20, [f.event && "Event", f.status === "following" && f.originalYear])}</p>
     <p class="mt-2 text-sm">${detailsStatus(f)}</p>
+    ${f.distribution ? `<p class="mt-2 text-sm">UK &amp; Ireland · ${discoveryDate(f)}${state.data.scheduleStatus === "stale" ? " (cached)" : ""}<br>${esc(f.distribution.distributor)} · ${scheduleLink}</p>` : ""}
     ${reTag(f, "mt-2")}
   </div>
   <button type="button" class="btn btn-circle absolute right-3 top-3 border-0 bg-black/70 text-white" data-close aria-label="Close">${icon("x", "size-5")}</button>
@@ -483,7 +686,8 @@ ${f.synopsis ? `<details id="about-film" class="border-b border-base-300 px-5 py
   <summary class="cursor-pointer font-semibold">About the film</summary>
   <p class="mt-2 text-[0.9375rem] leading-relaxed text-base-content/85">${esc(f.synopsis)}</p>
 </details>` : ""}
-${state.data.scores && f.tmdbId ? `<div id="d-scores" class="px-5"></div>` : ""}
+${state.data.scores && f.tmdbId && f.status !== "following" ? `<div id="d-scores" class="px-5"></div>` : ""}
+${nearby ? `<p class="px-5 pt-4 text-sm">Same title listed at ${venueLinks(nearby.venues)}. Check the edition and times with the cinema.</p>` : ""}
 <div class="flex flex-wrap gap-x-5 gap-y-1 px-5 pt-3 text-sm empty:hidden">${links.join("")}</div>
 ${f.status === "bookable" ? `<section id="d-times" class="px-5 pt-5" aria-labelledby="d-times-h"></section>` : ""}
 <div class="sticky bottom-0 z-10 mt-5 flex items-center gap-2 border-t border-base-300 bg-base-100 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">${actions}</div>`;
@@ -603,13 +807,6 @@ async function loadTimes(f) {
   if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
 }
 
-function seatInfo(id) {
-  const hit = state.seats.get(id);
-  if (!hit?.v || !hit.v.total) return null;
-  const { available, total } = hit.v;
-  return { available, pct: Math.round(((total - available) / total) * 100) };
-}
-
 // How full a showing is: a 3px bar, ink below 70%, amber from 70% and red from 90%,
 // with the seats left spelled out in ink once it's getting tight.
 function seatLine(s, seat, icons, pending) {
@@ -618,7 +815,7 @@ function seatLine(s, seat, icons, pending) {
   const tone = !seat ? "" : seat.pct >= 90 ? "seat-error" : seat.pct >= 70 ? "seat-warning" : "";
   const left =
     seat && seat.pct >= 70
-      ? `<span class="text-[0.6875rem] font-semibold leading-none tabular-nums">${seat.available ? `${seat.available} left` : "Full"}</span>`
+      ? `<span class="text-[0.6875rem] font-semibold leading-none tabular-nums">${seat.available} left</span>`
       : "";
   const bar = seat
     ? `<span class="seat-bar ${tone}" aria-hidden="true"><span class="seat-fill" data-pct="${seat.pct}"></span></span>`
@@ -631,27 +828,32 @@ function seatLine(s, seat, icons, pending) {
 const SEATS_TTL_MS = 2 * 60_000;
 const SEATS_RETRY_MS = 30_000;
 const SEAT_BATCH = 12;
-async function loadSeats(f) {
+async function loadSeats(f, showings) {
   const now = Date.now();
-  const ids = $$("#d-times [data-showtime]")
-    .map((el) => el.dataset.showtime)
+  const ids = showings.filter((s) => s.bookUrl && !s.soldOut)
+    .map((s) => s.id)
     .filter((id) => {
       const hit = state.seats.get(id);
       return !hit || (!hit.loading && now - hit.at > SEATS_TTL_MS);
     });
   if (!ids.length) return;
-  for (const id of ids) state.seats.set(id, { loading: true, at: now });
+  for (const id of ids) state.seats.set(id, { v: state.seats.get(id)?.v, loading: true, at: now });
   // Small batches in page order, re-rendering after each, so the first day fills in first.
   for (let i = 0; i < ids.length; i += SEAT_BATCH) {
     if (i && $("#details").open && state.detailsKey === f.key) renderTimes(f, { seats: false });
     const batch = ids.slice(i, i + SEAT_BATCH);
+    let body;
     try {
       const r = await fetch(`/api/seats?ids=${batch.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
-      const body = r.ok ? await r.json() : {};
-      for (const id of batch) state.seats.set(id, { v: body[id] ?? null, at: Date.now() });
+      if (r.ok) body = await r.json();
     } catch {
-      // Offline or the server restarting: try again in half a minute, not on every render.
-      for (const id of batch) state.seats.set(id, { v: null, at: Date.now() - SEATS_TTL_MS + SEATS_RETRY_MS });
+      // Offline or the server restarting. Use the same retry path as a missing map.
+    }
+    for (const id of batch) {
+      // A failed refresh isn't evidence that a sold-out showing has reopened.
+      const v = body?.[id];
+      const at = v ? Date.now() : Date.now() - SEATS_TTL_MS + SEATS_RETRY_MS;
+      state.seats.set(id, { v: v ?? state.seats.get(id)?.v, at });
     }
   }
   if ($("#details").open && state.detailsKey === f.key) renderTimes(f);
@@ -675,7 +877,7 @@ function settleBars() {
 function showtimeChip(s, day, common) {
   const time = londonTime(s.startsAt);
   const end = s.endsAt ? londonTime(s.endsAt) : "";
-  const seat = s.soldOut ? null : seatInfo(s.id);
+  const seat = s.seat;
   const own = s.features.filter((x) => FEATURES[x] && !common.has(x));
   const inner = `<span class="flex flex-wrap items-baseline gap-x-1 tabular-nums">
     <span class="font-bold ${s.soldOut ? "line-through" : ""}">${time}</span>
@@ -753,11 +955,12 @@ function renderTimes(f, { seats = true } = {}) {
   const formats = [...new Set(every.map((s) => s.format))].sort((a, b) => FORMAT_ORDER.indexOf(a) - FORMAT_ORDER.indexOf(b));
   if (!formats.includes(state.timesFormat)) state.timesFormat = "all";
   const pick = state.timesFormat;
-  const visible = every.filter((s) => pick === "all" || s.format === pick)
+  const showings = every.filter((s) => pick === "all" || s.format === pick)
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-  const selected = visible.find((s) => s.id === state.screening && s.bookUrl && !s.soldOut);
+  const visible = showings.map((s) => withAvailability(s, state.seats.get(s.id)?.v));
+  const selected = visible.find((s) => s.id === state.screening && s.bookUrl);
   if (!selected) state.screening = null;
-  updateBooking(f, selected, !visible.some((s) => s.bookUrl && !s.soldOut));
+  updateBooking(f, selected, !visible.some((s) => s.bookUrl));
 
   const always = common.size
     ? `<p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70"><span>Every showing:</span>${[...common]
@@ -789,7 +992,7 @@ function renderTimes(f, { seats = true } = {}) {
   }
   settleBars();
   if (focusSel) $(`#d-times ${focusSel}`)?.focus({ preventScroll: true });
-  if (seats) loadSeats(f);
+  if (seats) loadSeats(f, showings);
 }
 
 // ---------- settings sheet ----------
@@ -798,12 +1001,15 @@ function renderSettings() {
   const d = state.data;
   if (!d) return;
   $("#s-alertAll").checked = d.alertAll;
+  $("#uk-alert-setting").hidden = !d.discovery;
+  $("#s-ukAlerts").checked = d.ukAlerts !== false;
   $("#s-showEvents").checked = d.showEvents;
   const rere = { on: "On (TMDB)", degraded: "TMDB isn't answering; retrying next check", off: "Off (no TMDB_API_KEY set)" }[d.reReleases];
   const rows = [
     ["Last check", d.checkedAt ? clock(d.checkedAt) : "Not yet"],
     ["Next check", d.nextCheckAt ? clock(d.nextCheckAt) : "Soon"],
     ["Re-releases", rere],
+    d.scheduleStatus && ["Distributor schedule", { current: "Current", stale: "Using cached dates", unavailable: "Temporarily unavailable" }[d.scheduleStatus]],
     d.lastError && ["Problem", `<span class="text-error">${esc(d.lastError)}</span>`],
   ].filter(Boolean);
   $("#s-status").innerHTML = rows
@@ -853,6 +1059,20 @@ async function setWatched(key, watched, trigger) {
   const f = film(key);
   if (!f || state.saving.has(key)) return;
   state.saving.add(key);
+  if (f.status === "following") {
+    trigger.disabled = true;
+    try {
+      await post("/api/watch", { key, watched });
+      if (watched) toast("Following this film. We'll check for UK dates and local tickets.");
+      await load();
+    } catch (err) {
+      toast(`Couldn't save the star: ${esc(err.message)}`, "error", 5000);
+    } finally {
+      state.saving.delete(key);
+      trigger.disabled = false;
+    }
+    return;
+  }
   const apply = (on) => {
     f.watched = on;
     for (const b of $$(`[data-star="${CSS.escape(key)}"]`)) {
@@ -902,11 +1122,21 @@ try {
 
 function scrollListingsIntoView() {
   const main = $("#listings");
-  const top = main.getBoundingClientRect().top + window.scrollY - $("#searchbar").offsetHeight;
+  const top = main.getBoundingClientRect().top + window.scrollY - stickyTop();
   if (window.scrollY > top) window.scrollTo({ top });
 }
 
+function selectPeriod(period) {
+  if (!period || !state.data) return;
+  state.period = period;
+  renderTimeline();
+  scrollListingsIntoView();
+}
+
+$("#period-picker").addEventListener("change", (e) => selectPeriod(e.target.value));
+
 function setQuery(q) {
+  if (state.q !== q) state.search = null;
   state.q = q;
   $("#clear-q").classList.toggle("hidden", !q);
   $("#slash-hint").classList.toggle("lg:inline-flex", !q);
@@ -927,10 +1157,24 @@ document.addEventListener("click", (e) => {
     return setWatched(t.dataset.star, on, t);
   }
   if (t.dataset.open) return openDetails(t.dataset.open);
+  if (t.dataset.explore) return explore(t.dataset.explore);
+  if (t.dataset.find) {
+    $("#q").value = t.dataset.find;
+    setQuery(t.dataset.find);
+    $("#q").focus({ preventScroll: true });
+    return explore("search");
+  }
+  if (t.dataset.jump) {
+    const heading = document.getElementById(t.dataset.jump);
+    heading.closest("section").scrollIntoView({ block: "start" });
+    return heading.focus({ preventScroll: true });
+  }
   if (t.hasAttribute("data-close")) return t.closest("dialog").close();
   if (t.id === "expand-stars") {
-    t.setAttribute("aria-expanded", String(t.getAttribute("aria-expanded") !== "true"));
-    return renderRail();
+    const list = $("#starred");
+    list.hidden = !list.hidden;
+    t.setAttribute("aria-expanded", String(!list.hidden));
+    return;
   }
   if (t.dataset.view) {
     setView(t.dataset.view);
@@ -939,14 +1183,13 @@ document.addEventListener("click", (e) => {
     } catch {}
     return;
   }
-  if (t.dataset.month) {
-    const heading = document.getElementById(`m-${t.dataset.month}`);
-    heading.focus({ preventScroll: true });
-    return heading.closest("section").scrollIntoView();
+  if (t.dataset.period) return selectPeriod(t.dataset.period);
+  if (t.dataset.step) {
+    const picker = $("#period-picker");
+    return selectPeriod(picker.options[picker.selectedIndex + Number(t.dataset.step)]?.value);
   }
   if (t.dataset.filter) {
     state.filter = t.dataset.filter;
-    state.nowOpen = null;
     renderFilter();
     renderTimeline();
     return scrollListingsIntoView();
@@ -962,11 +1205,6 @@ document.addEventListener("click", (e) => {
     state.times.delete(state.detailsKey);
     return renderTimes(film(state.detailsKey));
   }
-  if (t.dataset.action === "toggle-now") {
-    state.nowOpen = t.getAttribute("aria-expanded") !== "true";
-    renderTimeline();
-    return $('[data-action="toggle-now"]')?.focus({ preventScroll: true });
-  }
   if (t.dataset.action === "settings" || t.id === "open-settings") {
     renderSettings();
     return $("#settings").showModal();
@@ -980,6 +1218,7 @@ document.addEventListener("click", (e) => {
 
 $("#q").addEventListener("input", (e) => setQuery(e.target.value));
 $("#q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && state.filter === "all" && !state.search?.loading) explore("search");
   if (e.key === "Escape" && e.target.value) {
     e.target.value = "";
     setQuery("");
@@ -1002,6 +1241,7 @@ $("#details").addEventListener("close", () => {
 });
 
 $("#s-alertAll").addEventListener("change", (e) => saveSetting("alertAll", e.target.checked, e.target));
+$("#s-ukAlerts").addEventListener("change", (e) => saveSetting("ukAlerts", e.target.checked, e.target));
 $("#s-showEvents").addEventListener("change", (e) => saveSetting("showEvents", e.target.checked, e.target));
 
 $("#test-alert").addEventListener("click", async (e) => {
@@ -1053,10 +1293,14 @@ document.addEventListener(
   true,
 );
 
-// Month bands stick just under the search bar, whatever its height.
-new ResizeObserver(([entry]) => {
-  document.documentElement.style.setProperty("--sticky-top", `${Math.round(entry.borderBoxSize[0].blockSize)}px`);
-}).observe($("#searchbar"));
+// Keep release headings below both sticky rows as the toolbar wraps.
+const stickyObserver = new ResizeObserver(() => {
+  const style = document.documentElement.style;
+  style.setProperty("--header-height", `${$("#searchbar").offsetHeight}px`);
+  style.setProperty("--sticky-top", `${stickyTop()}px`);
+});
+stickyObserver.observe($("#searchbar"));
+stickyObserver.observe($("#browse"));
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - state.fetchedAt > 30_000) load();

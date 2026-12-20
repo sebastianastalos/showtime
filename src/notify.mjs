@@ -136,9 +136,9 @@ async function discord(alerts) {
         attachments,
         allowed_mentions: { parse: [] },
       };
-      if (!attachments.length) return payload;
-      form.append("payload_json", JSON.stringify(payload));
-      return form;
+      if (attachments.length) form.append("payload_json", JSON.stringify(payload));
+      // Packing can reorder films (starred first) and split on embed size.
+      return { batch: batch.map((item) => item.alert), body: attachments.length ? form : payload };
     });
   return [
     ...build(items.filter((i) => i.alert.watched), (a) => `⭐ **${a.title}** is now bookable`, (n) => `⭐ ${n} watchlist films are now bookable`),
@@ -146,17 +146,16 @@ async function discord(alerts) {
   ];
 }
 
-const slack = (alerts) =>
-  chunk(alerts, 20).map((batch) => ({
-    text: batch.map((a) => `${a.watched ? "⭐" : "🎟️"} ${a.title} is bookable at ${a.cinema}`).join("\n"),
-    blocks: batch.map((a) => {
-      const days = (a.days ?? []).map((d) => `*${fmtDate(d.date)}*\n${dayText(d.showtimes, { md: false })}`).join("\n");
-      return {
-        type: "section",
-        text: { type: "mrkdwn", text: `${a.watched ? "⭐" : "🎟️"} *<${a.url}|${a.title}>*\n${describe(a).replace(/\*\*/g, "*")}${days ? `\n${days}` : ""}`.slice(0, 3000) },
-      };
-    }),
-  }));
+const slack = (batch) => ({
+  text: batch.map((a) => `${a.watched ? "⭐" : "🎟️"} ${a.title} is bookable at ${a.cinema}`).join("\n"),
+  blocks: batch.map((a) => {
+    const days = (a.days ?? []).map((d) => `*${fmtDate(d.date)}*\n${dayText(d.showtimes, { md: false })}`).join("\n");
+    return {
+      type: "section",
+      text: { type: "mrkdwn", text: `${a.watched ? "⭐" : "🎟️"} *<${a.url}|${a.title}>*\n${describe(a).replace(/\*\*/g, "*")}${days ? `\n${days}` : ""}`.slice(0, 3000) },
+    };
+  }),
+});
 
 function chunk(arr, n) {
   const out = [];
@@ -184,21 +183,26 @@ async function post(url, body, retried = false) {
 /** Plain text message (used for the first-run "now tracking" confirmation). */
 export async function sendText(webhook, text) {
   if (!webhook) return console.log(`[notify] ${text}`);
-  const body = /hooks\.slack\.com/.test(webhook) ? { text } : { username: "Showtime", content: text };
+  const body = /hooks\.slack\.com/.test(webhook) ? { text } : { username: "Showtime", content: text, allowed_mentions: { parse: [] } };
   await post(webhook, body);
 }
 
-export async function sendAlerts(webhook, alerts) {
+export async function sendAlerts(webhook, alerts, onDelivered = async () => {}) {
   if (!alerts.length) return;
   if (!webhook) {
     for (const a of alerts) {
       const days = (a.days ?? []).map((d) => `${fmtDate(d.date)}\n    ${dayText(d.showtimes, { md: false }).replace(/\n/g, "\n    ")}`).join("\n  ");
       console.log(`[notify] ${a.watched ? "⭐ " : ""}${a.title} @ ${a.cinema}\n  ${describe(a).replace(/\*\*/g, "").replace(/\n/g, "\n  ")}${days ? `\n  ${days}` : ""}\n  ${a.url}`);
     }
-    return;
+    return onDelivered(alerts);
   }
-  const payloads = /hooks\.slack\.com/.test(webhook) ? slack(alerts) : await discord(alerts);
-  for (const p of payloads) await post(webhook, p);
+  const payloads = /hooks\.slack\.com/.test(webhook)
+    ? chunk(alerts, 20).map((batch) => ({ batch, body: slack(batch) }))
+    : await discord(alerts);
+  for (const { batch, body } of payloads) {
+    await post(webhook, body);
+    await onDelivered(batch);
+  }
 }
 
 /**

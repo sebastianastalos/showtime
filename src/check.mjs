@@ -7,12 +7,20 @@ import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
 import { addShowtimes, sendAlerts, sendText, sendWeek } from "./notify.mjs";
 import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
+import { listingId, monitorUK } from "./horizon.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
 // versions), so a film is identified by its normalised title.
 export const filmKey = (title) => title.trim().replace(/\s+/g, " ").toLowerCase();
 
-export const readJson = (file, fallback) => readFile(file, "utf8").then(JSON.parse, () => fallback);
+export async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch (err) {
+    if (err.code === "ENOENT") return fallback;
+    throw err;
+  }
+}
 
 export async function writeJson(file, data) {
   await mkdir(dirname(file), { recursive: true });
@@ -20,7 +28,7 @@ export async function writeJson(file, data) {
   await rename(`${file}.tmp`, file);
 }
 
-export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false };
+export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false, ukAlerts: true };
 
 const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an unknown film
 const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
@@ -51,6 +59,8 @@ export async function check({
   const settings = { ...DEFAULT_SETTINGS, ...(settingsFile ? await readJson(settingsFile, {}) : {}) };
   const watch = new Set(settings.watch);
 
+  // A preview must not mark the next real catalogue refresh as already done.
+  if (dryRun) cache = { ...cache };
   const odeon = (cache.odeon ??= await Odeon.connect());
   const screeningBySite = new Map();
   for (const siteId of cinemas) screeningBySite.set(siteId, await odeon.screeningDates(siteId));
@@ -69,8 +79,26 @@ export async function check({
     });
   }
   const { catalogue, siteById, filmById, certById } = cache;
+  // Resolve identities before deciding which films qualify for a starred alert.
+  if (refresh || !cache.list) {
+    const screeningKeys = new Set();
+    for (const screening of screeningBySite.values()) {
+      for (const id of screening.keys()) {
+        const f = filmById.get(id);
+        if (f) screeningKeys.add(filmKey(f.title.text));
+      }
+    }
+    ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, screeningKeys, tmdb, dryRun));
+  }
+  const byKey = new Map(cache.list.map((f) => [f.key, f]));
+  const following = settings.following ?? [];
+  const followed = new Set(following.map((f) => f.tmdbId));
+  const identity = new Map(cache.list.map((f) => [f.key, listingId(f, following)]));
+  for (const [key, id] of identity) if (followed.has(id)) watch.add(key);
   const today = new Date().toISOString().slice(0, 10);
-  const alerts = [];
+  // Keep retry data independent of the current catalogue. A restart or a missed
+  // poll shouldn't erase a pending alert. Drop it once its last date has passed.
+  const alerts = (state.pendingAlerts ?? []).filter((a) => cinemas.includes(a.siteIds[0]) && a.dates.at(-1) >= today);
   const cinemaNames = [];
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
@@ -137,6 +165,7 @@ export async function check({
       const end = weekEnd(start);
       const inWeek = [...current].filter(([, { film, dates }]) => !ignoreRe.some((re) => re.test(film.title.text)) && [...dates].some((d) => d >= start && d <= end));
       weekReleases.push({
+        siteId,
         cinema,
         start,
         end,
@@ -151,14 +180,23 @@ export async function check({
     let fresh = 0;
     const upcoming = [];
     for (const [k, { film, dates, firstSeen }] of current) {
-      if (seen[k]) {
-        seen[k].dates = firstSeen;
-        continue;
+      const id = identity.get(k);
+      const watched = watch.has(k);
+      const previous = seen[k];
+      // Cancelled dates remain in firstSeen for deduplication, but only dates
+      // ODEON still advertises determine whether this is a new run.
+      const newRun = previous && !startTracking && added.get(k)?.length === dates.size;
+      if (previous) {
+        previous.dates = firstSeen;
+        if (newRun && !id && followed.size && !watched) previous.awaitingMatch = true;
+        if (!(newRun && watched) && !(previous.awaitingMatch && followed.has(id))) continue;
       }
       const title = film.title.text.trim();
       seen[k] = { title, firstSeen: today, dates: firstSeen };
       fresh++;
-      const watched = watch.has(k);
+      if (!id && followed.size && !watched && (firstRun || !settings.alertAll || ignoreRe.some((re) => re.test(title)))) {
+        seen[k].awaitingMatch = true;
+      }
       if (firstRun && !watched) {
         if (film.releaseDate > today && !ignoreRe.some((re) => re.test(title))) upcoming.push(title);
         continue;
@@ -172,37 +210,80 @@ export async function check({
       log(`${cinema}: ${current.size} films listed, ${fresh} new${addedCount ? `, ${addedCount} new date(s) for ${added.size} film(s)` : ""}${firstRun ? " (first run)" : ""}`);
     if (firstRun && !dryRun) {
       const already = upcoming.length ? `\nUpcoming releases already bookable: ${upcoming.join(", ")}.` : "";
-      await sendText(webhook, `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when a new film becomes bookable.${already}`);
+      record.welcome = `👀 Showtime is now watching **${cinema}** (${current.size} films listed). You'll get a message here when a new film becomes bookable.${already}`;
     }
   }
 
-  // The page's film list only changes with the catalogue; rebuild it (and ask TMDB) then.
-  // Built before alerting so a new film's alert can use its certificate and TMDB poster.
-  if (refresh || !cache.list) ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, datesByKey, tmdb));
   const filmIds = new Map([...idsByKey].map(([k, set]) => [k, [...set]]));
 
-  if (alerts.length && !dryRun) {
-    const byKey = new Map(cache.list.map((f) => [f.key, f]));
-    for (const a of alerts) Object.assign(a, alertDetails(byKey.get(a.key), filmIds.get(a.key)));
+  if (!dryRun) {
+    if (alerts.length) {
+      for (const a of alerts) {
+        if (!a.filmIds) Object.assign(a, alertDetails(byKey.get(a.key), filmIds.get(a.key)));
+      }
+    }
+    // Commit discovery and pending deliveries together. Checkpoint each accepted
+    // message before attempting another, including when Discord reorders alerts.
+    state.pendingAlerts = alerts;
+    await writeJson(stateFile, state);
+    await appendReleaseLog(releaseLog, releaseEvents, log);
+    for (const siteId of cinemas) {
+      const record = state.cinemas[siteId];
+      if (!record.welcome) continue;
+      await sendText(webhook, record.welcome);
+      delete record.welcome;
+      await writeJson(stateFile, state);
+    }
+    const pending = new Set(alerts);
     await addShowtimes(alerts, showtimes ?? createShowtimes(() => odeon), log);
+    await sendAlerts(webhook, alerts, async (batch) => {
+      for (const a of batch) pending.delete(a);
+      // Showtimes are fetched afresh on retry, never replayed from disk.
+      state.pendingAlerts = Array.from(pending, ({ days, ...alert }) => alert);
+      await writeJson(stateFile, state);
+    });
+  } else {
+    for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   }
-  if (!dryRun) await sendAlerts(webhook, alerts);
-  else for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   if (alerts.length || refresh) log(`${alerts.length} alert(s) ${dryRun ? "found" : webhook ? "sent" : "printed (no WEBHOOK_URL)"}`);
   for (const w of weekReleases) {
     log(`${w.cinema}: times for ${w.start} to ${w.end} are out (${w.total} films, ${w.starred.length} starred)`);
-    // Film alerts have gone out already, so a failure here mustn't fail the check and resend them.
-    if (!dryRun) await sendWeek(webhook, w).catch((err) => log(`couldn't send the weekly release message: ${err.message}`));
+    if (dryRun) continue;
+    try {
+      await sendWeek(webhook, w);
+    } catch (err) {
+      log(`couldn't send the weekly release message, will retry: ${err.message}`);
+      continue;
+    }
+    const weeks = state.cinemas[w.siteId].weeks;
+    weeks.ready = weeks.ready.filter((start) => start !== w.start);
+    weeks.announced.push(w.start);
+    await writeJson(stateFile, state);
   }
-  if (!dryRun) await appendReleaseLog(releaseLog, releaseEvents, log);
 
-  if (!dryRun) await writeJson(stateFile, state);
-
+  const localIds = new Set([...datesByKey.keys()].map((k) => identity.get(k)));
+  if (!dryRun && tmdb?.enabled && (following.length || state.uk)) {
+    const awaiting = following.filter((f) => !localIds.has(f.tmdbId));
+    if (await monitorUK(tmdb, awaiting, state, now, log, settings.ukAlerts)) await writeJson(stateFile, state);
+    for (const f of awaiting) {
+      const entry = state.uk[f.tmdbId];
+      if (!entry?.pending || entry.pending < today) continue;
+      try {
+        await sendText(webhook, `⭐ TMDB lists a UK cinema date for ${f.title} on ${entry.pending}. No local screenings yet. I'll keep checking ODEON.`);
+      } catch (err) {
+        log(`Couldn't send UK date alert, will retry: ${err.message}`);
+        continue;
+      }
+      delete entry.pending;
+      await writeJson(stateFile, state);
+    }
+  }
+  const ukDates = Object.fromEntries(Object.entries(state.uk ?? {}).map(([id, record]) => [id, record.dates?.find((d) => d >= today)]));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
   return {
     alerts,
-    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, filmIds, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
+    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, filmIds, ukDates, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
   };
 }
 
@@ -213,7 +294,7 @@ export function alertDetails(film, filmIds = []) {
   return { filmIds, posters, certificate: film.certificate, runtime: film.runtime };
 }
 
-async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb) {
+async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb, dryRun) {
   // Catalogue view for the web UI, one entry per title.
   const films = new Map();
   for (const f of catalogue.films) {
@@ -245,7 +326,12 @@ async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb) {
   if (tmdb) {
     // Only titles the page can show: skip long-gone catalogue entries to save lookups.
     const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-    ({ failed: tmdbError } = await tmdb.annotate(list.filter((f) => f.releaseDate >= cutoff || datesByKey.has(f.key))));
+    try {
+      ({ failed: tmdbError } = await tmdb.annotate(list.filter((f) => f.releaseDate >= cutoff || datesByKey.has(f.key)), { dryRun }));
+    } catch (err) {
+      // An inaccessible metadata cache mustn't prevent ticket alerts.
+      tmdbError = err.message;
+    }
   }
   return { list, tmdbError };
 }

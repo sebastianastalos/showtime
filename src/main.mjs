@@ -17,16 +17,21 @@
 //   CATALOGUE_EVERY_MINUTES  how often the full film catalogue is refreshed (default 30)
 //   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours of failures)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
-//   TMDB_API_KEY         optional TMDB v3 key or v4 read token, for re-release detection
+//   TMDB_API_KEY         optional TMDB key or read token for re-releases, film search and UK dates
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
 //   MDBLIST_API_KEY      optional MDBList key, for IMDb, Rotten Tomatoes and Letterboxd scores (needs TMDB)
 //   RATINGS_CACHE_FILE   score cache (default ratings-cache.json beside STATE_FILE)
+//   NEARBY_CINEMAS       other local cinemas: "Name | programme URL | film page prefix; ..."
+//   NEARBY_AREA          area name for those cinemas on the page ("Elsewhere in ...")
 //   RELEASE_LOG_FILE     log of when each film and date first appeared (default releases.jsonl beside STATE_FILE)
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
+import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
+import { historyReader } from "./history.mjs";
+import { listingId } from "./horizon.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
@@ -87,7 +92,12 @@ if (!args.has("--loop")) {
   const testAlert = async () => {
     if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
     const snap = latest.snapshot;
-    const watch = new Set((await readJson(opts.settingsFile, {})).watch ?? []);
+    const settings = await readJson(opts.settingsFile, {});
+    const watch = new Set(settings.watch ?? []);
+    for (const f of snap?.films ?? []) {
+      const id = listingId(f, settings.following ?? []);
+      if (id && settings.following?.some((item) => item.tmdbId === id)) watch.add(f.key);
+    }
     const bookable = (snap?.films ?? []).filter((f) => snap.dates.has(f.key) && !f.event);
     const soonest = (f) => snap.dates.get(f.key)[0];
     const film = bookable.filter((f) => watch.has(f.key)).sort((a, b) => soonest(a).localeCompare(soonest(b)))[0]
@@ -102,12 +112,22 @@ if (!args.has("--loop")) {
   };
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
-  if (port) startServer({ port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats, ratings, tmdbEnabled: opts.tmdb.enabled, log: opts.log });
+  const schedule = port && opts.tmdb.enabled && !dryRun ? feed(FDA, parseSchedule, { log: opts.log }) : null;
+  const venues = parseNearby(env.NEARBY_CINEMAS);
+  const nearby = port && !dryRun && venues.length ? nearbyProgrammes(venues, { area: env.NEARBY_AREA?.trim(), log: opts.log }) : null;
+  const history = opts.cinemas.length === 1 ? historyReader(opts.releaseLog, opts.cinemas[0], opts.log) : null;
+  if (port) startServer({
+    port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
+    ratings, tmdb: opts.tmdb, schedule, nearby, history, log: opts.log,
+  });
 
   opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${fastWindow && fast < every ? ` (every ${fast / 60_000} min ${env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00"})` : ""}${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
   for (;;) {
+    // Refresh optional sources independently of booking checks and web requests.
+    void schedule?.read();
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
+      void nearby?.refresh();
       latest = { snapshot, lastError: null, nextCheckAt: null };
       if (warned) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;

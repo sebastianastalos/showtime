@@ -138,7 +138,7 @@ export function createSeats(getOdeon) {
         else if (status === "Broken") blocked++; // can't be sold, so not part of the house
       }
       const total = seatAvailabilities.length - blocked;
-      return { available: isSoldOut ? 0 : available, total };
+      return { available: isSoldOut ? 0 : available, total, soldOut: Boolean(isSoldOut) };
     });
     cache.set(id, { at: Date.now(), promise });
     promise.catch(() => cache.delete(id));
@@ -146,7 +146,7 @@ export function createSeats(getOdeon) {
     return promise;
   }
 
-  /** @param {string[]} ids  @returns {Promise<Record<string, {available:number,total:number}|null>>} */
+  /** @param {string[]} ids  @returns {Promise<Record<string, {available:number,total:number,soldOut:boolean}|null>>} */
   return async function seats(ids) {
     const out = {};
     let next = 0;

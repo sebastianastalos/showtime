@@ -38,37 +38,36 @@ export async function appendReleaseLog(file, events, log = console.log) {
 
 /**
  * Tracks which regular films gained dates in each future film week, and returns the weeks
- * that have just been released. A week counts once BATCH_MIN_FILMS films gain dates in it
+ * awaiting announcement. A week counts once BATCH_MIN_FILMS films gain dates in it
  * within BATCH_WINDOW_MS, which a weekly release does at once and a blockbuster going on
- * sale early doesn't. Each week is announced once.
+ * sale early doesn't. Keep qualifying weeks ready until the webhook succeeds.
  *
  * @param {object} record           the cinema's state record (keeps `weeks` between checks)
  * @param {Map<string,string[]>} added  film key -> dates first seen in this check
  * @param {number} now
- * @returns {string[]} film-week start dates just released
+ * @returns {string[]} film-week start dates awaiting delivery
  */
 export function releasedWeeks(record, added, now) {
   const today = isoDay(now);
   const weeks = (record.weeks ??= { announced: [], pending: {} });
   weeks.announced = weeks.announced.filter((w) => weekEnd(w) >= today);
+  weeks.ready = (weeks.ready ?? []).filter((w) => weekEnd(w) >= today);
   for (const [w, films] of Object.entries(weeks.pending)) {
     for (const [k, at] of Object.entries(films)) if (now - at > BATCH_WINDOW_MS) delete films[k];
     if (!Object.keys(films).length || weekEnd(w) < today) delete weeks.pending[w];
   }
   for (const [k, dates] of added) {
     for (const w of new Set(dates.map(weekStart))) {
-      if (weeks.announced.includes(w)) continue;
+      if (weeks.announced.includes(w) || weeks.ready.includes(w)) continue;
       (weeks.pending[w] ??= {})[k] ??= now;
     }
   }
-  const out = [];
   for (const [w, films] of Object.entries(weeks.pending)) {
     if (Object.keys(films).length < BATCH_MIN_FILMS) continue;
-    weeks.announced.push(w);
+    weeks.ready.push(w);
     delete weeks.pending[w];
-    out.push(w);
   }
-  return out.sort();
+  return weeks.ready.sort();
 }
 
 const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
