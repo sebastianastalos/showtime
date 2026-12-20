@@ -37,6 +37,7 @@ const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an 
 const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
 const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
 const SET_ASIDE_MAX = 50; // undeliverable alerts kept for the page
+const BASELINE_MAX_UNKNOWN = 0.2; // share of listed films the catalogue may not know when a baseline is taken
 const RUN_GAP_MS = 7 * 864e5; // a film listed again after this long without dates is back for a new run
 // A run that starts with this many dates or fewer, all before the film's release date, is
 // a preview or early access. ODEON lists a film's general release a week at a time, so
@@ -111,7 +112,13 @@ export async function check({
   if (dryRun) cache = { ...cache };
   const odeon = (cache.odeon ??= await Odeon.connect());
   const screeningBySite = new Map();
-  for (const siteId of cinemas) screeningBySite.set(siteId, await odeon.screeningDates(siteId));
+  for (const siteId of cinemas) {
+    const screening = await odeon.screeningDates(siteId);
+    // A cinema never lists nothing: this is a glitch, and taken as a baseline it would
+    // make every film look new next time.
+    if (!screening.size) throw new Error(`ODEON listed no films at cinema ${siteId}, so this check doesn't count`);
+    screeningBySite.set(siteId, screening);
+  }
 
   const age = Date.now() - (cache.catalogueAt ?? 0);
   const unknown = [...screeningBySite.values()].some((m) => [...m.keys()].some((id) => !cache.filmById?.has(id)));
@@ -190,6 +197,12 @@ export async function check({
       dates.forEach((d) => all.add(d));
       datesByKey.set(k, all);
       (idsByKey.get(k) ?? idsByKey.set(k, new Set()).get(k)).add(filmId);
+    }
+    // Everything listed now becomes the baseline, so it must be the whole programme: films
+    // the catalogue doesn't know yet would all alert as new once it does.
+    const unknownIds = [...screening.keys()].filter((id) => !filmById.has(id)).length;
+    if (startTracking && (!current.size || unknownIds > screening.size * BASELINE_MAX_UNKNOWN)) {
+      throw new Error(`${cinema}: the catalogue doesn't know ${unknownIds} of ${screening.size} listed films, so no baseline was recorded`);
     }
 
     // When each screening date first appeared, so the page can mark newly added screenings.

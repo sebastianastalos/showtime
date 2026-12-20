@@ -100,8 +100,9 @@ test("first-run confirmation can retry without turning the baseline into new fil
 });
 
 test("expired alerts and weeks are pruned without sending old messages", async (t) => {
-  const { run, posts, state, stateFile } = await fixture(t, []);
+  const { run, posts, state, stateFile } = await fixture(t, ["Alpha"]);
   const saved = await state();
+  saved.cinemas["1"].films = { alpha: { title: "Alpha", dates: { [date]: 1 } } };
   saved.pendingAlerts = [{ siteIds: ["1"], dates: ["2000-01-01"] }];
   saved.cinemas["1"].weeks = { announced: [], pending: {}, ready: ["1999-12-31"] };
   await writeJson(stateFile, saved);
