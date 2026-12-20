@@ -85,3 +85,91 @@ test("the weekly message goes out even when an alert can't be sent", async (t) =
   assert.equal(h.posts[1].embeds[0].footer, undefined); // every new film alerts, so no footnote
   assert.deepEqual((await h.state()).cinemas[1].weeks.announced, [NEXT_WEEK]);
 });
+
+// Last chance: four regular films get next week's times; starred films that don't are in
+// their final week.
+const THIS_WEEK = ["2027-03-03", "2027-03-04"];
+const MARKED_AT = "2027-03-01T00:00:00.000Z";
+async function finalWeek(t, { settings = {}, ...options } = {}) {
+  const titles = ["Alpha", "Beta", "Gamma", "Delta", "Ending", "Booked It", "Later", "Unstarred", "Opera Live"];
+  const h = await harness(t, {
+    now: TUESDAY - 2 * HOUR,
+    films: titles.map((title, i) => ({ id: String(i), title })),
+    screenings: new Map(titles.map((title, i) => [String(i), title === "Later" ? [...THIS_WEEK, "2027-03-13"] : THIS_WEEK])),
+    settings: {
+      alertAll: false,
+      watch: ["alpha", "ending", "booked it", "later", "opera live"],
+      marks: { "booked it": { state: "booked", at: MARKED_AT } },
+      ...settings,
+    },
+    ...options,
+  });
+  const run = h.run;
+  h.run = (o = {}) => run({ ignore: ["^Opera"], ...o }); // config.json's event patterns
+  await h.run();
+  h.clear();
+  h.advance(2 * HOUR);
+  return h;
+}
+const release = (h, ids = ["0", "1", "2", "3"]) => {
+  for (const id of ids) h.screenings.set(id, [...THIS_WEEK, NEXT_WEEK, "2027-03-06"]);
+};
+const finalPosts = (h) => h.posts.filter((p) => /Final week/.test(p.content));
+
+test("a weekly release announces the final week of starred films it leaves out, once", async (t) => {
+  const h = await finalWeek(t);
+  release(h);
+  await h.run();
+  // Not Booked It (marked), Later (dates after next week), Opera Live (an event)
+  // or the films with next week's times.
+  assert.match(h.posts[0].content, /Times for/);
+  const [last] = finalPosts(h);
+  assert.equal(last.content, "⏳ Final week for **Ending** at ODEON Example");
+  assert.deepEqual(last.embeds.map((e) => e.title), ["Ending"]);
+  assert.match(last.embeds[0].description, /^Last showing Thu 4 Mar/);
+  assert.match(last.embeds[0].url, /^https:/);
+  // Later checks, and the next week's release, don't repeat it.
+  await h.run();
+  h.advance(7 * 24 * HOUR);
+  for (const id of ["0", "1", "2", "3"]) h.screenings.set(id, [NEXT_WEEK, "2027-03-12"]);
+  await h.run();
+  assert.equal(h.posts.filter((p) => /Times for/.test(p.content)).length, 2);
+  assert.equal(finalPosts(h).length, 1);
+  assert.deepEqual((await h.state()).pendingLastChance, []);
+});
+
+test("several films in their final week share one message, with the last showing's time", async (t) => {
+  const h = await finalWeek(t, { settings: { watch: ["ending", "unstarred"] } });
+  release(h);
+  const times = { "2027-03-04": [{ startsAt: "2027-03-04T18:00:00Z" }, { startsAt: "2027-03-04T20:15:00Z" }] };
+  await h.run({ showtimes: async (ids, dates) => ({ days: dates.map((date) => ({ date, showtimes: times[date] ?? [] })) }) });
+  const [last] = finalPosts(h);
+  assert.equal(last.content, "⏳ Final week for 2 starred films at ODEON Example");
+  assert.deepEqual(last.embeds.map((e) => e.title), ["Ending", "Unstarred"]);
+  assert.match(last.embeds[0].description, /^Last showing Thu 4 Mar at 20:15\./);
+});
+
+test("no final week message without a real weekly release", async (t) => {
+  const h = await finalWeek(t);
+  release(h, ["0"]); // one film already showing with next week's times: not a release
+  h.films.push({ id: "20", title: "New A" }, { id: "21", title: "New B" }, { id: "22", title: "New C" });
+  for (const id of ["20", "21", "22"]) h.screenings.set(id, [NEXT_WEEK]); // new films on sale early
+  await h.run();
+  assert.deepEqual(finalPosts(h), []);
+  assert.equal(h.posts.some((p) => /Times for/.test(p.content)), false);
+});
+
+test("a final week message that can't be sent now is retried, and the weekly one isn't held up", async (t) => {
+  let failed = 0;
+  const h = await finalWeek(t, { webhookStatus: (body) => (/Final week/.test(body.content) && failed++ === 0 ? 503 : 200) });
+  release(h);
+  const err = await h.run().then(() => null, (e) => e);
+  assert.equal(err, null); // the check itself succeeded
+  assert.equal(h.posts.filter((p) => /Times for/.test(p.content)).length, 1);
+  assert.equal((await h.state()).pendingLastChance.length, 1);
+  assert.equal((await h.state()).deliveryError.what, "last chance");
+  await h.run();
+  assert.equal(finalPosts(h).length, 2); // the failed attempt, then the retry
+  assert.deepEqual((await h.state()).pendingLastChance, []);
+  assert.ok((await h.state()).deliveryError.resolvedAt);
+});

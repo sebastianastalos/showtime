@@ -334,6 +334,34 @@ export async function sendWeek(webhook, w) {
   ]);
 }
 
+/**
+ * "Final week for …": starred films that have dates now but none in the film week just
+ * released, in one message per batch of ten. `lastAt` (the last showing's start) is
+ * optional; without it the message gives the date alone.
+ * @param {string} webhook
+ * @param {{cinema:string, films:{title:string, url:string, last:string, lastAt?:string|null}[]}} o
+ */
+export async function sendLastChance(webhook, { cinema, films }) {
+  const when = (f) => `Last showing ${fmtDate(f.last)}${f.lastAt ? ` at ${fmtTime(f.lastAt)}` : ""}`;
+  const headline = (list) => (list.length === 1 ? `⏳ Final week for **${list[0].title}**` : `⏳ Final week for ${list.length} starred films`);
+  if (!webhook) {
+    return console.log(`[notify] ${headline(films).replace(/\*\*/g, "")} at ${cinema}\n${films.map((f) => `  ${f.title}: ${when(f)} ${f.url}`).join("\n")}`);
+  }
+  for (let i = 0; i < films.length; i += 10) {
+    const list = films.slice(i, i + 10);
+    const text = `${headline(list)} at ${cinema}\n${list.map((f) => `**${f.title}** · ${when(f)}: <${f.url}>`).join("\n")}`;
+    await postFirst(webhook, [
+      {
+        username: "Showtime",
+        content: `${headline(list)} at ${cinema}`,
+        embeds: list.map((f) => ({ title: f.title.slice(0, 256), url: f.url, description: `${when(f)}. Nothing listed for next week yet.`, color: 0xe3b25a })),
+        allowed_mentions: { parse: [] },
+      },
+      textMessage(text),
+    ]);
+  }
+}
+
 // Showtimes for an alert's first few screening dates; an alert still goes out without them.
 export const ALERT_DAYS = 3;
 export async function addShowtimes(alerts, showtimes, log = console.log) {

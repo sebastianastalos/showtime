@@ -39,7 +39,11 @@ Wednesday in a week with a bank holiday. Showtime checks every minute on Tuesday
 Wednesday afternoons, so it sees a release within a minute or so. When many films
 get dates in the same week at once, it posts one "Times for … are out" message that
 names the starred films showing that week, and notes when only starred films get
-their own alerts. Every film and screening date is logged
+their own alerts. Starred films showing now that the release leaves out are in their
+final week: one "⏳ Final week for …" message names them, with each film's last
+showing and a link to its ODEON page. Each film gets it once per run, and never if
+it is marked Booked. It is only sent for a release that also gets the weekly
+message, never for an early batch. Every film and screening date is logged
 as it first appears in `releases.jsonl` beside `state.json`, so the real pattern for
 your cinema can be checked later. The `ignore` regexes in
 [config.json](config.json) skip opera, ballet and theatre broadcasts.

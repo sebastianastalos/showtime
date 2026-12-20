@@ -5,13 +5,13 @@
 
 import { readJson, writeJson } from "./store.mjs";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
-import { addShowtimes, isRejected, sendAlerts, sendText, sendWeek } from "./notify.mjs";
+import { addShowtimes, isRejected, sendAlerts, sendLastChance, sendText, sendWeek } from "./notify.mjs";
 import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 import { listingId, monitorUK } from "./horizon.mjs";
 import { businessDate, londonDate } from "./dates.mjs";
 import { filmKey } from "./titles.mjs";
-import { effectiveWatch } from "./watchlist.mjs";
+import { effectiveWatch, markMatcher } from "./watchlist.mjs";
 
 export { filmKey };
 
@@ -158,6 +158,9 @@ export async function check({
   const identity = new Map(cache.list.map((f) => [f.key, listingId(f, following)]));
   // Starred keys match event and format variants too: "Big Film - Early Access".
   const watch = effectiveWatch(settings, cache.list);
+  // Booked marks, matched like stars: a booked film needs no final-week reminder.
+  const markOf = markMatcher(settings);
+  const booked = (k) => markOf({ ...(byKey.get(k) ?? { key: k }), tmdbId: identity.get(k) })?.state === "booked";
   const now = Date.now();
   const today = londonDate(now);
   // Screening dates roll over later: a 00:01 showing still belongs to yesterday's business date.
@@ -165,6 +168,8 @@ export async function check({
   // Keep retry data independent of the current catalogue. A restart or a missed
   // poll shouldn't erase a pending alert. Drop it once its last date has passed.
   const alerts = (state.pendingAlerts ?? []).filter((a) => cinemas.includes(a.siteIds[0]) && a.dates.at(-1) >= businessToday);
+  // "Final week" messages waiting to be sent, kept the same way.
+  const lastChance = (state.pendingLastChance ?? []).filter((f) => cinemas.includes(f.siteId) && f.last >= businessToday);
   const cinemaNames = [];
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
@@ -260,6 +265,16 @@ export async function check({
           .map(([, { film, dates }]) => ({ title: film.title.text.trim(), url: filmUrl(film), days: [...dates].filter((d) => d >= start && d <= end).length }))
           .sort((a, b) => a.title.localeCompare(b.title)),
       });
+      // The release leaves out starred films that are showing now: their final week has
+      // begun. Once per run; a film marked Booked doesn't need telling.
+      for (const [k, { film, dates }] of current) {
+        const title = film.title.text.trim();
+        const last = [...dates].sort().at(-1);
+        if (!watch.has(k) || !showing.has(k) || last >= start || seen[k].lastChance || booked(k)) continue;
+        if (ignoreRe.some((re) => re.test(title))) continue; // an event's one date isn't a run ending
+        seen[k].lastChance = start;
+        lastChance.push({ siteId, cinema, start, key: k, title, url: filmUrl(film), last });
+      }
     }
 
     let fresh = 0;
@@ -331,6 +346,7 @@ export async function check({
     // Commit discovery and pending deliveries together. Checkpoint each accepted
     // message before attempting another, including when Discord reorders alerts.
     state.pendingAlerts = alerts;
+    state.pendingLastChance = lastChance;
     state.setAside = (state.setAside ?? []).filter((a) => a.dates.at(-1) >= businessToday);
     await writeJson(stateFile, state);
     await appendReleaseLog(releaseLog, releaseEvents, log);
@@ -393,6 +409,43 @@ export async function check({
     weeks.ready = weeks.ready.filter((start) => start !== w.start);
     weeks.announced.push(w.start);
     await writeJson(stateFile, state);
+  }
+
+  // After the weekly message it belongs to. A film unstarred or booked since it was queued is
+  // dropped; one that can't be sent now waits for the next check, like the weekly message.
+  if (dryRun) {
+    for (const f of lastChance) log(`[dry run] would send final week: ${f.title} @ ${f.cinema} (last ${f.last})`);
+  } else if (lastChance.length) {
+    const reader = showtimes ?? createShowtimes(() => odeon);
+    for (const siteId of cinemas) {
+      const due = lastChance.filter((f) => f.siteId === siteId);
+      const send = due.filter((f) => watch.has(f.key) && !booked(f.key));
+      if (!due.length) continue;
+      for (const f of send) {
+        try {
+          const { days } = await reader(filmIds.get(f.key) ?? [], [f.last], [siteId]);
+          f.lastAt = days.find((d) => d.date === f.last)?.showtimes.map((s) => s.startsAt).sort().at(-1) ?? null;
+        } catch (err) {
+          log(`showtimes for the final week of ${f.title} failed: ${err.message}`);
+        }
+      }
+      try {
+        if (send.length) {
+          log(`${send[0].cinema}: final week for ${send.map((f) => f.title).join(", ")}`);
+          await sendLastChance(webhook, { cinema: send[0].cinema, films: send });
+          delivery.ok();
+        }
+      } catch (err) {
+        delivery.failed(err, "last chance");
+        if (!isRejected(err)) {
+          log(`couldn't send the final week message, will retry: ${err.message}`);
+          continue;
+        }
+        log(`the webhook rejected the final week message, so it is skipped: ${err.message}`);
+      }
+      state.pendingLastChance = state.pendingLastChance.filter((f) => !due.includes(f));
+      await writeJson(stateFile, state);
+    }
   }
 
   const localIds = new Set([...datesByKey.keys()].map((k) => identity.get(k)));
