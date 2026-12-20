@@ -1,3 +1,5 @@
+// Pure page logic, kept free of the DOM so the tests can import it.
+
 // Keep the timetable intact. A later seat refresh can reopen a full screening.
 export function withAvailability(showing, availability) {
   const { available, total, soldOut } = availability ?? {};
@@ -41,4 +43,63 @@ export function calendarEvent(film, showing, cinema) {
     }
     return result;
   }).join("\r\n") + "\r\n";
+}
+
+// ---------- page addresses ----------
+// The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#horizon/film/<key>".
+// A film key is one encoded segment, so it may hold any character.
+export const PAGES = ["films", "favourites", "horizon", "settings"];
+const PERIOD = /^(now|upcoming|\d{4}-(0[1-9]|1[0-2]))$/;
+
+export function parseRoute(hash) {
+  const raw = String(hash ?? "").replace(/^#/, "");
+  const at = raw.indexOf("?");
+  const path = at < 0 ? raw : raw.slice(0, at);
+  const params = new URLSearchParams(at < 0 ? "" : raw.slice(at + 1));
+  const parts = path.split("/").filter(Boolean);
+  const route = { page: "films", period: null, q: params.get("q")?.trim() || "", film: null };
+  if (PAGES.includes(parts[0])) route.page = parts.shift();
+  if (route.page === "films" && PERIOD.test(parts[0] ?? "")) route.period = parts.shift();
+  if (parts[0] === "film" && parts[1]) {
+    try {
+      route.film = decodeURIComponent(parts[1]);
+    } catch {
+      route.film = null;
+    }
+  }
+  if (route.page !== "films") route.q = "";
+  return route;
+}
+
+export function formatRoute({ page = "films", period = null, q = "", film = null } = {}) {
+  const parts = page === "films" ? (period && !q && PERIOD.test(period) ? ["films", period] : []) : [page];
+  if (film) parts.push("film", encodeURIComponent(film));
+  const query = page === "films" && q ? "?" + new URLSearchParams({ q }).toString() : "";
+  const path = parts.join("/") || (query ? "films" : "");
+  return path || query ? "#" + path + query : "";
+}
+
+// ---------- showing state ----------
+const utcDay = (iso) => Date.parse(iso.slice(0, 10) + "T00:00:00Z");
+const dayDiff = (from, to) => Math.round((utcDay(to) - utcDay(from)) / 86_400_000);
+
+// A showing film whose last listed date is close, while the cinema already lists later
+// days for other films. Without that second test every film would look like it is ending
+// the day before the next week's listings go up.
+export function lastShowing(film, today, listedUntil, withinDays = 3) {
+  const last = film?.lastDate?.slice(0, 10);
+  if (film?.status !== "bookable" || !last || !listedUntil || last < today) return null;
+  if (listedUntil.slice(0, 10) <= last) return null;
+  return dayDiff(today, last) <= withinDays ? last : null;
+}
+
+// The next few showings that haven't started: the rest of today, else the next day with any.
+export function nextShowings(days, now = Date.now(), limit = 3) {
+  for (const day of days ?? []) {
+    const left = day.showtimes
+      .filter((s) => Date.parse(s.startsAt) > now)
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    if (left.length) return { date: day.date, showings: left.slice(0, limit), more: left.length - Math.min(limit, left.length) };
+  }
+  return null;
 }
