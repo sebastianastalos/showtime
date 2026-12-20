@@ -36,5 +36,9 @@ RUN mkdir -p /app/data && chown 950:950 /app/data
 
 EXPOSE 8080
 USER 950:950
+# /healthz fails once checks have stopped succeeding. Node, because the image keeps no plain curl.
+# With PORT=0 there's no page to ask, so the check passes.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
+    CMD ["node", "-e", "const p = process.env.PORT || '8080'; if (p === '0') process.exit(0); fetch('http://127.0.0.1:' + p + '/healthz', { signal: AbortSignal.timeout(8000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "src/main.mjs", "--loop"]

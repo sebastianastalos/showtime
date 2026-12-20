@@ -58,7 +58,9 @@ film that is already bookable offers a Book now link instead. Settings on the pa
 turn off alerts for other films, show opera and theatre events, and send a sample
 alert. Picks are saved in `settings.json` beside `state.json`. The page has no
 login, so expose it only on a private network, for example behind a reverse proxy
-on Tailscale.
+on Tailscale. Publish the container's port on 127.0.0.1 only, and set
+`ALLOWED_HOSTS` to the name the page is reached by, so a web page elsewhere can't
+reach it by rebinding its own domain to your server.
 
 **Favourites** groups starred films by availability. Its ten-week timeline
 shows dates for upcoming local films. The blue highlight marks the first
@@ -176,6 +178,8 @@ profile) to be safe.
 | `STATE_FILE` | `./state.json` (`/app/data/state.json` in the image) | Seen-films store. |
 | `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch. |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
+| `ALLOWED_HOSTS` | any | Comma-separated host names the page answers to, each optionally with a port, e.g. `showtime.example.com`. Other `Host` headers get a 421. `localhost` and `127.0.0.1` always work. Unset, any host is accepted and a warning is logged at startup. |
+| `CURL_BIN` | `curl` (`curl_chrome150` in the image) | curl used to fetch ODEON's guest token. Point it at a [curl-impersonate](https://github.com/lexiforest/curl-impersonate) wrapper where Cloudflare blocks plain curl. |
 | `TMDB_API_KEY` | none | TMDB API key or read access token, for re-release detection. |
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
 | `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
@@ -190,9 +194,19 @@ A `.env` file next to `package.json` is loaded if it exists.
 
 ```sh
 docker build -t showtime:0.11.0 .
-docker run -d --name showtime --restart unless-stopped -p 8070:8080 \
+docker run -d --name showtime --restart unless-stopped -p 127.0.0.1:8070:8080 \
+  -e ALLOWED_HOSTS=showtime.example.com \
   --env-file .env -v /path/to/data:/app/data showtime:0.11.0
 ```
+
+Binding to `127.0.0.1` keeps the page off the local network; a reverse proxy on the
+same host, such as Caddy serving `showtime.example.com`, forwards to it. The proxy
+must pass the original `Host` header (Caddy does by default).
+
+The image's health check asks `/healthz`. It reports `starting` until the first check
+succeeds, and fails with a reason once no check has succeeded for three check
+intervals (at least 10 minutes). On `docker stop`, a check in progress gets up to
+8 seconds to finish, so alerts aren't cut off half sent.
 
 The data directory must be writable by uid 950. Without Docker, you need Node 20.12
 or later and curl on your PATH:
