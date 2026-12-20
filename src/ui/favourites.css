@@ -77,6 +77,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 #rail #starred::-webkit-scrollbar { display: none; }
 .rl-item {
   flex: 0 0 min(21rem, 84vw);
+  min-width: 0; /* a long title wraps inside the card instead of widening it */
   display: flex; flex-direction: column; gap: 10px;
   padding: 10px; border-radius: var(--r-lg); background: var(--raised);
   scroll-snap-align: start;
@@ -88,7 +89,10 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 }
 .rl-film .rl-thumb { width: 40px; }
 .rl-tx { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.rl-t { font-size: var(--fs-body); font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-t {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  font-size: var(--fs-body); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere;
+}
 .rl-film:hover .rl-t { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
 .rl-s { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: var(--fs-meta); color: var(--text-2); }
 .rl-item .nx-day { width: auto; min-width: 3.5rem; }
