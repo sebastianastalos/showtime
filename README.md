@@ -78,6 +78,12 @@ to open the cinema's booking page or download a calendar event. Upcoming
 release dates can also be saved as all-day reminders. Neither action books
 tickets.
 
+A starred film can be marked **Booked**, on its page or from the ⋯ menu on its
+Favourites row. Booked labels the film and skips its final-week message; the
+star and every other alert stay. Marks are saved in `settings.json` with the
+watchlist. Starred films whose run ended a week or more ago move to a
+collapsed Past group on Favourites by themselves, and come back with a new run.
+
 Settings saves theme, motion, poster size, opening period and layout on this
 device. Alert preferences and the watchlist stay on the server. You can
 download a JSON copy of your favourites from Settings.

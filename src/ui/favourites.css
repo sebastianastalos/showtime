@@ -186,6 +186,33 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-cd-sale { color: var(--sale); }
 .fv-cd-track { color: var(--text-2); }
 
+/* Row menu: Mark booked and Clear, in a small panel under its button */
+.fv-menu { position: relative; flex: none; }
+.fv-more { color: var(--text-2); }
+.fv-more[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.fv-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: max-content;
+  padding: 8px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--overlay);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+}
+.fv-pop[hidden] { display: none; }
+
+/* Past: a collapsed group under the main list */
+.fv-archive > summary { list-style: none; cursor: pointer; padding-block: 6px 8px; min-height: 44px; align-items: center; }
+.fv-archive > summary::-webkit-details-marker { display: none; }
+.fv-archive > summary::before {
+  content: ""; width: 7px; height: 7px; margin: 0 4px 0 2px; flex: none;
+  border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(-45deg); transition: transform var(--fv-fast);
+}
+.fv-archive[open] > summary::before { transform: rotate(45deg); }
+.fv-archive .fv-ghead { color: var(--text-2); }
+.fv-archive > summary:hover .fv-ghead { color: var(--text); }
+.fv-n { margin-left: 2px; font-size: var(--fs-meta); font-weight: 400; color: var(--text-2); }
+.fv-archive .fv-art { filter: saturate(.6); }
+.fv-none { margin-top: 32px; }
+
 /* Empty state */
 .fv-page .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 72px 24px; max-width: 520px; margin: 0 auto; }
 .fv-page .empty .ic { width: 64px; height: 64px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; color: var(--text-2); }
@@ -201,7 +228,9 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
   .fv-cd { width: auto; font-size: var(--fs-meta); }
   .fv-only-d, .fv-page .fv-only-d { display: none; }
   .fv-page .frow { gap: 12px; align-items: flex-start; }
-  .fv-page .frow > .star, .fv-page .frow > .fv-cd { margin-top: 2px; }
+  .fv-page .frow > .star, .fv-page .frow > .fv-cd, .fv-page .frow > .fv-menu { margin-top: 2px; }
+  .fv-page .frow { gap: 8px; }
+  .fv-page .frow > .fv-art-btn { margin-right: 4px; }
   .fv-page .empty { padding: 32px 0; }
   .fv-page .fv-hero-tx { overflow-wrap: anywhere; }
   .fv-page .hero-new { position: relative; padding: 16px; gap: 14px; }

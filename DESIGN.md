@@ -68,6 +68,7 @@ Feature stylesheets lay these out but don't restyle them.
 | `.st`, `.st-now`, `.st-sale`, `.st-await`, `.st-track` | Booking status: a dot or ring with text. |
 | `.tag-new` | The one "new" tag, in small capitals on a blue tint. |
 | `.tag-last` | Amber "Last showing Tue" when a film's final local showing is within three days and the cinema lists later dates for other films. |
+| `.tag-mark` | "Booked", the owner's own mark: neutral outline with a tick, so it never reads as a booking state. |
 | `.seat-meter` | How full a showing is. It turns amber under `.few` or `.low`. |
 | `.bbfc`, `.bbfc-text` | 20px certificate icon. TBC and unknown ratings get an outlined text chip of the same size. |
 
@@ -110,6 +111,14 @@ showing lead, each with its next two or three times and seat meters, so one
 tap opens ODEON's seat picker. The full page has booking filters (empty ones
 hidden), a highlight for newly available tickets, a ten-week timeline and
 grouped rows. Use colour, shape and text together.
+
+Starred films can be marked Booked: on the film page under the main actions,
+and in each Favourites row's More menu (⋯). "Mark booked" is a `.btn-sm`
+toggle with `aria-pressed`, followed by Clear once it is set. Every change
+offers Undo in a toast, like unstarring. Booked adds a `.tag-mark` wherever
+the film appears. A starred film whose run here ended a week or more ago
+moves out of the strip and the main list into a collapsed Past group, without
+a mark. It keeps its star, so a new run brings it back.
 
 | State | Treatment | Evidence |
 | --- | --- | --- |

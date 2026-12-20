@@ -185,6 +185,9 @@
 #details .fd-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 #details .fd-status .st { font-size: var(--fs-ui); }
 #details .fd-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+/* Booked: a quieter second row under the main actions */
+#details .fd-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
+#details .fd-actions .fd-marks .btn { flex: none; }
 #details .fd-star-on { width: 16px; height: 16px; fill: currentColor; flex: none; }
 
 /* ---------- scores ---------- */

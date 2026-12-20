@@ -19,6 +19,7 @@ const state = {
   q: "",
   filter: "all", // "all" | "rere"
   saving: new Set(), // film keys with a watch POST in flight
+  marking: new Set(), // film keys with a mark POST in flight
   detailsKey: null,
   times: new Map(), // film key -> {data|error|loading, at}
   seats: new Map(), // showtime id -> {v: {available, total} | null, at, loading?}
@@ -89,6 +90,22 @@ function lastTag(f) {
   return `<span class="tag-last">Last showing ${days === 0 ? "today" : days === 1 ? "tomorrow" : esc(fmt(last, { weekday: "short" }))}</span>`;
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Booked is the owner's own mark, saved on the server: a label, and no final-week reminder.
+// A starred film whose run here ended a week or more ago is filed under Past without a mark.
+const markOf = (f) => f?.mark?.state ?? null;
+const MARK_LABEL = { booked: "Booked" };
+const tagMark = (f) => (markOf(f) ? `<span class="tag-mark">${icon("check")}${MARK_LABEL[markOf(f)]}</span>` : "");
+const PAST_DAYS = 7;
+const isPast = (f) => f.status !== "bookable" && Boolean(f.lastShown) && daysUntil(f.lastShown) <= -PAST_DAYS;
+
+// "Mark booked" is a toggle (pressing it again removes the mark); Clear says so in words.
+function markControls(f) {
+  const booked = markOf(f) === "booked";
+  return `<button type="button" class="btn btn-sm" data-mark="${esc(f.key)}" data-mark-to="booked" aria-pressed="${booked}" aria-label="Mark ${esc(f.title)} booked">${booked ? icon("check") : ""}Mark booked</button>${
+    booked ? `<button type="button" class="btn btn-sm btn-g" data-mark="${esc(f.key)}" data-mark-to="" aria-label="Clear the Booked mark on ${esc(f.title)}">Clear</button>` : ""
+  }`;
+}
 
 const norm = (s) =>
   String(s)
@@ -294,8 +311,10 @@ function renderAll() {
   if ($("#details").open && state.detailsKey) {
     // A background refresh must not drop keyboard focus out of the open sheet.
     const inSheet = $("#d-body").contains(document.activeElement);
-    const restore = timesFocus() ?? (document.activeElement.hasAttribute("data-calendar") ? "#details [data-calendar]" :
-      document.activeElement.closest("#booking") ? "#booking a" : null);
+    const at = document.activeElement;
+    const restore = timesFocus() ?? (at.hasAttribute("data-calendar") ? "#details [data-calendar]" :
+      at.hasAttribute("data-mark-to") ? `#d-body [data-mark-to="${at.dataset.markTo}"]` :
+      at.closest("#booking") ? "#booking a" : null);
     renderDetails();
     if (inSheet) ((restore && $(restore)) ?? $("#d-body [data-star]") ?? $("#d-body [data-close]"))?.focus({ preventScroll: true });
   }
@@ -437,7 +456,7 @@ function nextInner(f) {
 function railItem(f) {
   const s = bookingState(f);
   const bookable = f.status === "bookable";
-  const tags = [isNewSale(f) && tagNew(), lastTag(f)].filter(Boolean).join("");
+  const tags = [tagMark(f), isNewSale(f) && tagNew(), lastTag(f)].filter(Boolean).join("");
   return `<li class="rl-item${isNewSale(f) ? " is-new" : ""}">
   <button type="button" class="rl-film" data-open="${esc(f.key)}">
     ${poster(f, "rl-thumb")}
@@ -451,7 +470,7 @@ function railItem(f) {
 }
 
 function renderRail() {
-  const favs = favourites();
+  const favs = favourites().filter((f) => !isPast(f)); // finished runs live on the Favourites page only
   const newCount = favs.filter((f) => isNewSale(f)).length;
   $("#rail").hidden = !favs.length;
   $("#starred-count").textContent = favs.length ? plural(favs.length, "film") : "";
@@ -468,6 +487,7 @@ function renderRail() {
 const favStar = (f) =>
   `<button type="button" class="star" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}" aria-label="Star ${esc(f.title)}">${icon("star")}</button>`;
 
+let menuSeq = 0;
 function favRow(f) {
   const s = bookingState(f);
   const date = favDate(f);
@@ -475,7 +495,9 @@ function favRow(f) {
   let cd = "";
   let action = "";
   const fresh = hasFresh(f) ? tagNew("New dates") : "";
-  if (s === "now") {
+  if (isPast(f)) {
+    sub = [`Last shown ${shortDay(f.lastShown)}`];
+  } else if (s === "now") {
     sub = [f.lastDate ? `Showing until ${shortDay(f.lastDate)}` : "In cinemas"];
     action = `<button type="button" class="btn btn-sm fv-only-d" data-open="${esc(f.key)}">All times</button>`;
   } else if (s === "sale") {
@@ -489,7 +511,8 @@ function favRow(f) {
     sub = [f.distribution ? `Scheduled for ${shortDay(f.distribution.date)}` : f.ukDate ? `UK release ${shortDay(f.ukDate)}` : "Not listed yet"];
     cd = date ? countdown(date) : "";
   }
-  const line = [esc(sub.filter(Boolean).join(" · ")), lastTag(f), fresh].filter(Boolean).join(" ");
+  const line = [esc(sub.filter(Boolean).join(" · ")), tagMark(f), lastTag(f), fresh].filter(Boolean).join(" ");
+  const menu = `fvm-${++menuSeq}`;
   return `<li class="frow">
   <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-art")}</button>
   <span class="fv-tx">
@@ -499,6 +522,10 @@ function favRow(f) {
   </span>
   ${cd ? `<span class="fv-cd fv-cd-${s}">${esc(cd)}</span>` : ""}
   ${action}
+  <div class="fv-menu">
+    <button type="button" class="btn btn-sm btn-g btn-icon fv-more" data-menu="${menu}" aria-expanded="false" aria-controls="${menu}" aria-label="More for ${esc(f.title)}" title="Mark booked">${icon("more")}</button>
+    <div class="fv-pop" id="${menu}" hidden>${markControls(f)}</div>
+  </div>
   ${favStar(f)}
 </li>`;
 }
@@ -598,13 +625,16 @@ function renderFavourites() {
   const box = $("#timeline");
   if (!box || !state.data) return;
   box.removeAttribute("aria-busy");
-  const favs = favourites();
+  const starred = favourites();
+  // Finished runs drop out of the main list into a collapsed group below it.
+  const favs = starred.filter((f) => !isPast(f));
+  const pastFilms = starred.filter(isPast);
   const counts = { all: favs.length, sale: 0, now: 0, await: 0, track: 0 };
   for (const f of favs) counts[bookingState(f)]++;
   if (favFilter !== "all" && !counts[favFilter]) favFilter = "all";
   const d = state.data;
-  const sub = favs.length
-    ? [plural(favs.length, "film"), d.checkedAt && `Checked ${clock(d.checkedAt)}`, d.nextCheckAt && `next ${clock(d.nextCheckAt)}`].filter(Boolean).join(" · ")
+  const sub = starred.length
+    ? [plural(starred.length, "film"), d.checkedAt && `Checked ${clock(d.checkedAt)}`, d.nextCheckAt && `next ${clock(d.nextCheckAt)}`].filter(Boolean).join(" · ")
     : "Films you star appear here";
   const filters = favs.length
     ? `<div class="seg" role="group" aria-label="Filter by booking state" data-scroller>${FAV_FILTERS.filter(([id]) => id === "all" || counts[id]).map(
@@ -614,7 +644,8 @@ function renderFavourites() {
     : "";
 
   let body;
-  if (!favs.length) body = favEmpty();
+  if (!starred.length) body = favEmpty();
+  else if (!favs.length) body = `<p class="fv-lede fv-none">Nothing starred is coming up. Finished runs are below.</p>`;
   else {
     const hero = (favFilter === "all" || favFilter === "sale") && favs.find((f) => isNewSale(f));
     const groups = FAV_GROUPS.filter(([id]) => favFilter === "all" || favFilter === id)
@@ -629,6 +660,7 @@ function renderFavourites() {
       .join("");
     body = `${hero ? favHero(hero) : ""}${favFilter === "all" ? favTimeline(favs) : ""}${groups}`;
   }
+  body += favArchive("past", "Past", "Runs here that ended a week or more ago. A new run brings a film back up.", pastFilms);
 
   box.innerHTML = `<div class="fv-page" data-fav-page>
   <header class="fv-head">
@@ -649,6 +681,20 @@ function renderFavourites() {
     }
   }
 }
+
+// Collapsed groups under the main list; whether each is open survives re-renders.
+const archiveOpen = { past: false };
+function favArchive(id, title, note, films) {
+  if (!films.length) return "";
+  return `<details class="fv-section fv-group fv-archive" data-archive="${id}"${archiveOpen[id] ? " open" : ""}>
+  <summary class="fv-sechead"><h2 id="fv-g-${id}" class="fv-ghead">${title}<span class="fv-n">${films.length}</span></h2><span class="fv-meta">${note}</span></summary>
+  <ul aria-labelledby="fv-g-${id}">${films.map(favRow).join("")}</ul>
+</details>`;
+}
+document.addEventListener("toggle", (e) => {
+  const id = e.target.dataset?.archive;
+  if (id) archiveOpen[id] = e.target.open;
+}, true);
 
 document.addEventListener("click", (e) => {
   const t = e.target.closest?.("[data-fav-filter]");
@@ -751,7 +797,7 @@ function filmRow(f, { sectionState = false } = {}) {
       ${reTag(f)}
       <span class="clamp-2 film-title">${titleHtml(f)}</span>
       <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event"])}</span>
-      ${label || badge || lastTag(f) ? `<span class="film-state">${label}${lastTag(f)}${badge}</span>` : ""}
+      ${label || badge || lastTag(f) || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${lastTag(f)}${badge}</span>` : ""}
     </span>
   </button>
   ${starButton(f)}
@@ -1362,10 +1408,10 @@ function renderDetails() {
         ${reKick}
         <h1 id="d-title" class="fd-title">${titleHtml(f)}${year}</h1>
         ${metaLine ? `<p class="fd-meta fd-big">${metaLine}</p>` : ""}
-        <p class="fd-status">${statusBadge(st)}${st.sub ? `<span class="fd-meta">${esc(st.sub)}</span>` : ""}${lastTag(f)}</p>
+        <p class="fd-status">${statusBadge(st)}${st.sub ? `<span class="fd-meta">${esc(st.sub)}</span>` : ""}${tagMark(f)}${lastTag(f)}</p>
         ${data.scores && f.tmdbId && !following ? `<div id="d-scores"></div>` : ""}
       </header>
-      <div class="fd-actions">${star}${trailer}${page}</div>
+      <div class="fd-actions">${star}${trailer}${page}${f.watched || markOf(f) ? `<div class="fd-marks">${markControls(f)}</div>` : ""}</div>
       ${f.trailer ? `<a class="fd-trailer fd-only-d" href="${esc(f.trailer)}" target="_blank" rel="noopener">
         <span class="fd-trailer-art">${bg ? `<img src="${esc(bg)}" alt="" decoding="async">` : ""}<span class="fd-play">${icon("play")}</span></span>
         <span class="fd-trailer-l">Watch the trailer${icon("arrow")}</span>
@@ -1950,6 +1996,75 @@ async function setWatched(key, watched, trigger) {
   }
 }
 
+// ---------- Booked ----------
+
+const MARK_DONE = {
+  booked: (f) => `Marked ${esc(f.title)} booked. No final-week reminder for it.`,
+  "": (f) => `Cleared the mark on ${esc(f.title)}.`,
+};
+
+// Optimistic, like starring: the page changes at once and goes back if the server refuses.
+async function setMark(key, to, trigger) {
+  const f = film(key);
+  if (!f || state.marking.has(key)) return;
+  const before = f.mark ?? null;
+  const next = to ? { key, state: to, at: new Date().toISOString() } : null;
+  if ((before?.state ?? "") === (to ?? "")) return;
+  const undo = trigger.closest("#toasts .alert");
+  const fromMenu = trigger.closest(".fv-pop");
+  state.marking.add(key);
+  const apply = (mark) => {
+    f.mark = mark;
+    keepPlace(() => {
+      renderRail();
+      if (state.page === "favourites") renderFavourites();
+      else if (state.page === "films") renderTimeline();
+    }, fromMenu ? null : trigger);
+    if ($("#details").open && state.detailsKey === key) {
+      const focusIn = $("#d-body").contains(document.activeElement) || trigger.closest("#d-body");
+      renderDetails();
+      if (focusIn) $(`#d-body [data-mark-to="${mark?.state ?? before?.state ?? "booked"}"]`)?.focus({ preventScroll: true });
+    } else if ((fromMenu || undo) && state.page === "favourites") {
+      // The row may have moved into a collapsed group: follow it, or land on that group.
+      const row = $$(`.fv-page .fv-title[data-open="${CSS.escape(key)}"]`).find((el) => !el.closest("details:not([open])"));
+      const group = $(`.fv-page details:not([open]) .fv-title[data-open="${CSS.escape(key)}"]`)?.closest("details").querySelector("summary");
+      (row ?? group ?? $("#main"))?.focus({ preventScroll: true });
+    }
+  };
+  apply(next);
+  try {
+    await post("/api/mark", { key, state: to || null });
+    if (undo) undo.dismiss?.();
+    else {
+      toast(`${MARK_DONE[to ?? ""](f)} · <button type="button" class="link font-semibold" data-mark="${esc(key)}" data-mark-to="${before?.state ?? ""}">Undo</button>`, "", { action: true });
+    }
+  } catch (err) {
+    apply(before);
+    toast(`Couldn't save that: ${esc(err.message)}`, "error");
+  } finally {
+    state.marking.delete(key);
+  }
+}
+
+// One row menu open at a time; Escape or a click elsewhere closes it.
+function closeMenus(except = null) {
+  for (const button of $$('[data-menu][aria-expanded="true"]')) {
+    if (button === except) continue;
+    button.setAttribute("aria-expanded", "false");
+    const pop = document.getElementById(button.dataset.menu);
+    if (pop) pop.hidden = true;
+  }
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const open = $('[data-menu][aria-expanded="true"]');
+  if (!open) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenus();
+  open.focus();
+}, true);
+
 // ---------- events ----------
 
 function setView(view) {
@@ -1998,8 +2113,8 @@ systemLight.addEventListener("change", applyPreferences);
 applyPreferences();
 
 $("#export").addEventListener("click", () => {
-  const data = favourites().map(({ title, key, tmdbId, originalYear, releaseDate, ukDate }) =>
-    ({ title, key, tmdbId, originalYear, releaseDate, ukDate }));
+  const data = favourites().map(({ title, key, tmdbId, originalYear, releaseDate, ukDate, mark }) =>
+    ({ title, key, tmdbId, originalYear, releaseDate, ukDate, mark: mark?.state ?? null }));
   download(JSON.stringify(data, null, 2), "application/json", `showtime-favourites-${todayIso()}.json`);
 });
 
@@ -2149,6 +2264,7 @@ function setQuery(q, write = true) {
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button, a");
   if (!t) {
+    if (!e.target.closest?.(".fv-menu")) closeMenus();
     // A click on the dialog itself is a click on its backdrop.
     if (e.target instanceof HTMLDialogElement) e.target.close();
     return;
@@ -2158,6 +2274,19 @@ document.addEventListener("click", (e) => {
     return $(state.page === "settings" ? "#settings" : "#main").focus();
   }
   if (t.hasAttribute("data-dismiss")) return t.closest(".alert")?.dismiss?.();
+  if (!t.closest(".fv-menu")) closeMenus();
+  if (t.dataset.menu) {
+    const open = t.getAttribute("aria-expanded") !== "true";
+    closeMenus(t);
+    t.setAttribute("aria-expanded", String(open));
+    document.getElementById(t.dataset.menu).hidden = !open;
+    return;
+  }
+  if (t.dataset.mark) {
+    // Pressing Mark booked on a booked film takes the mark off again, like a toggle.
+    const to = t.getAttribute("aria-pressed") === "true" ? "" : t.dataset.markTo;
+    return setMark(t.dataset.mark, to, t);
+  }
   if (t.dataset.star) {
     const on = t.dataset.to ? t.dataset.to === "on" : t.getAttribute("aria-pressed") !== "true";
     return setWatched(t.dataset.star, on, t);

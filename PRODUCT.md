@@ -27,7 +27,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 ## Capabilities and Constraints
 
 - Data comes from ODEON's Vista API: film catalogue (title, release date, runtime, certificate, synopsis, trailer URL, poster) and per-cinema screening dates.
-- Film states: upcoming (no screenings at this cinema yet), bookable (screenings exist), watched (starred).
+- Film states: upcoming (no screenings at this cinema yet), bookable (screenings exist), watched (starred). The owner can also mark a starred film Booked (a label, and no final-week alert); a starred film whose run ended a week ago is filed under Past.
 - Starring an already-bookable film offers "Book now" instead of an alert, since there is nothing to wait for.
 - Settings: also alert for every other new film (default off: only starred films alert), and the ignore list for opera, ballet and theatre broadcasts.
 - Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON and TMDB.
