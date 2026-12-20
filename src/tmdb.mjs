@@ -1,27 +1,39 @@
 // Re-release detection via TMDB. ODEON's catalogue has no original year, so each title
 // is looked up once (cached on disk) and a film counts as a re-release when TMDB knows
-// it from 2+ years before ODEON's release date, with no same-titled film near that date.
+// it from 3+ years before ODEON's release date, with no same-titled film near that date.
+// TMDB's date is the world premiere, so a festival film reaching UK cinemas a year or two
+// later is a new release, not a re-release. (TMDB's UK theatrical date would need a second
+// request per film.)
 // Any failure degrades to "unknown"; it never breaks a check.
 
 import { readJson, writeJson } from "./check.mjs";
 import { titleKey } from "./sources.mjs";
+import { baseTitle } from "./titles.mjs";
 
 const API = "https://api.themoviedb.org/3/";
 const RETRY_MISSES_AFTER_DAYS = 7;
 const MAX_LOOKUPS_PER_RUN = 40; // be gentle; the cache fills over a few runs
+const RE_RELEASE_YEARS = 3;
 
-// "It's A Wonderful Life (80th Anniversary)" -> anniversary 80, search "It's A Wonderful Life"
-export function parseTitle(title) {
-  const anniversary = Number(title.match(/\b(\d{2,3})(?:st|nd|rd|th)\s+anniversary\b/i)?.[1]) || null;
-  const markers = /\b(re-?release|remaster(?:ed)?|4k|restored|restoration)\b/i.test(title);
-  const search = title
+const searchText = (title) =>
+  title
     .replace(/\((?:[^)]*)\)|\[[^\]]*\]/g, " ") // (80th Anniversary), (Hindi), [Subtitled]
     .replace(/\s+[+&]\s+.*$/, " ") // "+ Q&A", "+ Live Show"
     .replace(/\s[-–:]\s*(?:\d+(?:st|nd|rd|th)\s+anniversary|re-?release|4k).*$/i, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return { search, anniversary, markers };
+
+// "It's A Wonderful Life (80th Anniversary)" -> anniversary 80, search "It's A Wonderful Life";
+// "Big Film - Early Access" -> search "Big Film"
+export function parseTitle(title) {
+  const anniversary = Number(title.match(/\b(\d{2,3})(?:st|nd|rd|th)\s+anniversary\b/i)?.[1]) || null;
+  const markers = /\b(re-?release|remaster(?:ed)?|4k|restored|restoration)\b/i.test(title);
+  return { search: searchText(baseTitle(title)), anniversary, markers };
 }
+
+// Titles whose search changed when event and format labels started being removed. Their
+// cached misses were looked up under the old search, so they get a fresh cache entry.
+const searchChanged = (title) => searchText(baseTitle(title)) !== searchText(title);
 
 export class Tmdb {
   constructor({ key, cacheFile, log = console.log }) {
@@ -77,10 +89,11 @@ export class Tmdb {
   }
 
   /**
-   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId}.
+   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId},
+   * looking up at most `budget` uncached titles, in the order given.
    * @param {{key:string,title:string,releaseDate:string}[]} films
    */
-  async annotate(films, { dryRun = false } = {}) {
+  async annotate(films, { dryRun = false, budget = MAX_LOOKUPS_PER_RUN } = {}) {
     const cache = this.cache ?? await readJson(this.cacheFile, {});
     if (!dryRun) this.cache = cache;
     let lookups = 0;
@@ -91,13 +104,13 @@ export class Tmdb {
       const odeonYear = Number(f.releaseDate?.slice(0, 4)) || new Date().getFullYear();
       const { anniversary, markers } = parseTitle(f.title);
       const edition = anniversary || /\((?:19|20)\d\d\)/.test(f.title);
-      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}`;
+      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}${searchChanged(f.title) ? "|base" : ""}`;
       let hit = cache[id];
       const stale =
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
         (hit && !("tmdbId" in hit)); // cached before posters and ids were kept
 
-      if (this.enabled && !failed && (!hit || stale) && lookups < MAX_LOOKUPS_PER_RUN) {
+      if (this.enabled && !failed && (!hit || stale) && lookups < budget) {
         try {
           lookups++;
           hit = { ...(await this.lookup(f.title, odeonYear)), at: new Date().toISOString() };
@@ -112,7 +125,8 @@ export class Tmdb {
 
       let originalYear = hit?.originalYear ?? null;
       if (!originalYear && anniversary) originalYear = odeonYear - anniversary;
-      const reRelease = Boolean((originalYear && originalYear <= odeonYear - 2) || anniversary || markers);
+      // Decided here rather than cached, so the rule can change without a fresh lookup.
+      const reRelease = Boolean((originalYear && originalYear <= odeonYear - RE_RELEASE_YEARS) || anniversary || markers);
       f.reRelease = reRelease;
       f.originalYear = reRelease ? originalYear : null;
       f.tmdbPoster = hit?.poster ?? null; // fallback when ODEON has no poster
@@ -121,6 +135,6 @@ export class Tmdb {
 
     if (dirty) await writeJson(this.cacheFile, cache);
     if (lookups) this.log(`tmdb: ${lookups} lookup(s)${failed ? `, stopped: ${failed}` : ""}`);
-    return { failed };
+    return { failed, lookups };
   }
 }

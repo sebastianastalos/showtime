@@ -2,6 +2,8 @@
 // ODEON serves showtimes per business date (all films at the site), so each date's
 // response is cached briefly and shared between films.
 
+import { businessDate } from "./dates.mjs";
+
 const TTL_MS = 5 * 60_000;
 const MAX_DAYS = 14; // the sheet links to ODEON for anything further out
 const CONCURRENCY = 4;
@@ -54,7 +56,8 @@ export function createShowtimes(getOdeon) {
    */
   return async function forFilm(filmIds, dates, siteIds) {
     const ids = new Set(filmIds);
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+    // Until early morning, yesterday's business date still holds its after-midnight showings.
+    const today = businessDate();
     const wanted = dates.filter((d) => d >= today);
     const slice = wanted.slice(0, MAX_DAYS);
     const results = new Array(slice.length);

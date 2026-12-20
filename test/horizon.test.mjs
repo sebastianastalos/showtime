@@ -14,6 +14,8 @@ const remake = { ...film, id: 456, release_date: "2027-02-01" };
 const log = () => {};
 const day = 86_400_000;
 const now = Date.parse("2026-12-20T12:00Z");
+// Always listed, so no check sees an empty programme.
+const steady = { id: "9", title: { text: "Steady" }, releaseDate: "2099-01-01" };
 const uk = (...dates) => ({ results: [{ iso_3166_1: "GB", release_dates: dates.map((release_date) => ({ type: 3, release_date })) }] });
 
 async function files(t) {
@@ -269,9 +271,9 @@ for (const kind of ["local star", "TMDB follow"]) {
       sites: async () => [{ id: "1", name: { text: "Home" } }],
       get: async () => {
         catalogues++;
-        return { films: [{ id: "2", title: { text: film.title }, releaseDate: film.release_date }] };
+        return { films: [{ id: "2", title: { text: film.title }, releaseDate: film.release_date }, steady] };
       },
-      screeningDates: async () => dates.length ? new Map([["2", dates]]) : new Map(),
+      screeningDates: async () => new Map([["9", ["2099-12-31"]], ...(dates.length ? [["2", dates]] : [])]),
     } };
     const tmdb = new Tmdb({ key: "mock", cacheFile, log });
     tmdb.get = async (path) => path === "search/movie" ? { results: [film] } : uk("2099-06-01");
@@ -295,7 +297,8 @@ for (const kind of ["local star", "TMDB follow"]) {
     await run();
     assert.equal(catalogues, 2);
     assert.equal(posts.length, 1);
-    assert.match(posts[0].content, /⭐.*bookable/);
+    // Starred before its pulled run: it returns. Followed but unmatched until now: it's new to you.
+    assert.match(posts[0].content, local ? /⭐.*is back/ : /⭐.*now bookable/);
     dates.push("2099-09-02");
     await run();
     assert.equal(posts.length, 1);
@@ -311,8 +314,8 @@ test("a pending UK notification retries, then local tickets trigger one separate
   let active = false;
   const odeon = {
     sites: async () => [{ id: "1", name: { text: "Home" } }],
-    get: async () => ({ films: [{ id: "2", title: { text: "The Voyage (1997)" }, releaseDate: "2099-04-01" }] }),
-    screeningDates: async () => active ? new Map([["2", ["2099-04-01"]]]) : new Map(),
+    get: async () => ({ films: [{ id: "2", title: { text: "The Voyage (1997)" }, releaseDate: "2099-04-01" }, steady] }),
+    screeningDates: async () => new Map([["9", ["2099-12-31"]], ...(active ? [["2", ["2099-04-01"]]] : [])]),
   };
   const posts = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -334,13 +337,13 @@ test("a pending UK notification retries, then local tickets trigger one separate
   assert.equal(posts.length, 3);
   assert.match(posts[2].content, /⭐.*bookable/);
 
-  // A new date during the same run shouldn't ping again. A separate run
-  // after the previous dates have passed should.
+  // A new date during the same run shouldn't ping again. A separate run, after
+  // a week with no dates listed, should.
   odeon.screeningDates = async () => new Map([["2", ["2099-04-01", "2099-04-02"]]]);
   await run();
   assert.equal(posts.length, 3);
   const state = await readJson(stateFile);
-  state.cinemas["1"].films["the voyage (1997)"].dates = { "1997-04-02": 1 };
+  Object.assign(state.cinemas["1"].films["the voyage (1997)"], { dates: { "1997-04-02": 1 }, unlistedAt: Date.now() - 8 * day });
   await writeJson(stateFile, state);
   const annotate = tmdb.annotate;
   tmdb.annotate = async () => ({ failed: "offline" });

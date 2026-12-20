@@ -15,7 +15,8 @@
 //                        "Tue,Wed 15:00-20:00"; "off" disables)
 //   FAST_CHECK_EVERY_MINUTES  loop interval inside that window (default 1)
 //   CATALOGUE_EVERY_MINUTES  how often the full film catalogue is refreshed (default 30)
-//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours of failures)
+//   ALERT_AFTER_FAILURES consecutive failed checks before a warning is posted (default: after 3 hours
+//                        of failures, or 20 minutes inside FAST_CHECK_WINDOW)
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB key or read token for re-releases, film search and UK dates
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
@@ -31,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
 import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
 import { historyReader } from "./history.mjs";
-import { listingId } from "./horizon.mjs";
+import { failureWarnings } from "./loop.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { healthReport, startServer } from "./server.mjs";
 import { intEnv, listEnv } from "./env.mjs";
@@ -39,6 +40,7 @@ import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
 import { nextDelay, parseWindow } from "./releases.mjs";
 import { Tmdb } from "./tmdb.mjs";
+import { effectiveWatch } from "./watchlist.mjs";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url));
@@ -82,16 +84,12 @@ if (!args.has("--loop")) {
   const every = intEnv("CHECK_EVERY_MINUTES", 5, { min: 1 }) * 60_000;
   const fast = intEnv("FAST_CHECK_EVERY_MINUTES", 1, { min: 1 }) * 60_000;
   const fastWindow = parseWindow(env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00");
-  // Warn after a set number of failures if asked, else after three hours of them: the
-  // interval varies, so a fixed count would mean less time inside the fast window.
-  const alertAfter = intEnv("ALERT_AFTER_FAILURES", 0, { min: 0 });
-  const FAILING_MS = 180 * 60_000;
-  let failingSince = 0;
-  let warned = false;
+  const warnings = failureWarnings({
+    send: (text) => sendText(opts.webhook, text), alertAfter: intEnv("ALERT_AFTER_FAILURES", 0, { min: 0 }), fastWindow,
+  });
   // Kept between checks: the ODEON client and its token, the catalogue, the page's film list.
   const cache = {};
   const catalogueEveryMs = intEnv("CATALOGUE_EVERY_MINUTES", 30, { min: 1 }) * 60_000;
-  let failures = 0;
   let latest = { snapshot: null, lastError: null, nextCheckAt: null };
   // PID 1 in a container gets no default signal handlers, so exit explicitly, but let a
   // check and its deliveries finish first: Docker waits 10 s before killing.
@@ -123,11 +121,7 @@ if (!args.has("--loop")) {
     if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
     const snap = latest.snapshot;
     const settings = await readJson(opts.settingsFile, {});
-    const watch = new Set(settings.watch ?? []);
-    for (const f of snap?.films ?? []) {
-      const id = listingId(f, settings.following ?? []);
-      if (id && settings.following?.some((item) => item.tmdbId === id)) watch.add(f.key);
-    }
+    const watch = effectiveWatch(settings, snap?.films ?? []);
     const bookable = (snap?.films ?? []).filter((f) => snap.dates.has(f.key) && !f.event);
     const soonest = (f) => snap.dates.get(f.key)[0];
     const film = bookable.filter((f) => watch.has(f.key)).sort((a, b) => soonest(a).localeCompare(soonest(b)))[0]
@@ -138,7 +132,8 @@ if (!args.has("--loop")) {
       url: film.url, dates: snap.dates.get(film.key), releaseDate: film.releaseDate, ...alertDetails(film, snap.filmIds.get(film.key)),
     };
     await addShowtimes([alert], showtimes, opts.log);
-    await sendAlerts(opts.webhook, [alert]);
+    // The test must fail visibly, not be set aside like an undeliverable alert.
+    await sendAlerts(opts.webhook, [alert], undefined, (a, err) => { throw err; });
   };
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
@@ -165,20 +160,12 @@ if (!args.has("--loop")) {
       void nearby?.refresh();
       latest = { snapshot, lastError: null, nextCheckAt: null };
       lastSuccessAt = Date.now();
-      if (warned) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
-      failures = 0;
-      failingSince = 0;
-      warned = false;
+      await warnings.succeeded();
     } catch (err) {
-      failures++;
-      failingSince ||= Date.now();
-      latest = { ...latest, lastError: err.message };
-      opts.log(`check failed (${failures} in a row): ${err.message}`);
-      const due = alertAfter ? failures >= alertAfter : Date.now() - failingSince >= FAILING_MS;
-      if (due && !warned) {
-        warned = true;
-        await sendText(opts.webhook, `⚠️ Showtime has failed ${failures} checks in a row, so new films may be missed. Last error: ${err.message}`).catch(() => {});
-      }
+      // A failed delivery still carries the check's data for the page.
+      latest = { ...latest, snapshot: err.snapshot ?? latest.snapshot, lastError: err.message };
+      opts.log(`check failed (${warnings.failures + 1} in a row): ${err.message}`);
+      await warnings.failed(err);
     }
     settle();
     busy = null;

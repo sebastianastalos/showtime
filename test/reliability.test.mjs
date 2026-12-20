@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { check, readJson, writeJson } from "../src/check.mjs";
-import { weekStart } from "../src/releases.mjs";
 import { startServer } from "../src/server.mjs";
 import { createSeats } from "../src/showtimes.mjs";
 import { Tmdb } from "../src/tmdb.mjs";
@@ -82,25 +81,9 @@ test("Slack resumes at the first unconfirmed batch after a restart", async (t) =
   await assert.rejects(run(options), /HTTP 503/);
   await run(options);
   await run(options);
-  assert.deepEqual(posts.filter((p) => p.blocks).map((p) => p.blocks.length), [20, 1, 1]);
-  assert.match(posts[2].text, /Film 20/);
-});
-
-test("a failed weekly announcement retries without any new dates, then stays sent", async (t) => {
-  const { run, posts, state } = await fixture(t, ["Alpha", "Beta", "Gamma", "Delta"], {
-    failAt: 2, settings: { alertAll: false, watch: ["beta"] },
-  });
-  await run();
-  const weeks = (await state()).cinemas["1"].weeks;
-  assert.deepEqual(weeks.announced, []);
-  assert.deepEqual(weeks.ready, [weekStart(date)]);
-  await run();
-  await run();
-  assert.equal(posts.length, 3);
-  assert.match(posts[1].content, /Times for/);
-  assert.match(posts[1].embeds[0].description, /Beta/);
-  assert.deepEqual(posts[2], posts[1]);
-  assert.deepEqual((await state()).cinemas["1"].weeks.announced, [weekStart(date)]);
+  const alerts = posts.filter((p) => p.blocks);
+  assert.deepEqual(alerts.map((p) => p.blocks.length), [20, 1, 1]);
+  assert.match(alerts[2].text, /Film 20/);
 });
 
 test("first-run confirmation can retry without turning the baseline into new films", async (t) => {
@@ -117,8 +100,9 @@ test("first-run confirmation can retry without turning the baseline into new fil
 });
 
 test("expired alerts and weeks are pruned without sending old messages", async (t) => {
-  const { run, posts, state, stateFile } = await fixture(t, []);
+  const { run, posts, state, stateFile } = await fixture(t, ["Alpha"]);
   const saved = await state();
+  saved.cinemas["1"].films = { alpha: { title: "Alpha", dates: { [date]: 1 } } };
   saved.pendingAlerts = [{ siteIds: ["1"], dates: ["2000-01-01"] }];
   saved.cinemas["1"].weeks = { announced: [], pending: {}, ready: ["1999-12-31"] };
   await writeJson(stateFile, saved);

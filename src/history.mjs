@@ -49,8 +49,9 @@ export async function analyseHistory(lines, site, now = Date.now()) {
     const dates = e.dates.filter((d) => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)));
     const key = titleKey(e.title);
     if (!key) continue;
-    // Replay the same four-film / three-hour rule as the weekly alert, ignoring
-    // long-range advance sales and late additions after a film week started.
+    // Replay the same four-film / three-hour rule as the weekly alert, which ignores
+    // long-range advance sales and late additions after a film week started. The log
+    // doesn't say which films were already showing, so that part of the rule is skipped.
     if (now - at <= 26 * 7 * DAY) {
       const weeks = releasedWeeks(record, new Map([[key, dates]]), at);
       for (const start of weeks) {
