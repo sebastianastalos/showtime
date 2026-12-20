@@ -75,18 +75,6 @@ test("new sale markers exclude the baseline and stay put when more dates are add
   assert.equal(snapshot.saleSince.get("beta"), since);
 });
 
-test("Slack resumes at the first unconfirmed batch after a restart", async (t) => {
-  const titles = Array.from({ length: 21 }, (_, i) => `Film ${i}`);
-  const { run, posts } = await fixture(t, titles, { failAt: 2 });
-  const options = { webhook: "https://hooks.slack.com.invalid/test" };
-  await assert.rejects(run(options), /HTTP 503/);
-  await run(options);
-  await run(options);
-  const alerts = posts.filter((p) => p.blocks);
-  assert.deepEqual(alerts.map((p) => p.blocks.length), [20, 1, 1]);
-  assert.match(alerts[2].text, /Film 20/);
-});
-
 test("first-run confirmation can retry without turning the baseline into new films", async (t) => {
   const { run, posts } = await fixture(t, ["Alpha", "Beta"], {
     failAt: 1, firstRun: true, settings: { watch: ["beta"] },

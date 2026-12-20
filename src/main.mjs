@@ -7,7 +7,7 @@
 // Settings come from the environment (a .env file is read if present), falling back
 // to config.json:
 //   CINEMAS              comma-separated ODEON site ids (find with src/cinemas.mjs)
-//   WEBHOOK_URL          Discord or Slack incoming webhook; unset = print to console
+//   WEBHOOK_URL          Discord incoming webhook; unset = print to console
 //   STATE_FILE           where seen films are kept (default ./state.json)
 //   SETTINGS_FILE        watchlist + alert settings (default settings.json beside STATE_FILE)
 //   CHECK_EVERY_MINUTES  loop interval (default 5; each check is one small request per cinema)
@@ -33,7 +33,7 @@ import { alertDetails, check, readJson } from "./check.mjs";
 import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
 import { historyReader } from "./history.mjs";
 import { failureWarnings } from "./loop.mjs";
-import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
+import { addShowtimes, sendAlerts, sendText, webhookProblem } from "./notify.mjs";
 import { healthReport, startServer } from "./server.mjs";
 import { intEnv, listEnv } from "./env.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
@@ -75,6 +75,12 @@ opts.tmdb = new Tmdb({ key: env.TMDB_API_KEY, cacheFile: env.TMDB_CACHE_FILE || 
 
 if (!opts.cinemas.length) {
   console.error("No cinemas configured. Set CINEMAS (or config.json \"cinemas\"); find ids with `node src/cinemas.mjs <town>`.");
+  process.exit(1);
+}
+// A webhook that would refuse every alert is a configuration error, not something to retry.
+const webhookError = webhookProblem(opts.webhook);
+if (webhookError) {
+  console.error(`[${stamp()}] ${webhookError}. Showtime won't start until WEBHOOK_URL is fixed.`);
   process.exit(1);
 }
 

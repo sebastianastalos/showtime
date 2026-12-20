@@ -1,5 +1,5 @@
-// Posts alerts to a Discord or Slack incoming webhook (detected from the URL).
-// With no webhook configured, alerts are printed to the console.
+// Posts alerts to a Discord incoming webhook. With no webhook configured, alerts are
+// printed to the console.
 //
 // An alert may carry `posters` (image URLs, best first) and `days` (showtimes for the
 // first few screening dates, from showtimes.mjs). Discord gets the poster as an
@@ -175,36 +175,34 @@ async function discord(alerts) {
   ];
 }
 
-const slack = (batch) => ({
-  text: batch.map((a) => `${icon(a)} ${a.title} ${verb(a).replace("is now bookable", "is bookable")} at ${a.cinema}`).join("\n"),
-  blocks: batch.map((a) => {
-    const days = (a.days ?? []).map((d) => `*${fmtDate(d.date)}*\n${dayText(d.showtimes, { md: false })}`).join("\n");
-    return {
-      type: "section",
-      text: { type: "mrkdwn", text: `${icon(a)} *<${a.url}|${a.title}>*\n${describe(a).replace(/\*\*/g, "*")}${days ? `\n${days}` : ""}`.slice(0, 3000) },
-    };
-  }),
-});
-
 // The plainest form of an alert, one line per film, for when a richer message is rejected.
 const TEXT_MAX = 1900; // Discord allows 2000 characters of content
-function textBody(webhook, batch) {
-  const isSlack = SLACK.test(webhook);
-  const line = (a) => (a.test ? "🔔 Test from Showtime: " : "") + (isSlack
-    ? `${icon(a)} <${a.url}|${a.title}> ${verb(a)} at ${a.cinema}`
-    : `${icon(a)} **${a.title}** ${verb(a)} at ${a.cinema}: <${a.url}>`);
-  let text = batch.map(line).join("\n");
-  if (text.length > TEXT_MAX) text = `${text.slice(0, TEXT_MAX - 1)}…`;
-  return isSlack ? { text } : { username: "Showtime", content: text, allowed_mentions: { parse: [] } };
+function textBody(batch) {
+  const line = (a) => `${a.test ? "🔔 Test from Showtime: " : ""}${icon(a)} **${a.title}** ${verb(a)} at ${a.cinema}: <${a.url}>`;
+  return textMessage(batch.map(line).join("\n"));
 }
+const textMessage = (text) => ({
+  username: "Showtime", content: text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1)}…` : text, allowed_mentions: { parse: [] },
+});
 
-function chunk(arr, n) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
-  return out;
+/**
+ * Why a webhook URL can't be used, or null. Only Discord webhooks are supported: a Slack
+ * one would reject every message, so it is refused at startup instead.
+ * @param {string} url
+ */
+export function webhookProblem(url) {
+  if (!url) return null;
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "WEBHOOK_URL isn't a valid URL";
+  }
+  if (host === "hooks.slack.com" || host.endsWith(".slack.com")) {
+    return "WEBHOOK_URL is a Slack webhook, and Showtime only posts to Discord. Use a Discord channel webhook (Server Settings → Integrations → Webhooks)";
+  }
+  return null;
 }
-
-const SLACK = /hooks\.slack\.com/;
 
 /** An error for a webhook response; `status` is the HTTP status. */
 export class WebhookError extends Error {
@@ -241,8 +239,7 @@ async function post(url, body, retried = false) {
 /** Plain text message (used for the first-run "now tracking" confirmation). */
 export async function sendText(webhook, text) {
   if (!webhook) return console.log(`[notify] ${text}`);
-  const body = SLACK.test(webhook) ? { text } : { username: "Showtime", content: text, allowed_mentions: { parse: [] } };
-  await post(webhook, body);
+  await post(webhook, { username: "Showtime", content: text, allowed_mentions: { parse: [] } });
 }
 
 // Posts the first body the webhook accepts. Throws at once on anything but a rejection
@@ -274,10 +271,7 @@ export async function sendAlerts(webhook, alerts, onSettled = async () => {}, on
     }
     return onSettled(alerts);
   }
-  const payloads = SLACK.test(webhook)
-    ? chunk(alerts, 20).map((batch) => ({ batch, body: slack(batch) }))
-    : await discord(alerts);
-  for (const { batch, body, plain } of payloads) {
+  for (const { batch, body, plain } of await discord(alerts)) {
     try {
       await post(webhook, body);
       await onSettled(batch);
@@ -287,7 +281,7 @@ export async function sendAlerts(webhook, alerts, onSettled = async () => {}, on
     }
     // Rejected: try smaller, plainer messages before giving up on any film.
     try {
-      await postFirst(webhook, [plain, textBody(webhook, batch)].filter(Boolean));
+      await postFirst(webhook, [plain, textBody(batch)].filter(Boolean));
       await onSettled(batch);
       continue;
     } catch (err) {
@@ -300,7 +294,7 @@ export async function sendAlerts(webhook, alerts, onSettled = async () => {}, on
     }
     for (const a of batch) {
       try {
-        await post(webhook, textBody(webhook, [a]));
+        await post(webhook, textBody([a]));
       } catch (err) {
         if (!isRejected(err)) throw err;
         await onRejected(a, err);
@@ -325,9 +319,6 @@ export async function sendWeek(webhook, w) {
       : "None of your starred films have times that week.";
   const films = `${w.total} film${w.total === 1 ? "" : "s"} showing.`;
   if (!webhook) return console.log(`[notify] ${headline.replace(/\*\*/g, "")}\n  ${films}\n  ${list((f) => f.title).replace(/\n/g, "\n  ")}`);
-  if (SLACK.test(webhook)) {
-    return post(webhook, { text: `${headline.replace(/\*\*/g, "*")}\n${films}\n${list((f) => `<${f.url}|${f.title}>`)}` });
-  }
   const text = `${headline}\n${films}\n${list((f) => f.title)}`;
   await postFirst(webhook, [
     {
@@ -339,7 +330,7 @@ export async function sendWeek(webhook, w) {
       }],
       allowed_mentions: { parse: [] },
     },
-    { username: "Showtime", content: text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1)}…` : text, allowed_mentions: { parse: [] } },
+    textMessage(text),
   ]);
 }
 

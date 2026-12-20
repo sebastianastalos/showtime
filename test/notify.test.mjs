@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sendAlerts } from "../src/notify.mjs";
+import { sendAlerts, webhookProblem } from "../src/notify.mjs";
 
 async function send(t, alert) {
   const posts = [];
@@ -14,6 +14,14 @@ async function send(t, alert) {
 }
 
 const showing = (date) => ({ date, showtimes: [{ id: date, startsAt: `${date}T19:00:00Z`, format: "Standard", kinds: [], soldOut: false, bookUrl: "https://example.invalid/book" }] });
+
+test("only Discord webhooks are accepted; a Slack one is refused with a reason", () => {
+  assert.equal(webhookProblem(""), null);
+  assert.equal(webhookProblem("https://discord.com/api/webhooks/1/abc"), null);
+  assert.equal(webhookProblem("http://localhost:8097/api/webhooks/test"), null);
+  assert.match(webhookProblem("https://hooks.slack.com/services/T0/B0/x"), /Slack webhook, and Showtime only posts to Discord/);
+  assert.match(webhookProblem("not a url"), /isn't a valid URL/);
+});
 
 test("a future release date reads 'Releases', a past one 'Released'", async (t) => {
   const future = await send(t, { title: "Soon", dates: ["2099-03-01"], releaseDate: "2099-03-06" });

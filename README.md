@@ -1,6 +1,6 @@
 # Showtime
 
-Posts to Discord or Slack when a new film becomes bookable at your ODEON cinema.
+Posts to Discord when a starred film becomes bookable at your ODEON cinema.
 It runs as a small container on a home server and checks every 5 minutes, or every
 minute when ODEON usually releases next week's times.
 
@@ -171,7 +171,7 @@ profile) to be safe.
 | Variable | Default | |
 |---|---|---|
 | `CINEMAS` | `config.json` | Comma-separated site ids. Find yours with `node src/cinemas.mjs <town>`. |
-| `WEBHOOK_URL` | none | Discord or Slack incoming webhook. If unset, alerts are printed to the log. |
+| `WEBHOOK_URL` | none | Discord incoming webhook. If unset, alerts are printed to the log. Slack webhooks aren't supported: Showtime refuses to start with one. |
 | `CHECK_EVERY_MINUTES` | `5` | Loop interval. Each check is one small request per cinema. |
 | `FAST_CHECK_WINDOW` | `Tue,Wed 15:00-20:00` | When to check more often, in London time. `off` disables it. |
 | `FAST_CHECK_EVERY_MINUTES` | `1` | Loop interval inside that window. |
