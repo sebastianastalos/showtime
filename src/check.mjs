@@ -186,10 +186,19 @@ export async function check({
     for (const entry of Object.values(seen)) for (const d of Object.keys(entry.dates ?? {})) if (d < businessToday) delete entry.dates[d];
 
     const current = new Map();
+    // ODEON film id -> title key, so a retitled listing ("Big Film" -> "Big Film (2D)")
+    // keeps its record instead of alerting as a new film.
+    const keyById = (record.ids ??= {});
     for (const [filmId, dates] of screening) {
       const film = filmById.get(filmId);
       if (!film) continue; // catalogue lags occasionally; picked up next run
       const k = filmKey(film.title.text);
+      const before = keyById[filmId];
+      if (before && before !== k && seen[before] && !seen[k]) {
+        seen[k] = { ...structuredClone(seen[before]), title: film.title.text.trim() };
+        log(`${cinema}: "${seen[before].title ?? before}" is now listed as "${seen[k].title}"`);
+      }
+      keyById[filmId] = k;
       const entry = current.get(k) ?? { film, dates: new Set() };
       dates.forEach((d) => entry.dates.add(d));
       current.set(k, entry);

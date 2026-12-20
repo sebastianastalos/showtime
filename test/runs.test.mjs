@@ -160,3 +160,20 @@ test("a film matched on TMDB to something not followed doesn't alert when follow
   assert.deepEqual((await h.run({ tmdb })).alerts, []);
   assert.deepEqual(h.posts, []);
 });
+
+test("a retitled listing keeps its record instead of alerting again", async (t) => {
+  const h = await established(t);
+  h.screenings.set("1", [D(3)]);
+  await h.run();
+  h.films[1].title = "Home Alone (2D)"; // same ODEON id
+  h.screenings.set("1", [D(3), D(4)]);
+  assert.deepEqual((await h.run()).alerts, []);
+  const films = (await h.state()).cinemas[1].films;
+  assert.equal(films["home alone (2d)"].title, "Home Alone (2D)");
+  assert.equal(films["home alone (2d)"].firstSeen, films["home alone"].firstSeen);
+  // A new id under a new title is still a new film.
+  h.films.push({ id: "7", title: "Home Alone 2" });
+  h.screenings.set("7", [D(5)]);
+  assert.deepEqual((await h.run()).alerts.map((a) => a.title), ["Home Alone 2"]);
+  assert.deepEqual(h.titles(), ["Home Alone", "Home Alone 2"]);
+});
