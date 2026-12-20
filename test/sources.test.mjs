@@ -96,3 +96,45 @@ test("an anniversary scheduled across New Year is linked once with evidence of t
   assert.equal(match({ ...film, anniversaryDate: "2026-10-01" }), undefined);
   assert.equal(match({ title: "Winter", originalYear: 1996 }), undefined);
 });
+
+test("programme parsing stays linear on crafted markup", () => {
+  const crafted = [
+    "<h1><a " + ' href="a'.repeat(40_000),
+    "<h1 ".repeat(40_000),
+    "<h1><a href=\"".repeat(40_000),
+    "<h2>" + "<a ".repeat(40_000),
+    "<h1><a " + "href=\"".repeat(40_000) + ">x",
+  ];
+  for (const html of crafted) {
+    const start = performance.now();
+    assert.deepEqual(parseProgramme(html, "https://road.example/film/"), []);
+    assert.ok(performance.now() - start < 100, `took ${performance.now() - start} ms`);
+  }
+});
+
+test("programme links keep their attributes' order and ignore headings without a link", () => {
+  const html = '<h2 class="x"><a class="card" data-id="3" href="https://road.example/film/one/" title="One">One</a></h2>' +
+    '<h3><a name="anchor">Two</a></h3><h4>\n  <a href="https://road.example/film/three/">Three &amp; Four</a></h4>';
+  assert.deepEqual(parseProgramme(html, "https://road.example/film/"), [
+    { url: "https://road.example/film/one/", title: "One" },
+    { url: "https://road.example/film/three/", title: "Three & Four" },
+  ]);
+});
+
+test("an oversized programme page is refused rather than read into memory", async (t) => {
+  const big = "x".repeat(3 * 1024 * 1024);
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    // The first response states its length; the second streams without one.
+    if (calls === 1) return new Response(big, { headers: { "content-length": String(big.length) } });
+    return new Response(new Blob([big]).stream());
+  });
+  const lines = [];
+  for (let i = 0; i < 2; i++) {
+    const source = feed("https://example.invalid", parseSchedule, { log: (m) => lines.push(m) });
+    assert.equal((await source.read()).unavailable, true);
+  }
+  assert.equal(lines.length, 2);
+  for (const line of lines) assert.match(line, /larger than 2097152 bytes/);
+});

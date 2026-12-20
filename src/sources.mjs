@@ -2,6 +2,23 @@
 // film IDs or booking URLs. Fetch on a separate schedule from the ticket poll.
 export const FDA = "https://filmdistributorsassociation.com/release-schedule/all-future-releases/";
 const HOUR = 3_600_000;
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // a programme page is a few hundred KB
+
+/** The response body as text, refusing one larger than `max` bytes. */
+export async function readCapped(response, max = MAX_BODY_BYTES) {
+  if (Number(response.headers.get("content-length")) > max) {
+    await response.body?.cancel();
+    throw new Error(`response larger than ${max} bytes`);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > max) throw new Error(`response larger than ${max} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 export function feed(url, parse, { log = console.log, interval = 12 * HOUR } = {}) {
   let next = 0;
@@ -11,7 +28,7 @@ export function feed(url, parse, { log = console.log, interval = 12 * HOUR } = {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(12_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const rows = parse(await response.text());
+      const rows = parse(await readCapped(response));
       if (!rows.length) throw new Error("no programme entries found");
       data = { rows, checkedAt: Date.now() };
       next = Date.now() + interval;
@@ -64,9 +81,13 @@ const comparable = (url) => url.replace(/^(https?:\/\/)www\./i, "$1").toLowerCas
 
 export function parseProgramme(html, prefix) {
   const want = comparable(prefix);
-  const pattern = /<h[1-6]\b[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)/gi;
+  // Every repeated class stops at the next "<", so each run of characters is scanned a
+  // bounded number of times and crafted markup can't make matching quadratic.
+  const pattern = /<h[1-6]\b[^<>]*>\s*<a\b([^<>]*)>([^<]+)/gi;
   return [...html.matchAll(pattern)]
-    .map(([, href, name]) => ({ url: plain(href), title: plain(name) }))
+    .map(([, attrs, name]) => ({ url: [...attrs.matchAll(/href="([^"]+)"/gi)].at(-1)?.[1], name }))
+    .filter(({ url }) => url)
+    .map(({ url, name }) => ({ url: plain(url), title: plain(name) }))
     .filter(({ url, title }) => {
       const link = comparable(url);
       const rest = link.slice(want.length);
