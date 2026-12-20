@@ -33,7 +33,9 @@ export async function writeJson(file, data) {
 
 export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false, ukAlerts: true };
 
-const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an unknown film
+const NEW_FILM_RETRY_MS = 2 * 60_000; // floor between refreshes forced by a film id not seen before
+const CATALOGUE_RETRY_MS = 10 * 60_000; // ... and by one the catalogue still lacked after that
+const TMDB_LOOKUPS_PER_CHECK = 40; // shared by both annotation passes
 const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
 const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
 const SET_ASIDE_MAX = 50; // undeliverable alerts kept for the page
@@ -88,7 +90,8 @@ function startsNewRun(entry, now, allDatesNew) {
  * `cache` persists between checks in --loop mode: the ODEON client (and its token),
  * the catalogue, and the page's film list. Each check then costs one small request per
  * cinema; the catalogue is refetched every `catalogueEveryMs` or when a film it doesn't
- * know gets screenings.
+ * know gets screenings: soon for a film id not seen before, less often for one that is
+ * still missing after that.
  */
 export async function check({
   cinemas,
@@ -121,8 +124,9 @@ export async function check({
   }
 
   const age = Date.now() - (cache.catalogueAt ?? 0);
-  const unknown = [...screeningBySite.values()].some((m) => [...m.keys()].some((id) => !cache.filmById?.has(id)));
-  const refresh = !cache.catalogue || age > catalogueEveryMs || (unknown && age > CATALOGUE_RETRY_MS);
+  const unknown = new Set([...screeningBySite.values()].flatMap((m) => [...m.keys()].filter((id) => !cache.filmById?.has(id))));
+  const unseen = [...unknown].some((id) => !cache.unknownTried?.has(id));
+  const refresh = !cache.catalogue || age > catalogueEveryMs || (unseen && age > NEW_FILM_RETRY_MS) || (unknown.size && age > CATALOGUE_RETRY_MS);
   if (refresh) {
     const [sites, catalogue] = await Promise.all([odeon.sites(), odeon.get("films")]);
     Object.assign(cache, {
@@ -132,9 +136,16 @@ export async function check({
       filmById: new Map(catalogue.films.map((f) => [f.id, f])),
       certById: new Map((catalogue.relatedData?.censorRatings ?? []).map((c) => [c.id, c.classification?.text ?? null])),
     });
+    // Ids the new catalogue still lacks wait for the slower retry.
+    cache.unknownTried = new Set([...unknown].filter((id) => !cache.filmById.has(id)));
   }
   const { catalogue, siteById, filmById, certById } = cache;
   // Resolve identities before deciding which films qualify for a starred alert.
+  // TMDB lookups (up to TMDB_LOOKUPS_PER_CHECK, a second each) come in two passes: films
+  // with screenings now, new ones first, since who they are decides starred alerts; the
+  // rest of the page's films once the alerts have gone.
+  let annotateLater = [];
+  let lookups = 0;
   if (refresh || !cache.list) {
     const screeningKeys = new Set();
     for (const screening of screeningBySite.values()) {
@@ -143,7 +154,14 @@ export async function check({
         if (f) screeningKeys.add(filmKey(f.title.text));
       }
     }
-    ({ list: cache.list, tmdbError: cache.tmdbError } = await buildList(catalogue, certById, ignoreRe, screeningKeys, tmdb, dryRun));
+    cache.list = buildList(catalogue, certById, ignoreRe);
+    // Only titles the page can show: skip long-gone catalogue entries to save lookups.
+    const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    const known = new Set(Object.values(state.cinemas).flatMap((record) => Object.keys(record.films ?? {})));
+    const listed = cache.list.filter((f) => screeningKeys.has(f.key)).sort((a, b) => known.has(a.key) - known.has(b.key));
+    annotateLater = cache.list.filter((f) => !screeningKeys.has(f.key) && f.releaseDate >= cutoff);
+    ({ failed: cache.tmdbError, lookups } = await annotate(tmdb, listed, { dryRun, budget: TMDB_LOOKUPS_PER_CHECK }));
+    if (cache.tmdbError) annotateLater = [];
   }
   const byKey = new Map(cache.list.map((f) => [f.key, f]));
   const following = settings.following ?? [];
@@ -407,6 +425,10 @@ export async function check({
       await writeJson(stateFile, state);
     }
   }
+  if (annotateLater.length) {
+    ({ failed: cache.tmdbError } = await annotate(tmdb, annotateLater, { dryRun, budget: TMDB_LOOKUPS_PER_CHECK - lookups }));
+  }
+
   const ukDates = Object.fromEntries(Object.entries(state.uk ?? {}).map(([id, record]) => [id, record.dates?.find((d) => d >= today)]));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
@@ -456,7 +478,19 @@ export function alertDetails(film, filmIds = []) {
   return { filmIds, posters, certificate: film.certificate, runtime: film.runtime };
 }
 
-async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb, dryRun) {
+/** TMDB annotations for some of the page's films; never throws. */
+async function annotate(tmdb, films, options) {
+  if (!tmdb) return { failed: null, lookups: 0 };
+  try {
+    const { failed = null, lookups = 0 } = await tmdb.annotate(films, options);
+    return { failed, lookups };
+  } catch (err) {
+    // An inaccessible metadata cache mustn't prevent ticket alerts.
+    return { failed: err.message, lookups: 0 };
+  }
+}
+
+function buildList(catalogue, certById, ignoreRe) {
   // Catalogue view for the web UI, one entry per title.
   const films = new Map();
   for (const f of catalogue.films) {
@@ -483,17 +517,5 @@ async function buildList(catalogue, certById, ignoreRe, datesByKey, tmdb, dryRun
       event: ignoreRe.some((re) => re.test(f.title.text)), // opera, ballet, theatre broadcasts
     });
   }
-  const list = [...films.values()];
-  let tmdbError = null;
-  if (tmdb) {
-    // Only titles the page can show: skip long-gone catalogue entries to save lookups.
-    const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-    try {
-      ({ failed: tmdbError } = await tmdb.annotate(list.filter((f) => f.releaseDate >= cutoff || datesByKey.has(f.key)), { dryRun }));
-    } catch (err) {
-      // An inaccessible metadata cache mustn't prevent ticket alerts.
-      tmdbError = err.message;
-    }
-  }
-  return { list, tmdbError };
+  return [...films.values()];
 }

@@ -89,10 +89,11 @@ export class Tmdb {
   }
 
   /**
-   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId}.
+   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId},
+   * looking up at most `budget` uncached titles, in the order given.
    * @param {{key:string,title:string,releaseDate:string}[]} films
    */
-  async annotate(films, { dryRun = false } = {}) {
+  async annotate(films, { dryRun = false, budget = MAX_LOOKUPS_PER_RUN } = {}) {
     const cache = this.cache ?? await readJson(this.cacheFile, {});
     if (!dryRun) this.cache = cache;
     let lookups = 0;
@@ -109,7 +110,7 @@ export class Tmdb {
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
         (hit && !("tmdbId" in hit)); // cached before posters and ids were kept
 
-      if (this.enabled && !failed && (!hit || stale) && lookups < MAX_LOOKUPS_PER_RUN) {
+      if (this.enabled && !failed && (!hit || stale) && lookups < budget) {
         try {
           lookups++;
           hit = { ...(await this.lookup(f.title, odeonYear)), at: new Date().toISOString() };
@@ -134,6 +135,6 @@ export class Tmdb {
 
     if (dirty) await writeJson(this.cacheFile, cache);
     if (lookups) this.log(`tmdb: ${lookups} lookup(s)${failed ? `, stopped: ${failed}` : ""}`);
-    return { failed };
+    return { failed, lookups };
   }
 }
