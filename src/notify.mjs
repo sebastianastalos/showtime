@@ -10,6 +10,8 @@
 // without posters, then as plain text, then one film per message. A film that still
 // can't be sent is set aside rather than blocking every later alert.
 
+import { londonDate } from "./dates.mjs";
+
 const fmtDate = (iso) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
@@ -21,11 +23,12 @@ const FIELD_MAX = 1024; // Discord's limit for one field value
 const MESSAGE_MAX = 5800; // Discord allows 6000 characters across a message's embeds
 const POSTER_MAX_BYTES = 2_000_000;
 
+const released = (date) => `${date > londonDate() ? "Releases" : "Released"} ${fmtDate(date)}`;
 
 function describe(a) {
   const span = a.dates.length > 1 ? `${fmtDate(a.dates[0])} – ${fmtDate(a.dates.at(-1))}` : fmtDate(a.dates[0]);
   const lines = [`**${a.cinema}** · ${a.dates.length} day${a.dates.length === 1 ? "" : "s"} listed (${span})`];
-  const facts = [a.certificate, a.runtime ? fmtRuntime(a.runtime) : null, a.releaseDate ? `Released ${fmtDate(a.releaseDate)}` : null].filter(Boolean);
+  const facts = [a.certificate, a.runtime ? fmtRuntime(a.runtime) : null, a.releaseDate ? released(a.releaseDate) : null].filter(Boolean);
   if (facts.length) lines.push(facts.join(" · "));
   return lines.join("\n");
 }
@@ -68,8 +71,12 @@ function dayFields(a) {
 
 function moreLine(a) {
   const shown = a.days?.length ?? 0;
-  const more = a.dates.length - shown;
-  if (!shown || more <= 0) return "";
+  if (!shown) return "";
+  // Only dates after the last one shown: a date with no showings left (later today, say)
+  // was skipped, not left for ODEON.
+  const last = a.days.at(-1).date;
+  const more = a.dates.filter((d) => d > last).length;
+  if (more <= 0) return "";
   return `\n[${more} more day${more === 1 ? "" : "s"} on ODEON](${a.url})`;
 }
 
