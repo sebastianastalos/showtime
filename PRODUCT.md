@@ -8,11 +8,11 @@ web
 
 ## Users
 
-One person (the owner), using it alone. Opens the watchlist page on a PC and on a phone, in no single dominant setting, so the page follows the device's light/dark preference. Arrives either knowing a title they've heard about (e.g. a new release like Werwulf) and wanting to star it fast, or curious about what's coming, especially re-releases of older films, which are easy to miss.
+One person (the owner), using it alone. Opens the watchlist page on a PC and on a phone, in no single dominant setting, with a dark default and an optional device theme. Arrives either knowing a title they've heard about (e.g. a new release like Werwulf) and wanting to star it fast, or curious about what's coming, especially re-releases of older films, which are easy to miss.
 
 ## Product Purpose
 
-Showtime watches one ODEON cinema (set by `CINEMAS`) and posts to Discord when a film first becomes bookable there. The web page is the planning surface: find upcoming films and star the ones worth an alert. Booking happens in the ODEON app, alerting happens in Discord, and this page does neither. Success means finding and starring a film in seconds, and trusting that the alert will come.
+Showtime watches one ODEON cinema (set by `CINEMAS`) and posts to Discord when a film first becomes bookable there. The web page is the planning surface: find upcoming films and star the ones worth an alert. Showtime links to the ODEON seat picker and sends alerts to Discord. Success means finding and starring a film in seconds, and trusting that the alert will come.
 
 ## Positioning
 
@@ -30,7 +30,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 - Film states: upcoming (no screenings at this cinema yet), bookable (screenings exist), watched (starred).
 - Starring an already-bookable film offers "Book now" instead of an alert, since there is nothing to wait for.
 - Settings: alert for every other new film (default on), and the ignore list for opera, ballet and theatre broadcasts.
-- Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON's CDN.
+- Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON and TMDB.
 - TMDB provides original years, film search and UK cinema dates. On the horizon keeps speculative anniversary picks separate from scheduled UK dates and ODEON's local listings.
 - A film followed before ODEON lists it is saved by TMDB ID. A new UK date can trigger an early update. Booking alerts require screenings at the selected cinema.
 - Distributor schedules, independent cinema programmes and the cinema's release history are supporting information only. A suggested return needs a visible reason. Never infer ticket availability from another venue or from past years.
@@ -42,7 +42,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 
 ## Evidence on Hand
 
-Live ODEON catalogue (about 150 films, about 55 upcoming at any time) with posters from `vwc.odeon.co.uk/CDN`. There are no testimonials, ratings or reviews, and none should be invented.
+Live ODEON catalogue (about 150 films, about 55 upcoming at any time) with posters from `vwc.odeon.co.uk/CDN`. Display review scores only when a configured source returns them.
 
 ## Product Principles
 

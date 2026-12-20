@@ -50,7 +50,7 @@ message but Showtime loses the response or stops before saving the result.
 
 ### Watchlist
 
-In `--loop` mode a small web page runs on port 8080. It reads like a cinema
+In `--loop` mode the web app runs on port 8080. **Films** is a cinema
 listings guide: upcoming films from ODEON's catalogue, grouped by month and
 opening date, with posters. Star the ones you care about. A starred film gets its
 own ⭐ Discord message when it first gets screenings, so it stands out. Starring a
@@ -59,6 +59,20 @@ turn off alerts for other films, show opera and theatre events, and send a sampl
 alert. Picks are saved in `settings.json` beside `state.json`. The page has no
 login, so expose it only on a private network, for example behind a reverse proxy
 on Tailscale.
+
+**Favourites** groups starred films by availability. Its ten-week timeline
+shows dates for upcoming local films. The blue highlight marks the first
+24 hours after Showtime first spotted the current set of screenings for an
+upcoming film. Screenings already present at initial setup are excluded.
+
+Open a film to see screening dates, formats and availability. Select a time
+to open the cinema's booking page or download a calendar event. Upcoming
+release dates can also be saved as all-day reminders. Neither action books
+tickets.
+
+Settings saves theme, motion, poster size, opening period and layout on this
+device. Alert preferences and the watchlist stay on the server. You can
+download a JSON copy of your favourites from Settings.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
@@ -78,7 +92,7 @@ anniversary edition can match even if its title changes. Older title-only stars
 and films with no known ID still use the ODEON title. A replacement run can
 trigger another alert when every currently advertised date is new.
 
-Choose **On the horizon** in the period picker to browse a selection of UK
+Choose **On the horizon** in the main navigation to browse a selection of UK
 cinema dates and upcoming anniversaries over the next 180 days. The server
 loads these suggestions on demand and caches them in memory for 12 hours.
 Anniversaries are based on original release dates and never trigger alerts.
@@ -87,11 +101,11 @@ UK dates can change and don't guarantee a screening at your cinema.
 The web app also checks the [Film Distributors’ Association schedule](https://filmdistributorsassociation.com/release-schedule/all-future-releases/)
 every 12 hours. UK and Ireland listings with matching titles and edition years
 or cinema dates appear on the relevant film. Other dated reissues are searchable
-under **Scheduled returns**. Only ODEON can mark a film locally bookable.
+under **Re-releases & restorations**. Only ODEON can mark a film locally bookable.
 An outage keeps the last schedule for up to 24 hours. Settings shows whether
 the schedule is current, cached or unavailable.
 
-Scheduled returns, nearby cinema programmes and seasonal picks follow the
+Scheduled returns and UK releases follow the
 list/grid control. With TMDB enabled, Showtime looks up posters as cards
 approach the screen. It sends the film title to TMDB, and compares the year
 locally for anniversary editions. A unique title and year match lets you open
@@ -101,9 +115,9 @@ for 12 hours. Missing artwork leaves the title and venue links usable.
 
 Other cinemas near you can be listed too. Set `NEARBY_CINEMAS` to each venue's
 name, programme page and film page prefix, and Showtime reads the film links in
-the programme's headings every six hours. **Elsewhere nearby** (or **Elsewhere in**
+the programme's headings every six hours. **Screening nearby** (or **Screening in**
 `NEARBY_AREA`) links directly to each cinema, even without a TMDB key.
-Matches in the film sheet
+Matches on the film page
 are title hints only. Other venues never trigger a booking alert.
 
 **Local patterns** uses the configured cinema's own `releases.jsonl`. It
