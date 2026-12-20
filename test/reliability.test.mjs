@@ -62,6 +62,19 @@ test("Discord retries only the failed batch, even when starred films were sent o
   assert.equal((await readFile(releaseLog, "utf8")).trim().split("\n").length, 2);
 });
 
+test("new sale markers exclude the baseline and stay put when more dates are added", async (t) => {
+  const { run, odeon } = await fixture(t, ["Alpha", "Beta"], { firstRun: true });
+  odeon.screeningDates = async () => new Map([["0", [date]]]);
+  assert.equal((await run()).snapshot.saleSince.get("alpha"), 0);
+  odeon.screeningDates = async () => new Map([["0", [date]], ["1", [date]]]);
+  const since = (await run()).snapshot.saleSince.get("beta");
+  assert.ok(since > 0);
+  odeon.screeningDates = async () => new Map([["0", [date, "2099-02-02"]], ["1", [date, "2099-02-03"]]]);
+  const { snapshot } = await run();
+  assert.equal(snapshot.saleSince.get("alpha"), 0);
+  assert.equal(snapshot.saleSince.get("beta"), since);
+});
+
 test("Slack resumes at the first unconfirmed batch after a restart", async (t) => {
   const titles = Array.from({ length: 21 }, (_, i) => `Film ${i}`);
   const { run, posts } = await fixture(t, titles, { failAt: 2 });

@@ -154,6 +154,7 @@ export function startServer({ port, settingsFile, status, testAlert, showtimes, 
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
+              saleSince: snapshot.saleSince?.get(f.key) || null,
               lastDate: d.at(-1) ?? null,
               freshDates: snapshot.freshDates?.get(f.key) ?? [], // screening dates added in the last 48 hours
             };

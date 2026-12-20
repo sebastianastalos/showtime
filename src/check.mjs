@@ -103,6 +103,7 @@ export async function check({
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
   const freshByKey = new Map(); // screening dates first seen in the last FRESH_MS
+  const saleSince = new Map(); // earliest observation across all currently advertised dates and sites
   const releaseEvents = [];
   const weekReleases = [];
   const now = Date.now();
@@ -150,6 +151,7 @@ export async function check({
           firstSeen[d] = startTracking ? 0 : now;
           if (!startTracking) (added.get(k) ?? added.set(k, []).get(k)).push(d);
         }
+        saleSince.set(k, Math.min(saleSince.get(k) ?? now, firstSeen[d]));
         if (firstSeen[d] && now - firstSeen[d] < FRESH_MS) (freshByKey.get(k) ?? freshByKey.set(k, new Set()).get(k)).add(d);
       }
       current.get(k).firstSeen = firstSeen;
@@ -283,7 +285,7 @@ export async function check({
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
   return {
     alerts,
-    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, filmIds, ukDates, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
+    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
   };
 }
 
