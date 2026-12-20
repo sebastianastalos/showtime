@@ -132,7 +132,8 @@ if (!args.has("--loop")) {
     } catch (err) {
       failures++;
       failingSince ||= Date.now();
-      latest = { ...latest, lastError: err.message };
+      // A failed delivery still carries the check's data for the page.
+      latest = { ...latest, snapshot: err.snapshot ?? latest.snapshot, lastError: err.message };
       opts.log(`check failed (${failures} in a row): ${err.message}`);
       const due = alertAfter ? failures >= alertAfter : Date.now() - failingSince >= FAILING_MS;
       if (due && !warned) {

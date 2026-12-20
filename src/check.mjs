@@ -4,7 +4,7 @@
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Odeon, filmUrl, posterUrl, ratingIconUrl } from "./odeon.mjs";
-import { addShowtimes, sendAlerts, sendText, sendWeek } from "./notify.mjs";
+import { addShowtimes, isRejected, sendAlerts, sendText, sendWeek } from "./notify.mjs";
 import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 import { listingId, monitorUK } from "./horizon.mjs";
@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = { watch: [], alertAll: true, showEvents: false, 
 const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an unknown film
 const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
 const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
+const SET_ASIDE_MAX = 50; // undeliverable alerts kept for the page
 
 /**
  * `cache` persists between checks in --loop mode: the ODEON client (and its token),
@@ -221,6 +222,10 @@ export async function check({
 
   const filmIds = new Map([...idsByKey].map(([k, set]) => [k, [...set]]));
 
+  // A failed delivery must not hold up the weekly and UK messages or the page's data:
+  // it is recorded, the rest of the check runs, and only then is it rethrown.
+  let failure = null;
+  const delivery = deliveryLog(state, now);
   if (!dryRun) {
     if (alerts.length) {
       for (const a of alerts) {
@@ -230,23 +235,46 @@ export async function check({
     // Commit discovery and pending deliveries together. Checkpoint each accepted
     // message before attempting another, including when Discord reorders alerts.
     state.pendingAlerts = alerts;
+    state.setAside = (state.setAside ?? []).filter((a) => a.dates.at(-1) >= businessToday);
     await writeJson(stateFile, state);
     await appendReleaseLog(releaseLog, releaseEvents, log);
-    for (const siteId of cinemas) {
-      const record = state.cinemas[siteId];
-      if (!record.welcome) continue;
-      await sendText(webhook, record.welcome);
-      delete record.welcome;
-      await writeJson(stateFile, state);
+    try {
+      for (const siteId of cinemas) {
+        const record = state.cinemas[siteId];
+        if (!record.welcome) continue;
+        try {
+          await sendText(webhook, record.welcome);
+          delivery.ok();
+        } catch (err) {
+          if (!isRejected(err)) throw err;
+          delivery.failed(err, "welcome");
+          log(`the webhook rejected the welcome message, so it is skipped: ${err.message}`);
+        }
+        delete record.welcome;
+        await writeJson(stateFile, state);
+      }
+      const pending = new Set(alerts);
+      const rejected = new Set();
+      await addShowtimes(alerts, showtimes ?? createShowtimes(() => odeon), log);
+      await sendAlerts(webhook, alerts, async (batch) => {
+        for (const a of batch) pending.delete(a);
+        if (batch.some((a) => !rejected.has(a))) delivery.ok();
+        // Showtimes are fetched afresh on retry, never replayed from disk.
+        state.pendingAlerts = Array.from(pending, ({ days, ...alert }) => alert);
+        await writeJson(stateFile, state);
+      }, async (a, err) => {
+        // Even as one line of plain text: retrying it would only block later alerts.
+        rejected.add(a);
+        log(`the webhook rejected the alert for ${a.title} in every form, so it is set aside: ${err.message}`);
+        const { days, posters, ...alert } = a;
+        state.setAside = [...state.setAside, { ...alert, reason: err.message, at: new Date(now).toISOString() }].slice(-SET_ASIDE_MAX);
+        delivery.failed(err, "alert", a.title);
+      });
+    } catch (err) {
+      failure = err;
+      delivery.failed(err, "alerts");
+      log(`couldn't send alerts, will retry: ${err.message}`);
     }
-    const pending = new Set(alerts);
-    await addShowtimes(alerts, showtimes ?? createShowtimes(() => odeon), log);
-    await sendAlerts(webhook, alerts, async (batch) => {
-      for (const a of batch) pending.delete(a);
-      // Showtimes are fetched afresh on retry, never replayed from disk.
-      state.pendingAlerts = Array.from(pending, ({ days, ...alert }) => alert);
-      await writeJson(stateFile, state);
-    });
   } else {
     for (const a of alerts) log(`[dry run] would alert${a.watched ? " (watchlist)" : ""}: ${a.title} @ ${a.cinema} (${a.dates[0]}…) ${a.url}`);
   }
@@ -256,9 +284,14 @@ export async function check({
     if (dryRun) continue;
     try {
       await sendWeek(webhook, w);
+      delivery.ok();
     } catch (err) {
-      log(`couldn't send the weekly release message, will retry: ${err.message}`);
-      continue;
+      delivery.failed(err, "weekly");
+      if (!isRejected(err)) {
+        log(`couldn't send the weekly release message, will retry: ${err.message}`);
+        continue;
+      }
+      log(`the webhook rejected the weekly release message for ${w.start}, so it is skipped: ${err.message}`);
     }
     const weeks = state.cinemas[w.siteId].weeks;
     weeks.ready = weeks.ready.filter((start) => start !== w.start);
@@ -275,9 +308,14 @@ export async function check({
       if (!entry?.pending || entry.pending < today) continue;
       try {
         await sendText(webhook, `⭐ TMDB lists a UK cinema date for ${f.title} on ${entry.pending}. No local screenings yet. I'll keep checking ODEON.`);
+        delivery.ok();
       } catch (err) {
-        log(`Couldn't send UK date alert, will retry: ${err.message}`);
-        continue;
+        delivery.failed(err, "uk", f.title);
+        if (!isRejected(err)) {
+          log(`Couldn't send UK date alert, will retry: ${err.message}`);
+          continue;
+        }
+        log(`the webhook rejected the UK date alert for ${f.title}, so it is skipped: ${err.message}`);
       }
       delete entry.pending;
       await writeJson(stateFile, state);
@@ -286,10 +324,43 @@ export async function check({
   const ukDates = Object.fromEntries(Object.entries(state.uk ?? {}).map(([id, record]) => [id, record.dates?.find((d) => d >= today)]));
   const dates = new Map([...datesByKey].map(([k, set]) => [k, [...set].sort()]));
   const freshDates = new Map([...freshByKey].map(([k, set]) => [k, [...set].sort()]));
-  return {
-    alerts,
-    snapshot: { cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates, checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError },
+  if (!dryRun && delivery.changed) await writeJson(stateFile, state);
+  const snapshot = {
+    cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates,
+    checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError, deliveryError: state.deliveryError ?? null,
   };
+  // Still a failed check, but the page gets this check's data.
+  if (failure) throw Object.assign(failure, { snapshot });
+  return { alerts, snapshot };
+}
+
+/**
+ * Records webhook outcomes in state.deliveryError for the page: the latest failure, with
+ * its time, HTTP status and what it was for; `setAside` names what was given up on; and
+ * `resolvedAt` is set once a later message gets through.
+ */
+function deliveryLog(state, now) {
+  const log = {
+    changed: false,
+    ok() {
+      const error = state.deliveryError;
+      if (!error || error.resolvedAt) return;
+      error.resolvedAt = new Date().toISOString();
+      log.changed = true;
+    },
+    failed(err, what, title) {
+      const previous = state.deliveryError;
+      const setAside = isRejected(err) && title ? [title] : [];
+      // Keep naming earlier set-aside items until the webhook recovers.
+      if (previous && !previous.resolvedAt) setAside.unshift(...(previous.setAside ?? []).filter((t) => !setAside.includes(t)));
+      state.deliveryError = {
+        at: new Date(now).toISOString(), status: err.status ?? null, message: err.message, what,
+        setAside: setAside.slice(-SET_ASIDE_MAX), resolvedAt: null,
+      };
+      log.changed = true;
+    },
+  };
+  return log;
 }
 
 /** What an alert shows beyond the basics: certificate, poster (ODEON's, else TMDB's) and the ids for showtimes. */

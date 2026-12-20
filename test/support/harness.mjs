@@ -16,8 +16,9 @@ export const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
  * @param {boolean} [o.firstRun]  false: start as an established cinema with nothing seen yet
  * @param {(body:object) => number} [o.webhookStatus]  HTTP status for each webhook post
  * @param {number} [o.now]  start the clock here (Date only); advance with h.advance()
+ * @param {boolean} [o.posters]  serve a poster image, so Discord alerts carry attachments
  */
-export async function harness(t, { films, screenings = new Map(), settings, firstRun = true, webhookStatus, now } = {}) {
+export async function harness(t, { films, screenings = new Map(), settings, firstRun = true, webhookStatus, now, posters = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "showtime-harness-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const stateFile = join(dir, "state.json");
@@ -39,7 +40,10 @@ export async function harness(t, { films, screenings = new Map(), settings, firs
     },
   };
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (options?.method !== "POST") return new Response(null, { status: 404 });
+    if (options?.method !== "POST") {
+      if (posters) return new Response(new Uint8Array(2000), { headers: { "content-type": "image/jpeg" } });
+      return new Response(null, { status: 404 });
+    }
     const form = options.body instanceof FormData;
     const body = form ? JSON.parse(options.body.get("payload_json")) : JSON.parse(options.body);
     h.posts.push({ ...body, form });

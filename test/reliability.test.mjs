@@ -82,8 +82,9 @@ test("Slack resumes at the first unconfirmed batch after a restart", async (t) =
   await assert.rejects(run(options), /HTTP 503/);
   await run(options);
   await run(options);
-  assert.deepEqual(posts.filter((p) => p.blocks).map((p) => p.blocks.length), [20, 1, 1]);
-  assert.match(posts[2].text, /Film 20/);
+  const alerts = posts.filter((p) => p.blocks);
+  assert.deepEqual(alerts.map((p) => p.blocks.length), [20, 1, 1]);
+  assert.match(alerts[2].text, /Film 20/);
 });
 
 test("a failed weekly announcement retries without any new dates, then stays sent", async (t) => {
