@@ -1,5 +1,6 @@
 {
   "name": "showtime",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Alerts when a new film becomes bookable at your ODEON cinema",
