@@ -1,5 +1,6 @@
 {
   "name": "showtime",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Alerts when a new film becomes bookable at your ODEON cinema",
@@ -12,7 +13,8 @@
     "dry-run": "node src/main.mjs --dry-run",
     "watch": "node src/main.mjs --loop",
     "cinemas": "node src/cinemas.mjs",
-    "build:css": "tailwindcss -i src/ui/input.css -o src/ui/app.css --minify"
+    "build:css": "tailwindcss -i src/ui/input.css -o src/ui/app.css --minify",
+    "typecheck": "npm install --no-save --no-audit --no-fund @types/node@22 && npx -y -p typescript@5 tsc -p jsconfig.json"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",

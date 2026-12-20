@@ -2,7 +2,7 @@
 // Letterboxd, all via MDBList (https://mdblist.com) by TMDB id. Looked up only when a
 // film's sheet opens, and cached on disk (MDBList allows up to 7 days for personal use).
 
-import { readJson, writeJson } from "./check.mjs";
+import { readJson, writeJson } from "./store.mjs";
 
 const API = "https://api.mdblist.com/";
 const FOUND_TTL_MS = 3 * 864e5;
@@ -46,7 +46,7 @@ export class Ratings {
     if (res.status === 401 || res.status === 403) throw new Error(`MDBList rejected the key (${res.status})`);
     if (res.status === 429) throw new Error("MDBList's daily limit is used up");
     if (!res.ok) throw new Error(`MDBList -> HTTP ${res.status}`);
-    const data = await res.json();
+    const data = /** @type {any} */ (await res.json());
     const imdbId = data.imdbid ?? data.imdb_id ?? data.ids?.imdb ?? null;
     const out = [];
     for (const r of Array.isArray(data.ratings) ? data.ratings : []) {

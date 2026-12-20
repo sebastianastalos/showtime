@@ -40,29 +40,97 @@ const tokenExpiry = (token) => {
   }
 };
 const TOKEN_MARGIN_MS = 10 * 60_000;
+// Each refresh scrapes odeon.co.uk from the home IP, so they are rationed: never two at
+// once, at most one a minute, and backing off from 30 seconds to 15 minutes after failures.
+const REFRESH_MIN_MS = 60_000;
+const BACKOFF_MS = 30_000;
+const BACKOFF_MAX_MS = 15 * 60_000;
 
 export class Odeon {
-  constructor(token) {
-    this.setToken(token);
+  /**
+   * @param {string|null} [token]  a guest token, or null to fetch one on the first request
+   * @param {object} [o]
+   * @param {typeof fetch} [o.fetch]
+   * @param {() => Promise<string>} [o.scrape]  fetches a fresh guest token
+   * @param {() => number} [o.now]
+   */
+  constructor(token = null, { fetch: fetchImpl, scrape = guestToken, now = () => Date.now() } = {}) {
+    this.fetch = fetchImpl ?? ((url, init) => fetch(url, init));
+    this.scrape = scrape;
+    this.now = now;
+    this.refreshing = null; // the one refresh in flight, shared by every caller
+    this.refreshAfter = 0; // no new refresh starts before this
+    this.failures = 0;
+    this.lastError = null;
+    this.token = null;
+    this.expiresAt = 0;
+    if (token) this.setToken(token);
   }
 
   setToken(token) {
     this.token = token;
-    this.expiresAt = tokenExpiry(token) || Date.now() + 60 * 60_000;
+    this.expiresAt = tokenExpiry(token) || this.now() + 60 * 60_000;
   }
 
-  static async connect() {
-    return new Odeon(await guestToken());
+  /** A client that fetches its guest token on the first request. */
+  static async connect(options) {
+    return new Odeon(null, options);
   }
 
-  async get(path, query = {}, retried = false) {
-    if (Date.now() > this.expiresAt - TOKEN_MARGIN_MS) this.setToken(await guestToken());
+  /** Fetches a new guest token, sharing one scrape between concurrent callers. */
+  refresh() {
+    if (this.refreshing) return this.refreshing;
+    const now = this.now();
+    if (now < this.refreshAfter) {
+      const wait = Math.ceil((this.refreshAfter - now) / 1000);
+      return Promise.reject(new Error(`ODEON token refresh paused for ${wait}s${this.lastError ? ` after: ${this.lastError.message}` : ""}`));
+    }
+    this.refreshing = (async () => {
+      try {
+        this.setToken(await this.scrape());
+        this.failures = 0;
+        this.lastError = null;
+        this.refreshAfter = this.now() + REFRESH_MIN_MS;
+        return this.token;
+      } catch (err) {
+        this.failures++;
+        this.lastError = err;
+        this.refreshAfter = this.now() + Math.min(BACKOFF_MAX_MS, BACKOFF_MS * 2 ** (this.failures - 1));
+        throw err;
+      } finally {
+        this.refreshing = null;
+      }
+    })();
+    return this.refreshing;
+  }
+
+  async validToken() {
+    if (this.refreshing) return this.refreshing;
+    if (this.token && this.now() <= this.expiresAt - TOKEN_MARGIN_MS) return this.token;
+    try {
+      return await this.refresh();
+    } catch (err) {
+      // Renewing early failed; the old token still works until it actually expires.
+      if (this.token && this.now() < this.expiresAt) return this.token;
+      throw err;
+    }
+  }
+
+  /** @returns {Promise<any>} the JSON response */
+  async get(path, query = {}) {
     const url = new URL(path, API);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${this.token}`, "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
-    if (res.status === 401 && !retried) {
-      this.setToken(await guestToken()); // revoked early: fetch a fresh one once
-      return this.get(path, query, true);
+    const request = (token) => this.fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, "User-Agent": UA },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const token = await this.validToken();
+    let res = await request(token);
+    if (res.status === 401) {
+      // Revoked early. Every request refused with this token shares one refresh, and a
+      // request that started with an older token just retries with the current one.
+      await res.body?.cancel();
+      res = await request(this.token === token ? await this.refresh() : await this.validToken());
     }
     if (!res.ok) throw new Error(`GET ${url.pathname} -> HTTP ${res.status}`);
     return res.json();
@@ -71,11 +139,6 @@ export class Odeon {
   /** All ODEON sites (UK and Ireland). */
   async sites() {
     return (await this.get("sites")).sites;
-  }
-
-  /** Every film in ODEON's catalogue, including ones not yet showing. */
-  async films() {
-    return (await this.get("films")).films;
   }
 
   /** Every showtime on one business date at the given sites, with attributes and screens. */
@@ -118,4 +181,3 @@ export const posterUrl = (film, width = 300) =>
 // ODEON's copy of the official BBFC symbol for a censor rating.
 export const ratingIconUrl = (ratingId, width = 64) =>
   `https://vwc.odeon.co.uk/CDN/media/entity/get/RatingIconGraphic/${ratingId}?width=${width}`;
-export const cinemaUrl = (site) => `https://www.odeon.co.uk/cinemas/${slugify(site.name.text)}/`;
