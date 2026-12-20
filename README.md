@@ -91,6 +91,14 @@ under **Scheduled returns**. Only ODEON can mark a film locally bookable.
 An outage keeps the last schedule for up to 24 hours. Settings shows whether
 the schedule is current, cached or unavailable.
 
+Scheduled returns, nearby cinema programmes and seasonal picks follow the
+list/grid control. With TMDB enabled, Showtime looks up posters as cards
+approach the screen. It sends the film title to TMDB, and compares the year
+locally for anniversary editions. A unique title and year match lets you open
+the film and star it directly. For other matches the poster is a browsing aid
+and the search button lets you choose the edition. Lookups are cached in memory
+for 12 hours. Missing artwork leaves the title and venue links usable.
+
 Other cinemas near you can be listed too. Set `NEARBY_CINEMAS` to each venue's
 name, programme page and film page prefix, and Showtime reads the film links in
 the programme's headings every six hours. **Elsewhere nearby** (or **Elsewhere in**

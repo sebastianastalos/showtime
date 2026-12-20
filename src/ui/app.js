@@ -158,7 +158,7 @@ function film(key) {
   const local = state.data?.films.find((f) => f.key === key);
   if (local) return local;
   const saved = state.data?.following.find((f) => f.key === key);
-  const result = state.search?.films.find((f) => f.key === key) ?? state.horizon?.films.find((f) => f.key === key);
+  const result = state.search?.films.find((f) => f.key === key) ?? programmeFilms.get(key) ?? state.horizon?.films.find((f) => f.key === key);
   if (!saved && !result) return null;
   return { ...result, ...saved, watched: Boolean(saved) };
 }
@@ -168,6 +168,10 @@ async function explore(type) {
   const query = state.q.trim();
   if (!state.data?.discovery || (search && !query)) return;
   const request = { films: [], loading: true, at: Date.now() };
+  if (!search) {
+    artwork.clear();
+    programmeFilms.clear();
+  }
   state[type] = request;
   renderTimeline();
   try {
@@ -455,6 +459,68 @@ function discoverySection(id, title, note, films, colour) {
 
 const scheduleLink = '<a class="link" href="https://filmdistributorsassociation.com/release-schedule/all-future-releases/" target="_blank" rel="noopener">Film Distributors’ Association</a>';
 
+// Programme rows are search targets until the edition is identified. Venue
+// links stay separate from the film button and always point at the venue.
+const programmeFilms = new Map();
+const programmeRows = [];
+const artwork = new Map();
+
+function programmeCards(rows) {
+  return `<ul class="catalogue programme">${rows.map((row) => {
+    const index = programmeRows.push(row) - 1;
+    const date = row.date ? fmt(row.date, { day: "numeric", month: "short", year: "numeric" }) :
+      row.month ? monthTitle(row.month) : "";
+    const edition = row.label?.startsWith(row.title) ? row.label.slice(row.title.length).trim().replace(/^\((.*)\)$/, "$1") : "";
+    const credit = row.venues ? venueLinks(row.venues) : row.years ? `Shown in ${row.years.join(", ")}` : esc(row.distributor);
+    return `<li class="programme-card" data-programme="${index}">
+      <div class="programme-art">${posterless("rounded-field", initial(row))}</div>
+      <div class="programme-copy">
+        ${date ? `<time class="release-date" datetime="${esc(row.date ?? row.month)}">${date}</time>` : ""}
+        <button type="button" class="programme-title" data-find="${esc(row.title)}" aria-label="Find ${esc(row.label ?? row.title)} in Showtime">${titleHtml(row)}</button>
+        ${edition ? `<span class="programme-edition">${esc(edition)}</span>` : ""}
+        ${credit ? `<div class="programme-credit">${credit}</div>` : ""}
+      </div>
+      <span class="programme-action">${icon("search","size-4")}</span>
+    </li>`;
+  }).join("")}</ul>`;
+}
+
+function applyArtwork(card, row, match) {
+  if (!card.isConnected || !match) return;
+  if (match.tmdbPoster) $(".programme-art", card).innerHTML = poster({ ...row, tmdbPoster: match.tmdbPoster }, "rounded-field");
+  if (!match.tmdbId || !row.date) return;
+  const local = state.data.films.find((f) => f.tmdbId === match.tmdbId);
+  programmeFilms.set(match.key, { ...match, distribution: row });
+  const target = local ?? film(match.key);
+  const button = $(".programme-title", card);
+  delete button.dataset.find;
+  button.dataset.open = target.key;
+  button.setAttribute("aria-label", `Details for ${row.label}`);
+  $(".programme-action", card).innerHTML = starButton(target);
+}
+
+const artObserver = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected) continue;
+    artObserver.unobserve(target);
+    const row = programmeRows[target.dataset.programme];
+    const query = new URLSearchParams({ title: row.title });
+    if (row.year) query.set("year", row.year);
+    const url = `/api/programme-art?${query}`;
+    if (!artwork.has(url)) {
+      if (artwork.size >= 256) artwork.delete(artwork.keys().next().value);
+      artwork.set(url, fetch(url).then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      }).catch(() => {
+        artwork.delete(url);
+        return null;
+      }));
+    }
+    artwork.get(url).then((match) => applyArtwork(target, row, match));
+  }
+}, { rootMargin: "320px 0px" });
+
 function scheduledReturns(rows) {
   if (!rows.length) return "";
   return `<section class="discovery-section mb-6" data-m="3" aria-labelledby="scheduled">
@@ -462,12 +528,8 @@ function scheduledReturns(rows) {
       <span class="guide-band-title text-2xl leading-none">Scheduled returns</span>
       <span class="text-sm font-semibold">${plural(rows.length, "film")}</span>
     </h3>
-    <p class="mt-3 text-sm text-base-content/75">UK and Ireland dates from the ${scheduleLink}. Select a title to find the right edition.</p>
-    <ul class="mt-2 grid gap-x-6 md:grid-cols-2">${rows.map((r) => `<li class="border-b border-base-300">
-      <button type="button" class="programme-row" data-find="${esc(r.title)}">
-        <time datetime="${esc(r.date)}">${dayMonth(r.date)}<small>${esc(r.date.slice(0, 4))}</small></time>
-        <span>${esc(r.label)}<small>${esc(r.distributor)}</small></span>${icon("search","size-4")}
-      </button></li>`).join("")}</ul>
+    <p class="mt-3 text-sm text-base-content/75">UK and Ireland dates from the ${scheduleLink}. Local screenings are unconfirmed.</p>
+    ${programmeCards(rows)}
   </section>`;
 }
 
@@ -483,11 +545,6 @@ function nearbySection(data) {
   const { titles, missing } = data;
   const where = nearbyWhere(data);
   const open = $("#nearby-more")?.open;
-  const rows = (list) => `<ul class="grid gap-x-6 md:grid-cols-2">${list.map(({ title, venues }) => `
-    <li class="flex items-center justify-between gap-3 border-b border-base-300 py-3">
-      <div><p class="font-semibold">${esc(title)}</p><p class="text-sm text-base-content/75">${venueLinks(venues)}</p></div>
-      <button type="button" class="btn btn-ghost btn-square" data-find="${esc(title)}" aria-label="Find ${esc(title)} in Showtime">${icon("search","size-4")}</button>
-    </li>`).join("")}</ul>`;
   return `<section class="discovery-section mb-6" data-m="5" aria-labelledby="nearby">
     <h3 tabindex="-1" id="nearby" class="guide-band flex min-h-12 items-center justify-between gap-2">
       <span class="guide-band-title text-2xl leading-none">Elsewhere ${where}</span>
@@ -495,8 +552,8 @@ function nearbySection(data) {
     </h3>
     <p class="mt-3 text-sm text-base-content/75">Open a cinema’s listing for times or search for the title at ODEON.</p>
     ${missing.length ? `<p class="mt-2 text-sm">Listings unavailable for ${esc(missing.join(" and "))}.</p>` : ""}
-    ${rows(titles.slice(0, 6))}
-    ${titles.length > 6 ? `<details id="nearby-more" ${open ? "open" : ""}><summary class="cursor-pointer py-3 text-sm font-semibold">More ${where} (${titles.length - 6})</summary>${rows(titles.slice(6))}</details>` : ""}
+    ${programmeCards(titles.slice(0, 6))}
+    ${titles.length > 6 ? `<details id="nearby-more" ${open ? "open" : ""}><summary class="cursor-pointer py-3 text-sm font-semibold">More ${where} (${titles.length - 6})</summary>${programmeCards(titles.slice(6))}</details>` : ""}
   </section>`;
 }
 
@@ -510,11 +567,7 @@ function historySection(history) {
     </h3>
     ${weekly ? `<p class="mt-3 text-sm">Showtime first spotted ${weekly.count} of the last ${weekly.total} weekly programmes on a <strong>${esc(weekly.weekday)}</strong>. The median time on that day was <strong>${esc(weekly.time)}</strong> UK time.</p>` : ""}
     ${seasonal.length ? `<p class="mt-3 text-sm text-base-content/75">These titles have played here in the same month in previous years. A return is unconfirmed.</p>
-      <ul class="mt-2 grid gap-x-6 md:grid-cols-2">${seasonal.map((r) => `<li class="border-b border-base-300">
-        <button type="button" class="programme-row" data-find="${esc(r.title)}">
-          <time datetime="${r.month}">${fmt(r.month + "-01", { month: "short" })}</time>
-          <span>${esc(r.title)}<small>Shown in ${r.years.join(", ")}</small></span>${icon("search","size-4")}
-        </button></li>`).join("")}</ul>` : ""}
+      ${programmeCards(seasonal)}` : ""}
   </section>`;
 }
 
@@ -564,6 +617,8 @@ function discoveryResults(search) {
 }
 
 function renderTimeline() {
+  artObserver.disconnect();
+  programmeRows.length = 0;
   const el = $("#timeline");
   el.removeAttribute("aria-busy");
   const films = listed();
@@ -576,6 +631,9 @@ function renderTimeline() {
     const retry = state.horizon?.partial || state.horizon?.error || state.horizon?.scheduleUnavailable || state.horizon?.scheduleStale;
     if (state.data.discovery && (!state.horizon || Date.now() - state.horizon.at > (retry ? 1 : 12) * 3600_000)) return explore("horizon");
     el.innerHTML = discoveryResults(false);
+    if (state.data.discovery) {
+      for (const card of $$("[data-programme]", el)) artObserver.observe(card);
+    }
     return;
   }
   const extra = search && state.filter === "all" ? discoveryResults(true) : "";
