@@ -5,23 +5,31 @@
 
 import { readJson, writeJson } from "./check.mjs";
 import { titleKey } from "./sources.mjs";
+import { baseTitle } from "./titles.mjs";
 
 const API = "https://api.themoviedb.org/3/";
 const RETRY_MISSES_AFTER_DAYS = 7;
 const MAX_LOOKUPS_PER_RUN = 40; // be gentle; the cache fills over a few runs
 
-// "It's A Wonderful Life (80th Anniversary)" -> anniversary 80, search "It's A Wonderful Life"
-export function parseTitle(title) {
-  const anniversary = Number(title.match(/\b(\d{2,3})(?:st|nd|rd|th)\s+anniversary\b/i)?.[1]) || null;
-  const markers = /\b(re-?release|remaster(?:ed)?|4k|restored|restoration)\b/i.test(title);
-  const search = title
+const searchText = (title) =>
+  title
     .replace(/\((?:[^)]*)\)|\[[^\]]*\]/g, " ") // (80th Anniversary), (Hindi), [Subtitled]
     .replace(/\s+[+&]\s+.*$/, " ") // "+ Q&A", "+ Live Show"
     .replace(/\s[-–:]\s*(?:\d+(?:st|nd|rd|th)\s+anniversary|re-?release|4k).*$/i, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return { search, anniversary, markers };
+
+// "It's A Wonderful Life (80th Anniversary)" -> anniversary 80, search "It's A Wonderful Life";
+// "Big Film - Early Access" -> search "Big Film"
+export function parseTitle(title) {
+  const anniversary = Number(title.match(/\b(\d{2,3})(?:st|nd|rd|th)\s+anniversary\b/i)?.[1]) || null;
+  const markers = /\b(re-?release|remaster(?:ed)?|4k|restored|restoration)\b/i.test(title);
+  return { search: searchText(baseTitle(title)), anniversary, markers };
 }
+
+// Titles whose search changed when event and format labels started being removed. Their
+// cached misses were looked up under the old search, so they get a fresh cache entry.
+const searchChanged = (title) => searchText(baseTitle(title)) !== searchText(title);
 
 export class Tmdb {
   constructor({ key, cacheFile, log = console.log }) {
@@ -91,7 +99,7 @@ export class Tmdb {
       const odeonYear = Number(f.releaseDate?.slice(0, 4)) || new Date().getFullYear();
       const { anniversary, markers } = parseTitle(f.title);
       const edition = anniversary || /\((?:19|20)\d\d\)/.test(f.title);
-      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}`;
+      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}${searchChanged(f.title) ? "|base" : ""}`;
       let hit = cache[id];
       const stale =
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||

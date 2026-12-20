@@ -9,10 +9,10 @@ import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 import { listingId, monitorUK } from "./horizon.mjs";
 import { businessDate, londonDate } from "./dates.mjs";
+import { filmKey } from "./titles.mjs";
+import { effectiveWatch } from "./watchlist.mjs";
 
-// ODEON lists most films twice under different ids (e.g. standard and accessible
-// versions), so a film is identified by its normalised title.
-export const filmKey = (title) => title.trim().replace(/\s+/g, " ").toLowerCase();
+export { filmKey };
 
 export async function readJson(file, fallback) {
   try {
@@ -58,7 +58,6 @@ export async function check({
   const ignoreRe = ignore.map((p) => new RegExp(p, "i"));
   const state = await readJson(stateFile, { cinemas: {} });
   const settings = { ...DEFAULT_SETTINGS, ...(settingsFile ? await readJson(settingsFile, {}) : {}) };
-  const watch = new Set(settings.watch);
 
   // A preview must not mark the next real catalogue refresh as already done.
   if (dryRun) cache = { ...cache };
@@ -95,7 +94,8 @@ export async function check({
   const following = settings.following ?? [];
   const followed = new Set(following.map((f) => f.tmdbId));
   const identity = new Map(cache.list.map((f) => [f.key, listingId(f, following)]));
-  for (const [key, id] of identity) if (followed.has(id)) watch.add(key);
+  // Starred keys match event and format variants too: "Big Film - Early Access".
+  const watch = effectiveWatch(settings, cache.list);
   const now = Date.now();
   const today = londonDate(now);
   // Screening dates roll over later: a 00:01 showing still belongs to yesterday's business date.

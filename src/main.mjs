@@ -31,13 +31,13 @@ import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
 import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
 import { historyReader } from "./history.mjs";
-import { listingId } from "./horizon.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
 import { nextDelay, parseWindow } from "./releases.mjs";
 import { Tmdb } from "./tmdb.mjs";
+import { effectiveWatch } from "./watchlist.mjs";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url));
@@ -93,11 +93,7 @@ if (!args.has("--loop")) {
     if (!opts.webhook) throw Object.assign(new Error("No WEBHOOK_URL is set, so there's nowhere to send alerts"), { code: "NO_WEBHOOK" });
     const snap = latest.snapshot;
     const settings = await readJson(opts.settingsFile, {});
-    const watch = new Set(settings.watch ?? []);
-    for (const f of snap?.films ?? []) {
-      const id = listingId(f, settings.following ?? []);
-      if (id && settings.following?.some((item) => item.tmdbId === id)) watch.add(f.key);
-    }
+    const watch = effectiveWatch(settings, snap?.films ?? []);
     const bookable = (snap?.films ?? []).filter((f) => snap.dates.has(f.key) && !f.event);
     const soonest = (f) => snap.dates.get(f.key)[0];
     const film = bookable.filter((f) => watch.has(f.key)).sort((a, b) => soonest(a).localeCompare(soonest(b)))[0]
