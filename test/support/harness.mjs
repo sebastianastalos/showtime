@@ -54,7 +54,7 @@ export async function harness(t, { films, screenings = new Map(), settings, firs
   h.run = (options = {}) =>
     check({
       cinemas: ["1"], stateFile, settingsFile, releaseLog, log: () => {}, cache: h.cache,
-      webhook: "https://discord.invalid/api/webhooks/test", showtimes: async () => ({ days: [] }), catalogueEveryMs: 0,
+      webhook: "https://discord.invalid/api/webhooks/test", showtimes: async () => ({ days: [] }), catalogueEveryMs: -1, // a fresh catalogue every run, even on a frozen clock
       ...options,
     });
   h.advance = (ms) => {

@@ -6,6 +6,9 @@
 // attachment rather than a link: Showtime fetches it from home, which ODEON's CDN
 // allows, so Discord never has to reach ODEON itself.
 //
+// An alert's `kind` is "new" (the default), "back" (a new run after a break) or
+// "general" (general booking opened after a starred film's preview).
+//
 // A message the webhook rejects outright (HTTP 4xx other than 429) is retried smaller:
 // without posters, then as plain text, then one film per message. A film that still
 // can't be sent is set aside rather than blocking every later alert.
@@ -24,17 +27,21 @@ const MESSAGE_MAX = 5800; // Discord allows 6000 characters across a message's e
 const POSTER_MAX_BYTES = 2_000_000;
 
 const released = (date) => `${date > londonDate() ? "Releases" : "Released"} ${fmtDate(date)}`;
+const KIND_LINE = { back: "Back for a new run", general: "General booking is now open" };
 
 function describe(a) {
   const span = a.dates.length > 1 ? `${fmtDate(a.dates[0])} – ${fmtDate(a.dates.at(-1))}` : fmtDate(a.dates[0]);
   const lines = [`**${a.cinema}** · ${a.dates.length} day${a.dates.length === 1 ? "" : "s"} listed (${span})`];
   const facts = [a.certificate, a.runtime ? fmtRuntime(a.runtime) : null, a.releaseDate ? released(a.releaseDate) : null].filter(Boolean);
   if (facts.length) lines.push(facts.join(" · "));
+  if (KIND_LINE[a.kind]) lines.unshift(KIND_LINE[a.kind]);
   return lines.join("\n");
 }
 
 const icon = (a) => (a.watched ? "⭐" : "🎟️");
-const verb = () => "is now bookable";
+// "is now bookable", "is back", "is open for general booking"
+const VERB = { back: "is back", general: "is open for general booking" };
+const verb = (a) => VERB[a.kind] ?? "is now bookable";
 
 // One day's showtimes, grouped by format: "Dolby Cinema · 3D  [14:30](…) · [19:45](…)".
 // Times link to ODEON's seat picker; if the links don't fit, plain times do.
@@ -154,7 +161,14 @@ async function discord(alerts) {
       return { batch: alerts, body: attachments.length ? form : payload, plain };
     });
   const one = (a) => `${icon(a)} **${a.title}** ${verb(a)}`;
-  const many = (watched) => (alerts) => (watched ? `⭐ ${alerts.length} watchlist films are now bookable` : `🎟️ ${alerts.length} new films bookable`);
+  const many = (watched) => (alerts) => {
+    const kinds = new Set(alerts.map((a) => a.kind ?? "new"));
+    const kind = kinds.size === 1 ? [...kinds][0] : "new";
+    const n = alerts.length;
+    if (kind === "back") return `${watched ? "⭐" : "🎟️"} ${n} ${watched ? "watchlist " : ""}films are back`;
+    if (kind === "general") return `⭐ ${n} watchlist films are open for general booking`;
+    return watched ? `⭐ ${n} watchlist films are now bookable` : `🎟️ ${n} new films bookable`;
+  };
   return [
     ...build(items.filter((i) => i.alert.watched), one, many(true)),
     ...build(items.filter((i) => !i.alert.watched), one, many(false)),

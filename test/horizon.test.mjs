@@ -295,7 +295,8 @@ for (const kind of ["local star", "TMDB follow"]) {
     await run();
     assert.equal(catalogues, 2);
     assert.equal(posts.length, 1);
-    assert.match(posts[0].content, /⭐.*bookable/);
+    // Starred before its pulled run: it returns. Followed but unmatched until now: it's new to you.
+    assert.match(posts[0].content, local ? /⭐.*is back/ : /⭐.*now bookable/);
     dates.push("2099-09-02");
     await run();
     assert.equal(posts.length, 1);
@@ -334,13 +335,13 @@ test("a pending UK notification retries, then local tickets trigger one separate
   assert.equal(posts.length, 3);
   assert.match(posts[2].content, /⭐.*bookable/);
 
-  // A new date during the same run shouldn't ping again. A separate run
-  // after the previous dates have passed should.
+  // A new date during the same run shouldn't ping again. A separate run, after
+  // a week with no dates listed, should.
   odeon.screeningDates = async () => new Map([["2", ["2099-04-01", "2099-04-02"]]]);
   await run();
   assert.equal(posts.length, 3);
   const state = await readJson(stateFile);
-  state.cinemas["1"].films["the voyage (1997)"].dates = { "1997-04-02": 1 };
+  Object.assign(state.cinemas["1"].films["the voyage (1997)"], { dates: { "1997-04-02": 1 }, unlistedAt: Date.now() - 8 * day });
   await writeJson(stateFile, state);
   const annotate = tmdb.annotate;
   tmdb.annotate = async () => ({ failed: "offline" });

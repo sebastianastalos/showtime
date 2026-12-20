@@ -1,5 +1,7 @@
-// One check: alerts when a film gets screenings at a watched cinema for the first time.
-// Films on the watchlist always alert; others alert only while settings.alertAll is on.
+// One check: alerts when a film gets screenings at a watched cinema for the first time,
+// or comes back for a new run after a break. Films on the watchlist always alert; others
+// alert only while settings.alertAll is on. A starred film whose first dates were only a
+// preview gets one more alert when general booking opens.
 
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -35,6 +37,43 @@ const CATALOGUE_RETRY_MS = 10 * 60_000; // floor between refreshes forced by an 
 const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as new on the page
 const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
 const SET_ASIDE_MAX = 50; // undeliverable alerts kept for the page
+const RUN_GAP_MS = 7 * 864e5; // a film listed again after this long without dates is back for a new run
+// A run that starts with this many dates or fewer is a preview, early access or one-off
+// event. ODEON lists a film's general release a week at a time, so more dates than this
+// means general booking has opened.
+const PREVIEW_MAX_DATES = 2;
+
+/**
+ * Which alert, if any, a listed film gets in this check. Pure, so the rules are testable.
+ *
+ * @param {object} o
+ * @param {boolean} o.isNew          never seen at this cinema before
+ * @param {boolean} o.newRun         seen before, and listed again after RUN_GAP_MS without dates
+ * @param {boolean} o.generalOpened  its run started as a preview and now has general dates
+ * @param {boolean} o.matched        bookable while unmatched, and TMDB now matches it to a followed film
+ * @param {boolean} o.firstRun       the cinema's first check: the listings are the baseline
+ * @param {boolean} o.watched        starred or followed
+ * @param {boolean} o.alertAll       settings.alertAll
+ * @param {boolean} o.event          an event title (opera, ballet, ...) from config.ignore
+ * @returns {"new"|"back"|"general"|null}
+ */
+export function shouldAlert({ isNew = false, newRun = false, generalOpened = false, matched = false, firstRun = false, watched = false, alertAll = false, event = false }) {
+  const wanted = watched || (alertAll && !event);
+  if (matched) return "new";
+  // A starred film already on sale is worth a message even on the first run.
+  if (isNew) return watched || (!firstRun && wanted) ? "new" : null;
+  if (newRun) return wanted ? "back" : null;
+  if (generalOpened && watched) return "general";
+  return null;
+}
+
+/** Whether a film listed again starts a new run. */
+function startsNewRun(entry, now, allDatesNew) {
+  if (entry.unlistedAt != null) return now - entry.unlistedAt >= RUN_GAP_MS;
+  if (entry.listedAt != null) return false; // listed in the previous check
+  // Recorded before runs were tracked: a new run if none of its dates are carried over.
+  return allDatesNew;
+}
 
 /**
  * `cache` persists between checks in --loop mode: the ODEON client (and its token),
@@ -189,26 +228,39 @@ export async function check({
       const id = identity.get(k);
       const watched = watch.has(k);
       const previous = seen[k];
+      const title = film.title.text.trim();
+      const event = ignoreRe.some((re) => re.test(title));
       // Cancelled dates remain in firstSeen for deduplication, but only dates
       // ODEON still advertises determine whether this is a new run.
-      const newRun = previous && !startTracking && added.get(k)?.length === dates.size;
-      if (previous) {
-        previous.dates = firstSeen;
-        if (newRun && !id && followed.size && !watched) previous.awaitingMatch = true;
-        if (!(newRun && watched) && !(previous.awaitingMatch && followed.has(id))) continue;
+      const newRun = Boolean(previous) && !startTracking && startsNewRun(previous, now, added.get(k)?.length === dates.size);
+      const generalOpened = Boolean(previous?.limited) && !newRun && !startTracking && dates.size > PREVIEW_MAX_DATES;
+      const matched = Boolean(previous?.awaitingMatch && id && followed.has(id));
+      const kind = shouldAlert({ isNew: !previous, newRun, generalOpened, matched, firstRun, watched, alertAll: settings.alertAll, event });
+
+      let entry = previous;
+      if (!previous || newRun) {
+        entry = seen[k] = { title, firstSeen: today, dates: firstSeen };
+        fresh++;
+        if (dates.size <= PREVIEW_MAX_DATES) entry.limited = true;
+        // Not announced and not yet identified: announce it if TMDB later matches it to a followed film.
+        if (!kind && !id && followed.size && !watched) entry.awaitingMatch = true;
+      } else {
+        entry.dates = firstSeen;
+        if (generalOpened) delete entry.limited; // once per run, starred or not
+        // Identified since: either it is followed and announced now, or it never will be.
+        if (entry.awaitingMatch && id) delete entry.awaitingMatch;
       }
-      const title = film.title.text.trim();
-      seen[k] = { title, firstSeen: today, dates: firstSeen };
-      fresh++;
-      if (!id && followed.size && !watched && (firstRun || !settings.alertAll || ignoreRe.some((re) => re.test(title)))) {
-        seen[k].awaitingMatch = true;
-      }
-      if (firstRun && !watched) {
-        if (film.releaseDate > today && !ignoreRe.some((re) => re.test(title))) upcoming.push(title);
-        continue;
-      }
-      if (!watched && (!settings.alertAll || ignoreRe.some((re) => re.test(title)))) continue;
-      alerts.push({ key: k, siteIds: [siteId], cinema, title, watched, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
+      entry.listedAt = now;
+      delete entry.unlistedAt;
+
+      if (firstRun && !watched && !previous && film.releaseDate > today && !event) upcoming.push(title);
+      if (!kind) continue;
+      alerts.push({ key: k, siteIds: [siteId], cinema, title, watched, kind, url: filmUrl(film), dates: [...dates].sort(), releaseDate: film.releaseDate, runtime: film.runtimeInMinutes });
+    }
+    // Films no longer listed start counting towards a new run. Films recorded before runs
+    // were tracked have no listedAt and keep the old rule.
+    for (const [k, entry] of Object.entries(seen)) {
+      if (!current.has(k) && entry.listedAt != null) entry.unlistedAt ??= now;
     }
 
     const addedCount = [...added.values()].reduce((n, d) => n + d.length, 0);
