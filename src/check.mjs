@@ -8,6 +8,7 @@ import { addShowtimes, sendAlerts, sendText, sendWeek } from "./notify.mjs";
 import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 import { listingId, monitorUK } from "./horizon.mjs";
+import { businessDate, londonDate } from "./dates.mjs";
 
 // ODEON lists most films twice under different ids (e.g. standard and accessible
 // versions), so a film is identified by its normalised title.
@@ -95,10 +96,13 @@ export async function check({
   const followed = new Set(following.map((f) => f.tmdbId));
   const identity = new Map(cache.list.map((f) => [f.key, listingId(f, following)]));
   for (const [key, id] of identity) if (followed.has(id)) watch.add(key);
-  const today = new Date().toISOString().slice(0, 10);
+  const now = Date.now();
+  const today = londonDate(now);
+  // Screening dates roll over later: a 00:01 showing still belongs to yesterday's business date.
+  const businessToday = businessDate(now);
   // Keep retry data independent of the current catalogue. A restart or a missed
   // poll shouldn't erase a pending alert. Drop it once its last date has passed.
-  const alerts = (state.pendingAlerts ?? []).filter((a) => cinemas.includes(a.siteIds[0]) && a.dates.at(-1) >= today);
+  const alerts = (state.pendingAlerts ?? []).filter((a) => cinemas.includes(a.siteIds[0]) && a.dates.at(-1) >= businessToday);
   const cinemaNames = [];
   const datesByKey = new Map(); // union over all watched cinemas, for the UI
   const idsByKey = new Map(); // ODEON film ids behind each title, for showtimes
@@ -106,7 +110,6 @@ export async function check({
   const saleSince = new Map(); // earliest observation across all currently advertised dates and sites
   const releaseEvents = [];
   const weekReleases = [];
-  const now = Date.now();
 
   for (const siteId of cinemas) {
     const site = siteById.get(siteId);
@@ -125,7 +128,7 @@ export async function check({
       for (const entry of Object.values(seen)) entry.dates ??= {};
       record.datesTracked = true;
     }
-    for (const entry of Object.values(seen)) for (const d of Object.keys(entry.dates ?? {})) if (d < today) delete entry.dates[d];
+    for (const entry of Object.values(seen)) for (const d of Object.keys(entry.dates ?? {})) if (d < businessToday) delete entry.dates[d];
 
     const current = new Map();
     for (const [filmId, dates] of screening) {

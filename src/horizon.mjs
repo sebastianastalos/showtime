@@ -1,5 +1,7 @@
 // Discovery stays separate from the ODEON timetable. Only local screenings can
 // turn a follow into a booking alert.
+import { londonDate } from "./dates.mjs";
+
 const DAY = 86_400_000;
 const milestones = [10, 20, 25, 30, 40, 50, 60, 75, 100];
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -38,7 +40,7 @@ export async function searchFilms(tmdb, query) {
 }
 
 export async function discover(tmdb, now = Date.now()) {
-  const start = iso(now);
+  const start = londonDate(now);
   const end = iso(now + 180 * DAY);
   const pages = [1, 2];
   const jobs = [
@@ -95,7 +97,7 @@ function shiftYear(date, offset) {
 // The first successful lookup is a baseline. Only newly added UK cinema dates
 // warrant an early heads-up. Track failed deliveries until acknowledged.
 export async function monitorUK(tmdb, following, state, now, log, notify = true) {
-  const today = iso(now);
+  const today = londonDate(now);
   const active = new Set(following.map((f) => String(f.tmdbId)));
   const uk = state.uk ??= {};
   const removed = Object.keys(uk).filter((id) => !active.has(id));

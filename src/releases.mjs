@@ -9,6 +9,7 @@
 
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { londonDate } from "./dates.mjs";
 
 const BATCH_MIN_FILMS = 4; // regular films gaining dates in one film week, within BATCH_WINDOW_MS
 const BATCH_WINDOW_MS = 3 * 3600_000;
@@ -48,7 +49,7 @@ export async function appendReleaseLog(file, events, log = console.log) {
  * @returns {string[]} film-week start dates awaiting delivery
  */
 export function releasedWeeks(record, added, now) {
-  const today = isoDay(now);
+  const today = londonDate(now);
   const weeks = (record.weeks ??= { announced: [], pending: {} });
   weeks.announced = weeks.announced.filter((w) => weekEnd(w) >= today);
   weeks.ready = (weeks.ready ?? []).filter((w) => weekEnd(w) >= today);
