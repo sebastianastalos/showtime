@@ -34,6 +34,7 @@ import { historyReader } from "./history.mjs";
 import { listingId } from "./horizon.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
 import { startServer } from "./server.mjs";
+import { intEnv } from "./env.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
 import { nextDelay, parseWindow } from "./releases.mjs";
@@ -41,7 +42,9 @@ import { Tmdb } from "./tmdb.mjs";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url));
-} catch {}
+} catch (err) {
+  if (err.code !== "ENOENT") throw err; // a .env that exists but can't be read is a mistake
+}
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
@@ -68,24 +71,24 @@ if (!opts.cinemas.length) {
 if (!args.has("--loop")) {
   await check(opts);
 } else {
-  const every = Number(env.CHECK_EVERY_MINUTES || 5) * 60_000;
-  const fast = Number(env.FAST_CHECK_EVERY_MINUTES || 1) * 60_000;
+  const every = intEnv("CHECK_EVERY_MINUTES", 5, { min: 1 }) * 60_000;
+  const fast = intEnv("FAST_CHECK_EVERY_MINUTES", 1, { min: 1 }) * 60_000;
   const fastWindow = parseWindow(env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00");
   // Warn after a set number of failures if asked, else after three hours of them: the
   // interval varies, so a fixed count would mean less time inside the fast window.
-  const alertAfter = Number(env.ALERT_AFTER_FAILURES) || 0;
+  const alertAfter = intEnv("ALERT_AFTER_FAILURES", 0, { min: 0 });
   const FAILING_MS = 180 * 60_000;
   let failingSince = 0;
   let warned = false;
   // Kept between checks: the ODEON client and its token, the catalogue, the page's film list.
   const cache = {};
-  const catalogueEveryMs = Number(env.CATALOGUE_EVERY_MINUTES || 30) * 60_000;
+  const catalogueEveryMs = intEnv("CATALOGUE_EVERY_MINUTES", 30, { min: 1 }) * 60_000;
   let failures = 0;
   let latest = { snapshot: null, lastError: null, nextCheckAt: null };
   // PID 1 in a container gets no default signal handlers, so exit explicitly.
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
 
-  const port = Number(env.PORT ?? 8080);
+  const port = intEnv("PORT", 8080, { min: 0, max: 65535 });
   const showtimes = createShowtimes(() => cache.odeon ?? null);
   // A sample alert for a real bookable film (a starred one if any), so the test shows the
   // poster and showtimes too. Before the first check there's nothing to show, so it's text.
