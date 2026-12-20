@@ -68,6 +68,13 @@ export function shouldAlert({ isNew = false, newRun = false, generalOpened = fal
   return null;
 }
 
+/** Whether a film was listed in the previous check. */
+function wasListed(entry, businessToday) {
+  if (!entry) return false;
+  if (entry.listedAt != null) return entry.unlistedAt == null;
+  return Object.keys(entry.dates ?? {}).some((d) => d >= businessToday); // recorded before runs were tracked
+}
+
 /** Whether a film listed again starts a new run. */
 function startsNewRun(entry, now, allDatesNew) {
   if (entry.unlistedAt != null) return now - entry.unlistedAt >= RUN_GAP_MS;
@@ -205,9 +212,11 @@ export async function check({
       }
     }
 
-    // A weekly release: many regular films gaining dates in the same film week at once.
+    // A weekly release: many regular films, mostly ones already showing, gaining dates in
+    // the coming film week at once. Run fields aren't updated until after this.
     const regular = new Map([...added].filter(([k]) => !ignoreRe.some((re) => re.test(current.get(k).film.title.text))));
-    for (const start of releasedWeeks(record, regular, now)) {
+    const showing = new Set([...current.keys()].filter((k) => wasListed(seen[k], businessToday)));
+    for (const start of releasedWeeks(record, regular, now, { showing })) {
       const end = weekEnd(start);
       const inWeek = [...current].filter(([, { film, dates }]) => !ignoreRe.some((re) => re.test(film.title.text)) && [...dates].some((d) => d >= start && d <= end));
       weekReleases.push({

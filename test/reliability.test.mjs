@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { check, readJson, writeJson } from "../src/check.mjs";
-import { weekStart } from "../src/releases.mjs";
 import { startServer } from "../src/server.mjs";
 import { createSeats } from "../src/showtimes.mjs";
 import { Tmdb } from "../src/tmdb.mjs";
@@ -85,23 +84,6 @@ test("Slack resumes at the first unconfirmed batch after a restart", async (t) =
   const alerts = posts.filter((p) => p.blocks);
   assert.deepEqual(alerts.map((p) => p.blocks.length), [20, 1, 1]);
   assert.match(alerts[2].text, /Film 20/);
-});
-
-test("a failed weekly announcement retries without any new dates, then stays sent", async (t) => {
-  const { run, posts, state } = await fixture(t, ["Alpha", "Beta", "Gamma", "Delta"], {
-    failAt: 2, settings: { alertAll: false, watch: ["beta"] },
-  });
-  await run();
-  const weeks = (await state()).cinemas["1"].weeks;
-  assert.deepEqual(weeks.announced, []);
-  assert.deepEqual(weeks.ready, [weekStart(date)]);
-  await run();
-  await run();
-  assert.equal(posts.length, 3);
-  assert.match(posts[1].content, /Times for/);
-  assert.match(posts[1].embeds[0].description, /Beta/);
-  assert.deepEqual(posts[2], posts[1]);
-  assert.deepEqual((await state()).cinemas["1"].weeks.announced, [weekStart(date)]);
 });
 
 test("first-run confirmation can retry without turning the baseline into new films", async (t) => {

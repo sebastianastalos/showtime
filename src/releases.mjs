@@ -4,7 +4,7 @@
 //   - keeps a permanent log of every film and screening date as it first appears, so the
 //     real pattern for a cinema can be checked against that (past dates are pruned from
 //     state.json, so it can't answer this on its own);
-//   - spots a weekly release: many films gaining dates in the same film week at once;
+//   - spots a weekly release: many films gaining dates in next week's programme at once;
 //   - picks the check interval, checking more often in the usual release window.
 
 import { appendFile, mkdir } from "node:fs/promises";
@@ -12,7 +12,9 @@ import { dirname } from "node:path";
 import { londonDate } from "./dates.mjs";
 
 const BATCH_MIN_FILMS = 4; // regular films gaining dates in one film week, within BATCH_WINDOW_MS
+const BATCH_MIN_SHOWING = 2; // of which films already showing: a weekly release extends current films
 const BATCH_WINDOW_MS = 3 * 3600_000;
+const AHEAD_MAX_DAYS = 7; // a weekly release is for the film week starting within a week
 const DAY_MS = 864e5;
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -37,34 +39,43 @@ export async function appendReleaseLog(file, events, log = console.log) {
   }
 }
 
+// A pending film is {at, showing}; state from before `showing` was kept holds just `at`.
+const pendingFilm = (value) => (typeof value === "number" ? { at: value, showing: true } : value);
+
 /**
- * Tracks which regular films gained dates in each future film week, and returns the weeks
- * awaiting announcement. A week counts once BATCH_MIN_FILMS films gain dates in it
- * within BATCH_WINDOW_MS, which a weekly release does at once and a blockbuster going on
- * sale early doesn't. Keep qualifying weeks ready until the webhook succeeds.
+ * Tracks which regular films gained dates in the coming film week, and returns the weeks
+ * awaiting announcement. A week counts once BATCH_MIN_FILMS films gain dates in it within
+ * BATCH_WINDOW_MS, BATCH_MIN_SHOWING of them already showing. A weekly release does that
+ * at once. Neither a batch of new films going on sale early nor extra shows added to the
+ * current week does, and an early batch doesn't stop the real release being spotted.
+ * Keep qualifying weeks ready until the webhook succeeds.
  *
  * @param {object} record           the cinema's state record (keeps `weeks` between checks)
  * @param {Map<string,string[]>} added  film key -> dates first seen in this check
  * @param {number} now
+ * @param {{showing?: Set<string>}} [o]  films listed before this check; omitted, every film counts as showing
  * @returns {string[]} film-week start dates awaiting delivery
  */
-export function releasedWeeks(record, added, now) {
+export function releasedWeeks(record, added, now, { showing } = {}) {
   const today = londonDate(now);
   const weeks = (record.weeks ??= { announced: [], pending: {} });
   weeks.announced = weeks.announced.filter((w) => weekEnd(w) >= today);
   weeks.ready = (weeks.ready ?? []).filter((w) => weekEnd(w) >= today);
+  const ahead = (w) => (dayMs(w) - dayMs(today)) / DAY_MS;
   for (const [w, films] of Object.entries(weeks.pending)) {
-    for (const [k, at] of Object.entries(films)) if (now - at > BATCH_WINDOW_MS) delete films[k];
-    if (!Object.keys(films).length || weekEnd(w) < today) delete weeks.pending[w];
+    for (const [k, value] of Object.entries(films)) if (now - pendingFilm(value).at > BATCH_WINDOW_MS) delete films[k];
+    if (!Object.keys(films).length || ahead(w) < 0 || ahead(w) > AHEAD_MAX_DAYS) delete weeks.pending[w];
   }
   for (const [k, dates] of added) {
     for (const w of new Set(dates.map(weekStart))) {
+      if (ahead(w) < 0 || ahead(w) > AHEAD_MAX_DAYS) continue; // the current week, or one far off
       if (weeks.announced.includes(w) || weeks.ready.includes(w)) continue;
-      (weeks.pending[w] ??= {})[k] ??= now;
+      (weeks.pending[w] ??= {})[k] ??= { at: now, showing: showing ? showing.has(k) : true };
     }
   }
   for (const [w, films] of Object.entries(weeks.pending)) {
-    if (Object.keys(films).length < BATCH_MIN_FILMS) continue;
+    const list = Object.values(films).map(pendingFilm);
+    if (list.length < BATCH_MIN_FILMS || list.filter((f) => f.showing).length < BATCH_MIN_SHOWING) continue;
     weeks.ready.push(w);
     delete weeks.pending[w];
   }
