@@ -33,8 +33,8 @@ import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sourc
 import { historyReader } from "./history.mjs";
 import { listingId } from "./horizon.mjs";
 import { addShowtimes, sendAlerts, sendText } from "./notify.mjs";
-import { startServer } from "./server.mjs";
-import { intEnv } from "./env.mjs";
+import { healthReport, startServer } from "./server.mjs";
+import { intEnv, listEnv } from "./env.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
 import { nextDelay, parseWindow } from "./releases.mjs";
@@ -45,6 +45,14 @@ try {
 } catch (err) {
   if (err.code !== "ENOENT") throw err; // a .env that exists but can't be read is a mistake
 }
+
+const stamp = () => new Date().toISOString();
+// A stray rejected promise is logged, not fatal: the alert loop should keep running.
+process.on("unhandledRejection", (reason) => console.error(`[${stamp()}] unhandled rejection: ${reason?.stack ?? reason}`));
+process.on("uncaughtException", (err) => {
+  console.error(`[${stamp()}] uncaught exception: ${err?.stack ?? err}`);
+  process.exit(1);
+});
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
@@ -85,8 +93,27 @@ if (!args.has("--loop")) {
   const catalogueEveryMs = intEnv("CATALOGUE_EVERY_MINUTES", 30, { min: 1 }) * 60_000;
   let failures = 0;
   let latest = { snapshot: null, lastError: null, nextCheckAt: null };
-  // PID 1 in a container gets no default signal handlers, so exit explicitly.
-  for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
+  // PID 1 in a container gets no default signal handlers, so exit explicitly, but let a
+  // check and its deliveries finish first: Docker waits 10 s before killing.
+  const STOP_GRACE_MS = 8_000;
+  let busy = null; // settles when the check in progress is done
+  let server = null;
+  let stopping = false;
+  for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => {
+    if (stopping) process.exit(1); // a second signal stops at once
+    stopping = true;
+    server?.close();
+    if (busy) {
+      opts.log(`${sig}: finishing the current check before exiting`);
+      const finished = await Promise.race([busy.then(() => true), new Promise((r) => setTimeout(r, STOP_GRACE_MS, false))]);
+      if (!finished) opts.log(`stopped waiting for the check after ${STOP_GRACE_MS / 1000} s`);
+    }
+    process.exit(0);
+  });
+  // /healthz fails once no check has succeeded for three intervals (at least 10 minutes).
+  const startedAt = Date.now();
+  let lastSuccessAt = 0;
+  const staleAfterMs = Math.max(3 * every, 10 * 60_000);
 
   const port = intEnv("PORT", 8080, { min: 0, max: 65535 });
   const showtimes = createShowtimes(() => cache.odeon ?? null);
@@ -119,19 +146,24 @@ if (!args.has("--loop")) {
   const venues = parseNearby(env.NEARBY_CINEMAS);
   const nearby = port && !dryRun && venues.length ? nearbyProgrammes(venues, { area: env.NEARBY_AREA?.trim(), log: opts.log }) : null;
   const history = opts.cinemas.length === 1 ? historyReader(opts.releaseLog, opts.cinemas[0], opts.log) : null;
-  if (port) startServer({
+  if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
     ratings, tmdb: opts.tmdb, schedule, nearby, history, log: opts.log,
+    allowedHosts: listEnv("ALLOWED_HOSTS"),
+    health: () => healthReport({ startedAt, lastSuccessAt, staleAfterMs }),
   });
 
   opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${fastWindow && fast < every ? ` (every ${fast / 60_000} min ${env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00"})` : ""}${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
   for (;;) {
     // Refresh optional sources independently of booking checks and web requests.
     void schedule?.read();
+    let settle;
+    busy = new Promise((r) => { settle = r; });
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
       void nearby?.refresh();
       latest = { snapshot, lastError: null, nextCheckAt: null };
+      lastSuccessAt = Date.now();
       if (warned) await sendText(opts.webhook, "✅ Showtime checks are working again.").catch(() => {});
       failures = 0;
       failingSince = 0;
@@ -147,6 +179,8 @@ if (!args.has("--loop")) {
         await sendText(opts.webhook, `⚠️ Showtime has failed ${failures} checks in a row, so new films may be missed. Last error: ${err.message}`).catch(() => {});
       }
     }
+    settle();
+    busy = null;
     const delay = nextDelay(Date.now(), every, fast, fastWindow);
     latest.nextCheckAt = new Date(Date.now() + delay).toISOString();
     await new Promise((r) => setTimeout(r, delay));
