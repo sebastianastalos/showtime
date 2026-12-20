@@ -38,9 +38,10 @@ const FRESH_MS = 48 * 3600_000; // how long newly added screening dates count as
 const BBFC = new Set(["U", "PG", "12A", "12", "15", "18", "R18"]); // UK ratings with an official symbol
 const SET_ASIDE_MAX = 50; // undeliverable alerts kept for the page
 const RUN_GAP_MS = 7 * 864e5; // a film listed again after this long without dates is back for a new run
-// A run that starts with this many dates or fewer is a preview, early access or one-off
-// event. ODEON lists a film's general release a week at a time, so more dates than this
-// means general booking has opened.
+// A run that starts with this many dates or fewer, all before the film's release date, is
+// a preview or early access. ODEON lists a film's general release a week at a time, so
+// more dates than this means general booking has opened. Counting dates, rather than
+// watching for a new film week, keeps a film's weekly extensions from looking like one.
 const PREVIEW_MAX_DATES = 2;
 
 /**
@@ -241,7 +242,9 @@ export async function check({
       if (!previous || newRun) {
         entry = seen[k] = { title, firstSeen: today, dates: firstSeen };
         fresh++;
-        if (dates.size <= PREVIEW_MAX_DATES) entry.limited = true;
+        // At the baseline a film may be anywhere in its run, so only a later start counts.
+        const release = film.releaseDate?.slice(0, 10);
+        if (!startTracking && dates.size <= PREVIEW_MAX_DATES && !(release && [...dates].some((d) => d >= release))) entry.limited = true;
         // Not announced and not yet identified: announce it if TMDB later matches it to a followed film.
         if (!kind && !id && followed.size && !watched) entry.awaitingMatch = true;
       } else {

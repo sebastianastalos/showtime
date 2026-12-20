@@ -94,6 +94,16 @@ test("a film first listed for general booking doesn't get a second alert", async
   assert.deepEqual((await h.run()).alerts, []);
 });
 
+test("two dates on or after the release date, or at the baseline, aren't a preview", async (t) => {
+  const h = await established(t, { settings: { watch: ["home alone", "other"], alertAll: false } });
+  h.films[1].releaseDate = D(5);
+  h.screenings.set("1", [D(5), D(6)]); // the last two days of a short run, not a preview
+  assert.deepEqual((await h.run()).alerts.map((a) => a.kind), ["new"]);
+  h.screenings.set("1", [D(5), D(6), D(7)]);
+  h.screenings.set("0", [D(0), D(30), D(31)]); // Other had two dates at the baseline
+  assert.deepEqual((await h.run()).alerts, []);
+});
+
 test("an old state file loads and keeps its stars, seen films and pending alerts", async (t) => {
   const h = await harness(t, {
     now: NOW,
