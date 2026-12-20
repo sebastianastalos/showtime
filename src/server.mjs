@@ -11,7 +11,7 @@ import { MAX_SEAT_IDS } from "./showtimes.mjs";
 import { londonDate } from "./dates.mjs";
 import { watchMatcher } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
-import { scheduleMatcher, withSchedule, titleKey } from "./sources.mjs";
+import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { programmeLookup } from "./programme.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
@@ -122,13 +122,12 @@ const CSP =
  * @param {import("./tmdb.mjs").Tmdb} [o.tmdb]
  * @param {ReturnType<typeof import("./sources.mjs").feed>} [o.schedule]
  * @param {ReturnType<typeof import("./sources.mjs").nearbyProgrammes>} [o.nearby]
- * @param {ReturnType<typeof import("./history.mjs").historyReader>} [o.history]
  * @param {string[]} [o.allowedHosts]  Host names (optionally with a port) the page answers to; unset allows any
  * @param {() => [number, object]} [o.health]  the /healthz status and body
  * @param {(message: string) => void} [o.log]
  */
 export function startServer({
-  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby, history,
+  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby,
   allowedHosts, health, log = console.log,
 }) {
   const allowHost = hostAllowed(allowedHosts);
@@ -308,12 +307,8 @@ export function startServer({
           // Drop catalogue entries that opened elsewhere and never came here.
           .filter((f) => f.watched || f.status === "bookable" || f.releaseDate >= recent)
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
-        const past = await history?.();
-        const listed = new Set(past ? [...films, ...scheduleRows].map((f) => titleKey(f.title)) : []);
-        const seasonal = past?.seasonal.filter((s) => !listed.has(titleKey(s.title))).slice(0, 8);
         return send(200, {
           cinema: snapshot.cinema,
-          history: past && { weekly: past.weekly, seasonal },
           nearby: nearby?.listings(),
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,

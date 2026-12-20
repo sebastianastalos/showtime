@@ -132,8 +132,7 @@ appears once above the day tabs.
 
 ## Discovery
 
-Separate announced dates and nearby listings from possible returns and
-past patterns. Each section states its source once in its header, and
+Separate announced dates and nearby listings from possible returns. Each section states its source once in its header, and
 section jump links show counts. A card for a film already listed locally
 gets a star on its poster. Anything else gets Find, which searches. A
 poster identified later only adds the star, so the action never swaps under

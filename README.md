@@ -124,19 +124,6 @@ the programme's headings every six hours. **Screening nearby** (or **Screening i
 Matches on the film page
 are title hints only. Other venues never trigger a booking alert.
 
-**Local patterns** uses the configured cinema's own `releases.jsonl`. It
-looks at the last 12 weekly programme releases within 26 weeks. At least four
-observed programmes and a majority on one weekday are required before showing
-the weekday and median UK observation time. Advance sales over a week early
-and dates added after the film week started are excluded.
-
-Seasonal suggestions cover this month and the next two. A title must have
-screenings recorded for the same calendar month in at least two previous years
-within the last five years. The guide excludes event broadcasts and titles
-already listed by ODEON or the distributor schedule, including titles already
-logged for the target month. No history is inferred
-before logging started. Patterns are disabled for multi-cinema configurations.
-
 For films followed through TMDB, Showtime checks UK theatrical and limited
 theatrical dates daily, up to four films per check. The first lookup establishes
 the baseline. A newly added UK date triggers a separate heads-up. A date

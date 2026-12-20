@@ -870,7 +870,7 @@ function hzReturn(row) {
 function hzProgrammeRow(row) {
   const local = localMatch(row);
   const edition = hzEdition(row);
-  const credit = row.venues ? venueLinks(row.venues) : row.years ? `Shown here in ${row.years.join(", ")}` : esc(row.distributor ?? "");
+  const credit = venueLinks(row.venues ?? []);
   return `<li class="hz-pg" ${hzRegister(row, local)}>
     <div class="hz-artbox"><button type="button" class="hz-art hz-open" ${hzTarget(row, local)} data-art tabindex="-1" aria-hidden="true">${local ? poster(local, "hz-poster") : hzNoArt(row)}</button></div>
     <div class="hz-pg-film">
@@ -975,20 +975,6 @@ function nearbySection(data) {
   </section>`;
 }
 
-function historySection(history) {
-  if (!history) return "";
-  const { weekly, seasonal } = history;
-  if (!weekly && !seasonal.length) return "";
-  return `<section class="hz-sec" aria-labelledby="hz-history">
-    <div class="hz-head">
-      <h2 tabindex="-1" id="hz-history" class="hz-h2">Local patterns</h2>
-      ${hzTag("track", "From past listings")}
-    </div>
-    ${weekly ? `<p class="hz-note">Showtime first spotted ${weekly.count} of the last ${weekly.total} weekly programmes on a <strong>${esc(weekly.weekday)}</strong>. The median time on that day was <strong>${esc(weekly.time)}</strong> UK time.</p>` : ""}
-    ${seasonal.length ? `<p class="hz-note">These titles have played here in the same month in previous years. A return is unconfirmed.</p>${hzProgrammeList(seasonal, "Previous years")}` : ""}
-  </section>`;
-}
-
 function hzUk(films) {
   if (!films.length) return "";
   const months = new Map();
@@ -1059,11 +1045,8 @@ function hzPage(request, saved, more, discovery) {
   const pool = [...saved, ...more];
   const releases = pool.filter((f) => hzRelease(f)).sort((a, b) => hzRelease(a).localeCompare(hzRelease(b)));
   const possible = pool.filter((f) => f.anniversary && !hzRelease(f)).sort((a, b) => a.anniversaryDate.localeCompare(b.anniversaryDate));
-  const history = state.data.history;
-  const patterns = historySection(history);
-
   const confirmed = returnsSection(returns) + nearbySection(nearby) + hzUk(releases);
-  const speculative = hzPossible(possible) + patterns;
+  const speculative = hzPossible(possible);
 
   // A long page: jump links with counts, in page order.
   const jumps = [
@@ -1071,8 +1054,7 @@ function hzPage(request, saved, more, discovery) {
     ["hz-nearby", nearby?.area ? `In ${nearby.area}` : "Nearby", nearby?.titles.length ?? 0],
     ["hz-uk", "UK dates", releases.length],
     ["hz-possible", "Possible returns", possible.length],
-    ["hz-history", "Local patterns", patterns ? (history.seasonal?.length || 0) : 0, Boolean(patterns)],
-  ].filter(([, , n, show]) => n || show);
+  ].filter(([, , n]) => n);
 
   const view = $("#listings")?.dataset.view === "grid" ? "grid" : "list";
   const show = (value, label) => `<button type="button" data-hz-show="${value}" aria-pressed="${horizonShow === value}">${label}</button>`;

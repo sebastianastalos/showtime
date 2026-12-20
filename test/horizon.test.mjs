@@ -217,9 +217,8 @@ test("discovery sources degrade independently and cannot set ODEON availability"
   const snapshot = { cinema: "ODEON Example", films: [{ title, originalYear: 1997, key: "the voyage", releaseDate: row.date }], dates: new Map() };
   const schedule = { current: { rows: [row] }, async read() { return this.current; } };
   const nearby = { listings: () => ({ titles: [{ title, venues: [] }], missing: [] }) };
-  const history = async () => ({ seasonal: [{ title }, { title: "Another title" }] });
   const tmdb = { enabled: true, get: async () => { throw new Error("offline"); } };
-  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, tmdb, schedule, nearby, history });
+  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, tmdb, schedule, nearby });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, "listening");
   const get = async (path) => (await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`)).json();
@@ -228,7 +227,7 @@ test("discovery sources degrade independently and cannot set ODEON availability"
   assert.equal(guide.films[0].status, "upcoming");
   assert.equal(guide.films[0].distribution.date, row.date);
   assert.equal(guide.nearby.titles[0].title, title);
-  assert.deepEqual(guide.history.seasonal, [{ title: "Another title" }]);
+  assert.equal("history" in guide, false);
   const withoutTMDB = await get("horizon");
   assert.equal(withoutTMDB.partial, true);
   assert.deepEqual(withoutTMDB.returns, [row]);

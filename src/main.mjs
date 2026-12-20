@@ -31,7 +31,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
 import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
-import { historyReader } from "./history.mjs";
 import { failureWarnings } from "./loop.mjs";
 import { addShowtimes, sendAlerts, sendText, webhookProblem } from "./notify.mjs";
 import { healthReport, startServer } from "./server.mjs";
@@ -146,10 +145,9 @@ if (!args.has("--loop")) {
   const schedule = port && opts.tmdb.enabled && !dryRun ? feed(FDA, parseSchedule, { log: opts.log }) : null;
   const venues = parseNearby(env.NEARBY_CINEMAS);
   const nearby = port && !dryRun && venues.length ? nearbyProgrammes(venues, { area: env.NEARBY_AREA?.trim(), log: opts.log }) : null;
-  const history = opts.cinemas.length === 1 ? historyReader(opts.releaseLog, opts.cinemas[0], opts.log) : null;
   if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
-    ratings, tmdb: opts.tmdb, schedule, nearby, history, log: opts.log,
+    ratings, tmdb: opts.tmdb, schedule, nearby, log: opts.log,
     allowedHosts: listEnv("ALLOWED_HOSTS"),
     health: () => healthReport({ startedAt, lastSuccessAt, staleAfterMs }),
   });
