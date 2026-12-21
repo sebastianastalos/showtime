@@ -349,7 +349,7 @@ function renderFilter() {
   const show = has || state.data.reReleases !== "off";
   $("#filter").classList.toggle("hidden", !show);
   if (!show) state.filter = "all";
-  for (const b of $$("#filter [data-filter]")) b.setAttribute("aria-pressed", String(b.dataset.filter === state.filter));
+  $("#filter").setAttribute("aria-pressed", String(state.filter === "rere"));
 }
 
 // ---------- favourites ----------
@@ -717,7 +717,7 @@ function renderPeriods(periods) {
   const modes = ["now", "upcoming"].filter((key) => periods.has(key)).map((key) => {
     const name = key === "now" ? "Showing now" : "Upcoming";
     const count = periods.get(key).length;
-    return `<button type="button" data-period="${key}" aria-label="${name}, ${plural(count, "film")}" aria-pressed="${mode === key}">${name}<span>${plural(count, "film")}</span></button>`;
+    return `<button type="button" data-period="${key}" aria-label="${name}, ${plural(count, "film")}" aria-pressed="${mode === key}">${name}<span>${count}</span></button>`;
   }).join("");
   const months = [...periods].filter(([key]) => /^\d{4}-\d{2}$/.test(key));
   const strip = [["upcoming", periods.get("upcoming") ?? [], "All months"], ...months.map(([key, list]) => [key, list, monthTitle(key)])]
@@ -2416,7 +2416,7 @@ document.addEventListener("click", (e) => {
     return bar.scrollBy({ left: Number(t.dataset.step) * bar.clientWidth * .8 });
   }
   if (t.dataset.filter) {
-    state.filter = t.dataset.filter;
+    state.filter = state.filter === t.dataset.filter ? "all" : t.dataset.filter; // pressing it again clears it
     writeRoute("replace", null);
     renderFilter();
     renderTimeline();

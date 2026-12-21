@@ -99,10 +99,13 @@ use a minimum 178px poster width, 22px between columns and 40px between
 rows. Phones keep two columns. Use a 2:3 poster area, a typeset fallback
 and a two-line title.
 
-Showing now and Upcoming are the two primary modes, shown as underlined
-tabs with counts. Under Upcoming, a quieter strip of month chips narrows the
-list. Month counts are subsets of Upcoming, and a month chip uses the same
-words as its heading. Search and the re-release filter span months.
+Showing now and Upcoming are the two primary modes, set as a pair of headings
+with counts: the current one bright and semibold, the other dimmed, with no
+underline. Under Upcoming, a quieter row of months narrows the list. Month
+counts are subsets of Upcoming, and a month uses the same words as its heading.
+Re-releases is one on/off button beside the layout toggle. Months, Re-releases
+and `.seg` share one selected look: a fill plus a hairline ring. Search and the
+re-release filter span months.
 Horizontal strips fade at whichever edge has more to scroll.
 
 Showing now lists what leaves soonest first. A showing film's card gives the
