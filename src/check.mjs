@@ -488,7 +488,7 @@ export async function check({
   }
   if (!dryRun && delivery.changed) await writeJson(stateFile, state);
   const snapshot = {
-    cinema: cinemaNames.join(" · "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates, lastShown,
+    cinema: cinemaNames.join(", "), siteIds: cinemas, films: cache.list, dates, freshDates, saleSince, filmIds, ukDates, lastShown,
     checkedAt: new Date().toISOString(), tmdbError: cache.tmdbError, deliveryError: state.deliveryError ?? null,
   };
   // Still a failed check, but the page gets this check's data.

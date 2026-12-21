@@ -395,6 +395,7 @@ body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 .month-head { gap: 12px; align-items: baseline; flex-wrap: wrap; margin: 28px 0 20px; }
 .month-head h2 { font-size: var(--fs-section); font-weight: 600; line-height: 1.25; letter-spacing: -.018em; overflow-wrap: anywhere; }
 .month-head span, .film-meta, .release-label { font-size: var(--fs-meta); color: var(--text-2); }
+.month-head.sr-only + .catalogue { margin-top: 24px; } /* the mode above already says Showing now */
 .month-group + .month-group { margin-top: 48px; }
 .empty-list { text-align: center; color: var(--text-2); padding-block: 40px; }
 .empty-list button { margin-top: 16px; }

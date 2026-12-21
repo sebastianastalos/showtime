@@ -70,7 +70,7 @@ test("a failed weekly announcement retries without any new dates, then stays sen
   await h.run();
   assert.equal(h.posts.length, 2);
   assert.match(h.posts[0].content, /Times for/);
-  assert.match(h.posts[0].embeds[0].description, /4 films showing[\s\S]*\[Beta\]\(.*\) · 2 days/);
+  assert.match(h.posts[0].embeds[0].description, /4 films showing[\s\S]*\[Beta\]\(.*\) \(2 days\)/);
   assert.equal(h.posts[0].embeds[0].footer.text, "Only starred films get their own alerts.");
   assert.deepEqual((await h.state()).cinemas[1].weeks.announced, [NEXT_WEEK]);
 });

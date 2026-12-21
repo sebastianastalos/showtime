@@ -31,9 +31,9 @@ const KIND_LINE = { back: "Back for a new run", general: "General booking is now
 
 function describe(a) {
   const span = a.dates.length > 1 ? `${fmtDate(a.dates[0])} – ${fmtDate(a.dates.at(-1))}` : fmtDate(a.dates[0]);
-  const lines = [`**${a.cinema}** · ${a.dates.length} day${a.dates.length === 1 ? "" : "s"} listed (${span})`];
+  const lines = [`**${a.cinema}**, ${a.dates.length} day${a.dates.length === 1 ? "" : "s"} listed (${span})`];
   const facts = [a.certificate, a.runtime ? fmtRuntime(a.runtime) : null, a.releaseDate ? released(a.releaseDate) : null].filter(Boolean);
-  if (facts.length) lines.push(facts.join(" · "));
+  if (facts.length) lines.push(facts.join(", "));
   if (KIND_LINE[a.kind]) lines.unshift(KIND_LINE[a.kind]);
   return lines.join("\n");
 }
@@ -43,12 +43,12 @@ const icon = (a) => (a.watched ? "⭐" : "🎟️");
 const VERB = { back: "is back", general: "is open for general booking" };
 const verb = (a) => VERB[a.kind] ?? "is now bookable";
 
-// One day's showtimes, grouped by format: "Dolby Cinema · 3D  [14:30](…) · [19:45](…)".
+// One day's showtimes, grouped by format: "Dolby Cinema, 3D  [14:30](…), [19:45](…)".
 // Times link to ODEON's seat picker; if the links don't fit, plain times do.
 function groups(showtimes) {
   const byLabel = new Map();
   for (const s of showtimes) {
-    const label = [s.format, ...s.kinds].join(" · ");
+    const label = [s.format, ...s.kinds].join(", ");
     (byLabel.get(label) ?? byLabel.set(label, { format: s.format, list: [] }).get(label)).list.push(s);
   }
   return [...byLabel].sort(([, a], [, b]) => FORMAT_ORDER.indexOf(a.format) - FORMAT_ORDER.indexOf(b.format));
@@ -61,7 +61,7 @@ function dayText(showtimes, { links = true, md = true } = {}) {
     return links && md ? `[${t}](${s.bookUrl})` : t;
   };
   return groups(showtimes)
-    .map(([label, { list }]) => (md ? `**${label}**  ` : `${label}: `) + list.map(time).join(" · "))
+    .map(([label, { list }]) => (md ? `**${label}**  ` : `${label}: `) + list.map(time).join(", "))
     .join("\n");
 }
 
@@ -315,7 +315,7 @@ export async function sendWeek(webhook, w) {
   const headline = `🗓️ Times for **${range}** are out at ${w.cinema}`;
   const list = (link) =>
     w.starred.length
-      ? w.starred.map((f) => `⭐ ${link(f)} · ${f.days} day${f.days === 1 ? "" : "s"}`).join("\n")
+      ? w.starred.map((f) => `⭐ ${link(f)} (${f.days} day${f.days === 1 ? "" : "s"})`).join("\n")
       : "None of your starred films have times that week.";
   const films = `${w.total} film${w.total === 1 ? "" : "s"} showing.`;
   if (!webhook) return console.log(`[notify] ${headline.replace(/\*\*/g, "")}\n  ${films}\n  ${list((f) => f.title).replace(/\n/g, "\n  ")}`);
@@ -349,7 +349,7 @@ export async function sendLastChance(webhook, { cinema, films }) {
   }
   for (let i = 0; i < films.length; i += 10) {
     const list = films.slice(i, i + 10);
-    const text = `${headline(list)} at ${cinema}\n${list.map((f) => `**${f.title}** · ${when(f)}: <${f.url}>`).join("\n")}`;
+    const text = `${headline(list)} at ${cinema}\n${list.map((f) => `**${f.title}**, ${when(f).replace(/^L/, "l")}: <${f.url}>`).join("\n")}`;
     await postFirst(webhook, [
       {
         username: "Showtime",

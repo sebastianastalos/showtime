@@ -63,6 +63,8 @@ function clock(ts) {
   return iso === todayIso() ? time : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${time}`;
 }
 
+// Separate facts on one line are set apart by this gap; facts that read as a phrase use words.
+const GAP = "\u2003";
 function runtime(min) {
   if (!min) return "";
   const h = Math.floor(min / 60);
@@ -75,7 +77,7 @@ function meta(f, size = 20, extra = []) {
   const rating = f.certIcon
     ? `<img class="bbfc" src="${esc(f.certIcon)}" alt="${esc(f.certificate)}" width="${size}" height="${size}" decoding="async">`
     : f.certificate ? certChip(f.certificate) : "";
-  const rest = [runtime(f.runtime) && esc(runtime(f.runtime)), ...extra].filter(Boolean).join(" · ");
+  const rest = [runtime(f.runtime) && esc(runtime(f.runtime)), ...extra].filter(Boolean).join(GAP);
   return rating || rest ? `<span class="inline-flex flex-wrap items-center gap-x-1.5 align-top">${rating}${rest ? `<span>${rest}</span>` : ""}</span>` : "";
 }
 // Screening dates ODEON added in the last 48 hours.
@@ -269,7 +271,7 @@ function poster(f, cls) {
 function reTag(f) {
   if (!f.reRelease) return "";
   const label = f.distribution?.age ? `${ordinal(f.distribution.age)} anniversary` : "Re-release";
-  return `<span class="release-label">${label}${f.originalYear ? " · " + esc(f.originalYear) : ""}</span>`;
+  return `<span class="release-label">${label}${f.originalYear ? `, ${esc(f.originalYear)}` : ""}</span>`;
 }
 
 const STATE_LABEL = { now: "Showing now", sale: "Tickets on sale", await: "Awaiting tickets", track: "Not at your cinema yet" };
@@ -397,7 +399,7 @@ function railStatus(f) {
   const date = favDate(f);
   if (s === "sale") return date ? `From ${shortDay(date)}` : "";
   if (s === "now") return f.lastDate ? `Until ${shortDay(f.lastDate)}` : "";
-  if (s === "await") return date ? `${shortDay(date)} · ${countdown(date)}` : "Date TBC";
+  if (s === "await") return date ? `${shortDay(date)}${GAP}${countdown(date).replace(/^\d/, "in $&")}` : "Date TBC";
   if (f.distribution) return `UK ${dayMonth(f.distribution.date)}`;
   return f.ukDate ? `UK ${dayMonth(f.ukDate)}` : "UK date TBC";
 }
@@ -434,7 +436,7 @@ function nextInner(f) {
       const a = seatState(s);
       const time = londonTime(s.startsAt);
       const label = [`Book ${time}`, s.format, day, a.text].filter(Boolean).join(", ");
-      const body = `<b>${time}</b><small>${esc(s.format)}${a.few ? ` · <em>${esc(String(s.seat.available))}</em>` : ""}</small>${meter(s.soldOut ? 100 : s.seat?.pct, !state.seats.get(s.id) || state.seats.get(s.id).loading)}`;
+      const body = `<b>${time}</b><small>${esc(s.format)}${a.few ? `\u2002<em>${esc(String(s.seat.available))}</em>` : ""}</small>${meter(s.soldOut ? 100 : s.seat?.pct, !state.seats.get(s.id) || state.seats.get(s.id).loading)}`;
       return a.off
         ? `<li data-sid="${esc(s.id)}"><span class="nx-time out" role="img" aria-label="${esc(label)}">${body}</span></li>`
         : `<li data-sid="${esc(s.id)}"><a class="nx-time${a.few ? " few" : ""}" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">${body}</a></li>`;
@@ -495,13 +497,13 @@ function favRow(f) {
     cd = date ? countdown(date) : "";
     action = `<button type="button" class="btn btn-sm fv-only-d" data-open="${esc(f.key)}">All times</button>`;
   } else if (s === "await") {
-    sub = [date ? shortDay(date) : "Date TBC", f.reRelease && `Re-release${f.originalYear ? ` · ${f.originalYear}` : ""}`];
+    sub = [date ? shortDay(date) : "Date TBC", f.reRelease && `Re-release${f.originalYear ? `, ${f.originalYear}` : ""}`];
     cd = date ? countdown(date) : "";
   } else {
     sub = [f.distribution ? `Scheduled for ${shortDay(f.distribution.date)}` : f.ukDate ? `UK release ${shortDay(f.ukDate)}` : "Not listed yet"];
     cd = date ? countdown(date) : "";
   }
-  const line = [esc(sub.filter(Boolean).join(" · ")), tagMark(f), lastTag(f), fresh].filter(Boolean).join(" ");
+  const line = [esc(sub.filter(Boolean).join(GAP)), tagMark(f), lastTag(f), fresh].filter(Boolean).join(" ");
   const menu = `fvm-${++menuSeq}`;
   return `<li class="frow">
   <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-art")}</button>
@@ -623,7 +625,7 @@ function renderFavourites() {
   if (favFilter !== "all" && !counts[favFilter]) favFilter = "all";
   const d = state.data;
   const sub = starred.length
-    ? [plural(starred.length, "film"), d.checkedAt && `Checked ${clock(d.checkedAt)}`, d.nextCheckAt && `next ${clock(d.nextCheckAt)}`].filter(Boolean).join(" · ")
+    ? [plural(starred.length, "film"), d.checkedAt && `Checked ${clock(d.checkedAt)}${d.nextCheckAt ? `, next ${clock(d.nextCheckAt)}` : ""}`].filter(Boolean).join(GAP)
     : "Films you star appear here";
   const filters = favs.length
     ? `<div class="seg" role="group" aria-label="Filter by booking state" data-scroller>${FAV_FILTERS.filter(([id]) => id === "all" || counts[id]).map(
@@ -804,7 +806,7 @@ function filmRow(f, { sectionState = false } = {}) {
 function discoveryDate(f) {
   if (f.distribution) return shortDay(f.distribution.date);
   if (f.ukDate) return shortDay(f.ukDate);
-  if (f.anniversary) return `${f.anniversary} years · ${fmt(f.anniversaryDate, { month: "short", year: "numeric" })}`;
+  if (f.anniversary) return `${f.anniversary} years in ${fmt(f.anniversaryDate, { month: "short", year: "numeric" })}`;
   return f.originalYear ?? "Date unknown";
 }
 
@@ -875,7 +877,7 @@ function hzFeature(row) {
   const local = localMatch(row);
   const edition = hzEdition(row);
   const kicker = ["Featured", row.age && `${ordinal(row.age)} anniversary`, edition && !/anniversary/i.test(edition) && edition]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean).join(GAP);
   return `<article class="hz-feature" ${hzRegister(row, local)} aria-labelledby="hz-feat">
     <div class="hz-feature-bg" data-art-bg aria-hidden="true"></div>
     ${hzArtBox(row, local)}
@@ -884,7 +886,7 @@ function hzFeature(row) {
       <h3 id="hz-feat" class="hz-display">${hzTitleButton(row, "hz-feature-title", local)}${row.year ? ` <span class="hz-year">${row.year}</span>` : ""}</h3>
       <p class="hz-body" data-synopsis ${local?.synopsis ? "" : "hidden"}>${esc(local?.synopsis ?? "")}</p>
       <dl class="hz-facts">
-        <div><dt>Re-release</dt><dd><time datetime="${esc(row.date)}">${shortDay(row.date)}</time> · UK &amp; Ireland</dd></div>
+        <div><dt>Re-release</dt><dd><time datetime="${esc(row.date)}">${shortDay(row.date)}</time> in the UK &amp; Ireland</dd></div>
         ${row.distributor ? `<div><dt>Distributor</dt><dd>${esc(row.distributor)}</dd></div>` : ""}
         <div><dt>At your cinema</dt><dd data-status>${local ? hzStatus(local) : hzTag("track", "Not listed yet")}</dd></div>
       </dl>
@@ -898,7 +900,7 @@ function hzFeature(row) {
 function hzReturn(row) {
   const local = localMatch(row);
   const edition = hzEdition(row);
-  const kicker = [row.age ? `${ordinal(row.age)} anniversary` : edition || "Re-release", row.year].filter(Boolean).join(" · ");
+  const kicker = [row.age ? `${ordinal(row.age)} anniversary` : edition || "Re-release", row.year].filter(Boolean).join(", ");
   return `<li class="hz-rr" ${hzRegister(row, local)}>
     ${hzArtBox(row, local)}
     <div class="hz-rr-copy">
@@ -988,7 +990,7 @@ function returnsSection(rows) {
     <div class="hz-head">
       <h2 tabindex="-1" id="hz-returns" class="hz-h2">Re-releases &amp; restorations</h2>
       <span class="hz-meta">${plural(rows.length, "film")} dated for UK &amp; Ireland cinemas</span>
-      <span class="hz-conf">${hzTick}Confirmed by the ${scheduleLink} · not at your cinema unless marked</span>
+      <span class="hz-conf">${hzTick}Confirmed by the ${scheduleLink}. Not at your cinema unless marked.</span>
     </div>
     ${hzFeature(rows[0])}
     ${rows.length > 1 ? `<ul class="hz-rrs">${rows.slice(1).map(hzReturn).join("")}</ul>` : ""}
@@ -996,7 +998,7 @@ function returnsSection(rows) {
 }
 
 function venueLinks(venues) {
-  return venues.map((v) => `<a class="link link-hover" target="_blank" rel="noopener" href="${esc(v.url)}">${esc(v.name)}${v.stale ? " (cached)" : ""} ${icon("arrow", "inline size-3")}</a>`).join(" · ");
+  return venues.map((v) => `<a class="link link-hover" target="_blank" rel="noopener" href="${esc(v.url)}">${esc(v.name)}${v.stale ? " (cached)" : ""} ${icon("arrow", "inline size-3")}</a>`).join(", ");
 }
 
 // The area comes from NEARBY_AREA ("in <area>") when set, else "nearby".
@@ -1010,7 +1012,7 @@ function nearbySection(data) {
   return `<section class="hz-sec" aria-labelledby="hz-nearby">
     <div class="hz-head">
       <h2 tabindex="-1" id="hz-nearby" class="hz-h2">Screening ${where}</h2>
-      <span class="hz-meta">${plural(titles.length, "film")} at independent and repertory cinemas · open a cinema for times</span>
+      <span class="hz-meta">${plural(titles.length, "film")} at independent and repertory cinemas. Open a cinema for times.</span>
     </div>
     ${missing.length ? `<p class="hz-note" role="status">Listings unavailable for ${esc(missing.join(" and "))}.</p>` : ""}
     ${titles.length ? hzProgrammeList(titles.slice(0, 8), "Showing at") : `<p class="hz-empty">Nothing listed ${where} right now.</p>`}
@@ -1040,7 +1042,7 @@ function hzPossible(films) {
   return `<section class="hz-sec" aria-labelledby="hz-possible">
     <div class="hz-head">
       <h2 tabindex="-1" id="hz-possible" class="hz-h2">Possible anniversary returns</h2>
-      ${hzTag("track", "Speculative · nothing announced")}
+      ${hzTag("track", "Speculative, nothing announced")}
     </div>
     <div class="speculative"><ol class="catalogue">${films.map((f) => filmRow(f, { sectionState: true })).join("")}</ol></div>
     <aside class="hz-how" aria-label="How these are chosen">
@@ -1198,7 +1200,7 @@ function renderTimeline() {
     if (b.dataset.page === state.page) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  document.title = ({ films: "Films", favourites: "Favourites", horizon: "On the horizon", settings: "Settings" })[state.page] + " · Showtime";
+  document.title = ({ films: "Films", favourites: "Favourites", horizon: "On the horizon", settings: "Settings" })[state.page] + " – Showtime";
   if (state.page === "settings") return;
   if (state.page === "favourites") {
     $("#result-count").hidden = true;
@@ -1243,8 +1245,8 @@ function renderTimeline() {
     const title = search ? `Results for “${esc(state.q.trim())}”` : now || ym === "now" ? "Showing now" : monthTitle(ym);
     const sale = list.filter((f) => bookingState(f) === "sale").length;
     return `<section class="month-group" aria-labelledby="m-${esc(ym)}">
-      <div class="month-head"><h2 id="m-${esc(ym)}">${title}</h2>
-        <span>${plural(list.length, "film")}${sale ? ` · ${sale} on sale` : ""}</span>
+      <div class="month-head${now ? " sr-only" : ""}"><h2 id="m-${esc(ym)}">${title}</h2>
+        <span>${plural(list.length, "film")}${sale ? `, ${sale} on sale` : ""}</span>
       </div>
       <ol class="catalogue">${list.map((f) => filmRow(f)).join("")}</ol>
     </section>`;
@@ -1294,14 +1296,14 @@ function detailsStatus(f) {
     const cached = f.distribution && state.data.scheduleStatus === "stale" ? " (cached)" : "";
     if (f.distribution || f.ukDate) return { tone: "track", label: STATE_LABEL.track, sub: `UK cinema date ${discoveryDate(f)}${cached}` };
     if (f.anniversary) {
-      return { tone: "track", label: "Speculative", sub: `${f.anniversary} years in ${fmt(f.anniversaryDate, { month: "long", year: "numeric" })} · nothing announced` };
+      return { tone: "track", label: "Speculative", sub: `${f.anniversary} years in ${fmt(f.anniversaryDate, { month: "long", year: "numeric" })}, nothing announced` };
     }
     return { tone: "track", label: STATE_LABEL.track, sub: f.watched ? "Starred for future ODEON screenings" : "No current ODEON listing" };
   }
   const day = f.releaseDate.slice(0, 10);
   return day > today
-    ? { tone: "await", label: STATE_LABEL.await, sub: `${shortDay(day)} · ${daysAway(day)}` }
-    : { tone: "await", label: "Awaiting times", sub: `Released ${dayMonth(day)} · no screenings here yet` };
+    ? { tone: "await", label: STATE_LABEL.await, sub: `${shortDay(day)}, ${daysAway(day)}` }
+    : { tone: "await", label: "Awaiting times", sub: `Released ${dayMonth(day)}, no screenings here yet` };
 }
 
 function daysAway(iso) {
@@ -1370,7 +1372,7 @@ function renderDetails() {
   if (f.distribution) facts.push(["Source", scheduleLink]);
 
   const alertLine = f.watched
-    ? `${icon("star", "fd-star-on")}Starred · Discord will ping you when tickets go on sale.`
+    ? `${icon("star", "fd-star-on")}Starred. Discord will ping you when tickets go on sale.`
     : "Star it and Discord will ping you the moment tickets go on sale.";
   let section = "";
   if (bookable) {
@@ -1385,7 +1387,7 @@ function renderDetails() {
       <p class="fd-panel-p">ODEON hasn’t listed any showtimes for it at ${esc(data.cinema)} yet.</p>
       <p class="fd-alert-line">${alertLine}</p>
       ${f.releaseDate.slice(0, 10) >= todayIso() ? calendarButton() : ""}
-      ${data.checkedAt ? `<p class="fd-label">Last checked ${clock(data.checkedAt)}${data.nextCheckAt ? ` · next ${clock(data.nextCheckAt)}` : ""}</p>` : ""}
+      ${data.checkedAt ? `<p class="fd-label">Last checked ${clock(data.checkedAt)}${data.nextCheckAt ? `, next ${clock(data.nextCheckAt)}` : ""}</p>` : ""}
     </div></section>`;
   } else {
     const title = f.distribution || f.ukDate ? "Coming to UK cinemas" : speculative ? `A possible ${ordinal(f.anniversary)} anniversary return` : "Not listed yet";
@@ -1719,10 +1721,10 @@ function updateBooking(f, selected, fallback = false) {
   let title, sub, cta;
   if (selected) {
     const a = availability(selected);
-    title = `${esc(relDay(state.timesDay))} · ${londonTime(selected.startsAt)} · ${esc(selected.format)}`;
+    title = `${esc(relDay(state.timesDay))} ${londonTime(selected.startsAt)}, ${esc(selected.format)}`;
     sub = [selected.endsAt && `Until ${londonTime(selected.endsAt)}`, a.text && (a.few ? `<span class="fd-few">${esc(a.text)}</span>` : esc(a.text)), selected.screen && esc(selected.screen)]
       .filter(Boolean)
-      .join(" · ");
+      .join(GAP);
     cta = `${calendarButton(true)}<a class="btn btn-p" href="${esc(selected.bookUrl)}" target="_blank" rel="noopener">Book at ODEON${arrow}</a>`;
   } else if (fallback) {
     title = "Book on ODEON";
@@ -2020,7 +2022,7 @@ function toast(html, tone = "", { action = false } = {}) {
 const unstarred = new Map();
 
 function toastUnstarred(f) {
-  toast(`Unstarred ${esc(f.title)} · <button type="button" class="link font-semibold" data-star="${esc(f.key)}" data-to="on">Undo</button>`, "", { action: true });
+  toast(`Unstarred ${esc(f.title)}${GAP}<button type="button" class="link font-semibold" data-star="${esc(f.key)}" data-to="on">Undo</button>`, "", { action: true });
 }
 
 async function setWatched(key, watched, trigger) {
@@ -2061,7 +2063,7 @@ async function setWatched(key, watched, trigger) {
   apply(watched);
   if (watched && !undo) {
     if (f.status === "bookable") {
-      toast(`Starred · it’ll be in weekly times messages · <a class="link font-semibold" href="${esc(f.url)}" target="_blank" rel="noopener">Book now</a>`, "", { action: true });
+      toast(`Starred. It’ll be in weekly times messages.${GAP}<a class="link font-semibold" href="${esc(f.url)}" target="_blank" rel="noopener">Book now</a>`, "", { action: true });
     } else toast("Starred. Discord will ping you when it’s bookable.");
   }
   try {
@@ -2116,7 +2118,7 @@ async function setMark(key, to, trigger) {
     await post("/api/mark", { key, state: to || null });
     if (undo) undo.dismiss?.();
     else {
-      toast(`${MARK_DONE[to ?? ""](f)} · <button type="button" class="link font-semibold" data-mark="${esc(key)}" data-mark-to="${before?.state ?? ""}">Undo</button>`, "", { action: true });
+      toast(`${MARK_DONE[to ?? ""](f)}${GAP}<button type="button" class="link font-semibold" data-mark="${esc(key)}" data-mark-to="${before?.state ?? ""}">Undo</button>`, "", { action: true });
     }
   } catch (err) {
     apply(before);

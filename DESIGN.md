@@ -108,6 +108,10 @@ and `.seg` share one selected look: a fill plus a hairline ring. Search and the
 re-release filter span months.
 Horizontal strips fade at whichever edge has more to scroll.
 
+Don't separate text with middle dots. Facts that read as a phrase use words or a
+comma ("12 films, 3 on sale"); separate facts on one line get a wide gap
+(`GAP`), as in "1h 40m  Next Thu". Discord messages follow the same rule.
+
 Showing now lists what leaves soonest first. A showing film's card gives the
 next day you can see it and "Showing until", never its old release date.
 When no local title matches a search, TMDB is searched once typing pauses.
@@ -143,7 +147,7 @@ infer availability from missing seat data, another venue or an anniversary.
 
 On a bookable film's page, showtimes come first. Day tabs, then one group
 per format with its mark shown once. Choosing a time fills the booking bar,
-for example "Today · 19:15 · Laser", and Book is two Tab presses away. The bar
+for example "Today 19:15, Laser", and Book is two Tab presses away. The bar
 stays in view at every size while the showtimes are on screen. The
 synopsis is clamped to three lines with a More toggle. "Dates added from"
 appears once above the day tabs.

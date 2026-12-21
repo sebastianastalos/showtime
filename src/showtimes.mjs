@@ -16,7 +16,7 @@ const FORMATS = [
   [/^imax/i, "IMAX"],
   [/^laser/i, "Laser"],
 ];
-// Kinds of showing, grouped with the format on the page ("Standard · Kids").
+// Kinds of showing, grouped with the format on the page ("Standard, Kids").
 const KINDS = [
   [/^odeon kids/i, "Kids"],
   [/relaxed|autism/i, "Relaxed"],
