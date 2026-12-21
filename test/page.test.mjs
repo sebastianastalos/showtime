@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatRoute, lastShowing, nextShowings, parseRoute } from "../src/ui/booking.js";
+import { displayTitle, formatRoute, lastShowing, nextShowings, parseRoute } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -33,12 +33,30 @@ test("routes round-trip through the hash", () => {
 
 test("a last showing needs a near date and later listings for other films", () => {
   const film = { status: "bookable", lastDate: "2026-12-22" };
-  assert.equal(lastShowing(film, "2026-12-20", "2026-12-31"), "2026-12-22");
-  assert.equal(lastShowing(film, "2026-12-18", "2026-12-31"), null, "more than three days away");
-  assert.equal(lastShowing(film, "2026-12-20", "2026-12-22"), null, "the cinema lists nothing later yet");
+  assert.equal(lastShowing(film, "2026-12-22", "2026-12-31"), "2026-12-22", "today");
+  assert.equal(lastShowing(film, "2026-12-21", "2026-12-31"), "2026-12-22", "tomorrow");
+  assert.equal(lastShowing(film, "2026-12-20", "2026-12-31"), null, "later than tomorrow");
+  assert.equal(lastShowing(film, "2026-12-21", "2026-12-22"), null, "the cinema lists nothing later yet");
   assert.equal(lastShowing(film, "2026-12-23", "2026-12-31"), null, "already past");
-  assert.equal(lastShowing({ ...film, status: "upcoming" }, "2026-12-20", "2026-12-31"), null);
-  assert.equal(lastShowing({ status: "bookable", lastDate: "2027-01-01" }, "2026-12-29", "2027-01-05"), "2027-01-01");
+  assert.equal(lastShowing({ ...film, status: "upcoming" }, "2026-12-21", "2026-12-31"), null);
+  assert.equal(lastShowing({ status: "bookable", lastDate: "2027-01-01" }, "2026-12-31", "2027-01-05"), "2027-01-01");
+});
+
+test("titles in capitals become title case, and joining words are lowered in the middle", () => {
+  const cases = {
+    "THE SNOWMAN AND THE SNOWDOG": "The Snowman and the Snowdog",
+    "MISSION: THE RETURN": "Mission: The Return",
+    "ZERO A.D.": "Zero A.D.",
+    "BTS LIVE II": "BTS Live II",
+    "Bonnie And Clyde": "Bonnie and Clyde",
+    "Harry Potter And The Philosopher's Stone": "Harry Potter and the Philosopher's Stone",
+    "Dune: The Beginning": "Dune: The Beginning",
+    "The Cat in the Hat": "The Cat in the Hat",
+    "Stand By Me": "Stand By Me",
+    "Judge Of The": "Judge of The",
+    "1917": "1917",
+  };
+  for (const [title, shown] of Object.entries(cases)) assert.equal(displayTitle(title), shown);
 });
 
 test("next showings skip started ones and move to the next listed day", () => {

@@ -67,7 +67,7 @@ Feature stylesheets lay these out but don't restyle them.
 | `.seg` | Segmented control. The selected button gets a fill plus a hairline ring. Counts sit in `.n`. Add `.seg-icon` for icon-only controls. Layout toggles read grid, then list. |
 | `.st`, `.st-now`, `.st-sale`, `.st-await`, `.st-track` | Booking status: a dot or ring with text. |
 | `.tag-new` | The one "new" tag, in small capitals on a blue tint. |
-| `.tag-last` | Amber "Last showing Tue" when a film's final local showing is within three days and the cinema lists later dates for other films. |
+| `.tag-last` | Amber "Last showing Tue" when a film's final local showing is today or tomorrow and the cinema lists later dates for other films. |
 | `.tag-mark` | "Booked", the owner's own mark: neutral outline with a tick, so it never reads as a booking state. |
 | `.seat-meter` | How full a showing is. It turns amber under `.few` or `.low`. |
 | `.bbfc`, `.bbfc-text` | 20px certificate icon. TBC and unknown ratings get an outlined text chip of the same size. |
@@ -82,7 +82,8 @@ announced through a permanent live region.
 Desktop uses a sticky header with the configured cinema, primary navigation,
 search, last check and settings. At 760px and below use a one-row header
 (name, check status, search), expandable search and persistent bottom
-navigation. On short landscape screens only the header stays sticky. A film
+navigation. On phones only the filter row stays pinned under the header; the
+modes scroll away. On short landscape screens only the header stays sticky. A film
 opens in a full-screen dialog with its own Back control and booking bar.
 
 The address holds the page, the Films period or search and an open film,
@@ -103,6 +104,10 @@ tabs with counts. Under Upcoming, a quieter strip of month chips narrows the
 list. Month counts are subsets of Upcoming, and a month chip uses the same
 words as its heading. Search and the re-release filter span months.
 Horizontal strips fade at whichever edge has more to scroll.
+
+Showing now lists what leaves soonest first. A showing film's card gives the
+next day you can see it and "Showing until", never its old release date.
+When no local title matches a search, TMDB is searched once typing pauses.
 
 ## Favourites and booking state
 
@@ -135,7 +140,8 @@ infer availability from missing seat data, another venue or an anniversary.
 
 On a bookable film's page, showtimes come first. Day tabs, then one group
 per format with its mark shown once. Choosing a time fills the booking bar,
-for example "Today · 19:15 · Laser", and Book is two Tab presses away. The
+for example "Today · 19:15 · Laser", and Book is two Tab presses away. The bar
+stays in view at every size while the showtimes are on screen. The
 synopsis is clamped to three lines with a More toggle. "Dates added from"
 appears once above the day tabs.
 

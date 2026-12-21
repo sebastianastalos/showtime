@@ -95,7 +95,13 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 }
 .rl-film:hover .rl-t { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
 .rl-s { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: var(--fs-meta); color: var(--text-2); }
-.rl-item .nx-day { width: auto; min-width: 3.5rem; }
+/* The day sits above its times, which share the card's width, so "+N" always fits. */
+.rl-item .nx { flex-wrap: wrap; }
+.rl-item .nx-day { flex: 0 0 100%; }
+.rl-item .nx > li:not(.nx-day) { flex: 1 1 0; min-width: 0; max-width: 6.5rem; }
+.rl-item .nx > li:has(.nx-more) { flex: none; }
+.rl-item .nx-time { width: 100%; min-width: 0; }
+.rl-item .nx-time small { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- favourites page ---------- */
 .fv-page { color: var(--text); padding: 32px 0 80px; }
@@ -140,6 +146,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
   height: calc(168px + var(--levels) * 96px);
   margin: 0; padding-inline: 28px; overflow-x: auto;
   scrollbar-width: none;
+  isolation: isolate;
 }
 .fv-page .tl-in { position: relative; height: 100%; min-width: 880px; }
 .fv-page .tl-axis { position: absolute; left: 0; right: 0; bottom: 24px; height: 1px; background: var(--line-2); }
@@ -147,7 +154,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-page .tl-today-l { position: absolute; left: 8px; top: 0; font-size: var(--fs-meta); font-weight: 500; }
 .fv-page .tl-tick { position: absolute; bottom: 0; transform: translateX(-50%); font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
 .fv-page .tl-marks { position: absolute; inset: 0; }
-.fv-page .tl-mark { --lvl: 0; position: absolute; bottom: calc(40px + var(--lvl) * 96px); transform: translateX(-50%); }
+.fv-page .tl-mark { --lvl: 0; position: absolute; bottom: calc(40px + var(--lvl) * 96px); z-index: calc(20 - var(--lvl)); transform: translateX(-50%); }
 .fv-page .tl-mark button { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; padding: 0; color: inherit; cursor: pointer; }
 .fv-page .tl-mark .lb { font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; color: var(--text-2); }
 .fv-page .tl-sale .lb { color: var(--sale); }
@@ -156,6 +163,9 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-page .tl-await .fv-tl-art { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--line-3); }
 .fv-page .tl-mark button:hover .fv-tl-art { transform: translateY(-2px); }
 .fv-page .tl-mark .stem { position: absolute; top: calc(100% + 4px); z-index: -1; pointer-events: none; width: 1px; height: calc(12px + var(--lvl) * 96px); background: var(--line-3); }
+
+/* A film in a lower lane covers the line of the one above it. */
+.fv-page .tl-mark button { background: var(--bg); }
 
 /* Rows */
 .fv-page .frow { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -216,6 +226,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 /* Empty state */
 .fv-page .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 72px 24px; max-width: 520px; margin: 0 auto; }
 .fv-page .empty .ic { width: 64px; height: 64px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; color: var(--text-2); }
+.fv-page .empty .ic svg { fill: none; }
 .fv-suggest { width: 100%; margin-top: 28px; text-align: left; }
 
 /* ---------- phone ---------- */

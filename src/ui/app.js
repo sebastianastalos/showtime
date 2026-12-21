@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, calendarEvent, formatRoute, lastShowing, nextShowings, parseRoute, withAvailability } from "./booking.js";
+import { PAGES, calendarEvent, displayTitle, formatRoute, lastShowing, nextShowings, parseRoute, withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -89,6 +89,11 @@ function lastTag(f) {
   const days = daysUntil(last);
   return `<span class="tag-last">Last showing ${days === 0 ? "today" : days === 1 ? "tomorrow" : esc(fmt(last, { weekday: "short" }))}</span>`;
 }
+// The next day a film shows: "Today", "Tomorrow", "Next Thu" this week, else "Next Sat 2 Jan".
+const nextDay = (iso) => {
+  const days = daysUntil(iso);
+  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `Next ${days < 7 ? fmt(iso, { weekday: "short" }) : shortDay(iso)}`;
+};
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Booked is the owner's own mark, saved on the server: a label, and no final-week reminder.
@@ -116,24 +121,6 @@ const norm = (s) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-// ODEON lists some titles in capitals. Show those in title case; screen readers get the original.
-const SMALL = new Set(["a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with"]);
-function displayTitle(title) {
-  if (!/[A-Z]/.test(title) || /[a-z]/.test(title)) return title;
-  return title
-    .split(/(\s+)/)
-    .map((word, i, all) => {
-      const bare = word.replace(/[^A-Za-z]/g, "");
-      if (!bare) return word;
-      if (word.includes(".") || /^[IVXLC]+$/.test(bare) || !/[AEIOUY]/.test(bare)) return word; // A.D., II, BTS
-      const lower = word.toLowerCase();
-      const first = all.slice(0, i).every((w) => !/[A-Za-z]/.test(w));
-      const afterColon = /[:\-–]\s*$/.test(all.slice(0, i).join(""));
-      if (!first && !afterColon && SMALL.has(lower.replace(/[^a-z]/g, ""))) return lower;
-      return lower.replace(/[a-z]/, (c) => c.toUpperCase());
-    })
-    .join("");
-}
 const titleHtml = (f) => {
   const shown = displayTitle(f.title);
   return shown === f.title ? esc(f.title) : `<span aria-hidden="true">${esc(shown)}</span><span class="sr-only">${esc(f.title)}</span>`;
@@ -225,7 +212,10 @@ async function explore(type) {
 
 // ---------- scroll and focus preservation ----------
 
-const stickyTop = () => $("#searchbar").offsetHeight + (getComputedStyle($("#browse")).position === "sticky" ? $("#browse").offsetHeight : 0);
+// On a phone the modes scroll away under the header and only the filter row stays pinned.
+const phone = matchMedia("(width <= 760px)");
+const browseTuck = () => (phone.matches ? $("#subbar").offsetTop : 0);
+const stickyTop = () => $("#searchbar").offsetHeight + (getComputedStyle($("#browse")).position === "sticky" ? $("#browse").offsetHeight - browseTuck() : 0);
 
 // Re-rendering above the reader (the Starred list on a phone) must not move what they're looking at.
 function keepPlace(fn, anchorEl = null) {
@@ -293,9 +283,9 @@ function isNewSale(f) {
   return bookingState(f) === "sale" && f.saleSince > Date.now() - 864e5;
 }
 
-function bookingLabel(f) {
+function bookingLabel(f, text) {
   const key = bookingState(f);
-  return `<span class="st st-${key}"><i aria-hidden="true"></i>${STATE_LABEL[key]}</span>`;
+  return `<span class="st st-${key}"><i aria-hidden="true"></i>${esc(text ?? STATE_LABEL[key])}</span>`;
 }
 
 // The verb is Star; aria-pressed says whether it's starred, so the name never changes.
@@ -345,7 +335,7 @@ function renderStatus() {
       : deliveryProblem(d.deliveryError);
   $("#sync").classList.toggle("stale", Boolean(problem));
   $("#health-dot").classList.toggle("hidden", !problem);
-  $("#open-settings").setAttribute("aria-label", problem ? "Settings (checks are failing)" : "Settings");
+  $("#open-settings").setAttribute("aria-label", !problem ? "Settings" : state.loadError ? "Settings (can't reach Showtime)" : d.lastError ? "Settings (checks are failing)" : "Settings (Discord alerts aren't arriving)");
   $("#notice").innerHTML = problem
     ? `<div role="alert" class="alert alert-warning alert-soft mb-4 items-start text-sm">${esc(problem)}${
         d.lastError && !state.loadError ? ` <button type="button" class="link font-semibold" data-action="settings">Details</button>` : ""
@@ -574,13 +564,12 @@ function favTimeline(favs) {
 
 function favHero(f) {
   const date = favDate(f);
-  const bits = [date && shortDay(date), meta(f), date && daysUntil(date) > 0 && `${countdown(date)} to go`].filter(Boolean);
   return `<article class="hero-new" aria-labelledby="fv-hero-t">
   <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-hero-art")}</button>
   <div class="fv-hero-tx">
     <span class="fv-hero-state">${bookingLabel(f)}${tagNew("New")}${f.saleSince ? `<span class="fv-meta">since ${esc(clock(f.saleSince))}</span>` : ""}</span>
     <div class="fv-hero-title"><h2 id="fv-hero-t" class="fv-h1">${titleHtml(f)}</h2>${favStar(f)}</div>
-    <span class="fv-meta">${bits.join(" · ")}</span>
+    <span class="fv-meta">${meta(f, 20, [date && esc(shortDay(date)), date && daysUntil(date) > 0 && `${countdown(date)} to go`])}</span>
     <div class="fv-actions">
       <button type="button" class="btn btn-p" data-open="${esc(f.key)}">Choose a time</button>
       ${f.url ? `<a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">ODEON page ${icon("arrow")}</a>` : ""}
@@ -741,13 +730,19 @@ function renderPeriods(periods) {
   if (bar.innerHTML !== strip) {
     bar.innerHTML = strip;
     const current = $('[aria-pressed="true"]', bar);
-    if (current && (current.offsetLeft < bar.scrollLeft || current.offsetLeft + current.offsetWidth > bar.scrollLeft + bar.clientWidth)) {
-      bar.scrollLeft = current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2;
+    const scroller = phone.matches ? $("#subbar") : bar;
+    if (current) {
+      const left = current.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+      if (left < 0 || left + current.offsetWidth > scroller.clientWidth) scroller.scrollLeft += left - (scroller.clientWidth - current.offsetWidth) / 2;
     }
   }
   if (previous) $(`#browse [data-period="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
   updateMonthStep();
 }
+
+const isShowing = (f) => bookingState(f) === "now";
+// Leaving soonest first; among films that leave together, the newest release.
+const leavingFirst = (a, b) => (a.lastDate ?? "9999").localeCompare(b.lastDate ?? "9999") || b.releaseDate.localeCompare(a.releaseDate);
 
 function listed() {
   const { films, showEvents } = state.data;
@@ -764,10 +759,9 @@ function listed() {
   if (rere) return shown.filter((f) => f.releaseDate >= monthStart || f.status === "bookable");
 
   const periods = new Map();
-  const isNow = (f) => f.status === "bookable" && f.releaseDate.slice(0, 10) <= today;
-  const now = shown.filter(isNow);
+  const now = shown.filter(isShowing).sort(leavingFirst);
   // Upcoming is everything dated this month or later that isn't already showing.
-  const upcoming = shown.filter((f) => f.releaseDate >= monthStart && !isNow(f));
+  const upcoming = shown.filter((f) => f.releaseDate >= monthStart && !isShowing(f));
   if (now.length) periods.set("now", now);
   if (upcoming.length) periods.set("upcoming", upcoming);
   for (const [ym, list] of releaseGroups(upcoming)) periods.set(ym, list);
@@ -782,13 +776,16 @@ function listed() {
 
 function filmRow(f, { sectionState = false } = {}) {
   const day = f.releaseDate?.slice(0, 10);
-  const date = day ? (day === todayIso() ? "Today" : shortDay(day)) : discoveryDate(f);
+  const showing = isShowing(f);
+  // A film that's showing says when you can next see it; its release date no longer matters.
+  const date = showing && f.firstDate ? nextDay(f.firstDate) : day ? (day === todayIso() ? "Today" : shortDay(day)) : discoveryDate(f);
+  const last = lastTag(f);
   const external = f.status === "following";
   const spec = external && f.anniversary && !f.distribution && !f.ukDate;
   const status = spec ? "Speculative" : f.distribution ? "Distributor date" : f.ukDate ? "UK cinema date" : "No local listing";
   const action = { now: "See times", sale: "Book tickets", await: "See details", track: "See details" }[bookingState(f)];
   // A section that already says the state (such as "Speculative") leaves it off each card.
-  const label = sectionState ? "" : external && (spec || !f.watched) ? `<span class="st st-track"><i aria-hidden="true"></i>${status}</span>` : bookingLabel(f);
+  const label = sectionState ? "" : external && (spec || !f.watched) ? `<span class="st st-track"><i aria-hidden="true"></i>${status}</span>` : bookingLabel(f, showing && !last && f.lastDate ? `Showing until ${shortDay(f.lastDate)}` : undefined);
   const badge = isNewSale(f) ? tagNew() : hasFresh(f) ? tagNew("New dates") : "";
   return `<li class="film-entry">
   <button type="button" class="film-row listing-row" data-open="${esc(f.key)}">
@@ -797,7 +794,7 @@ function filmRow(f, { sectionState = false } = {}) {
       ${reTag(f)}
       <span class="clamp-2 film-title">${titleHtml(f)}</span>
       <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event"])}</span>
-      ${label || badge || lastTag(f) || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${lastTag(f)}${badge}</span>` : ""}
+      ${label || badge || last || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${last}${badge}</span>` : ""}
     </span>
   </button>
   ${starButton(f)}
@@ -1067,6 +1064,7 @@ function hzSearch(request, saved, more, discovery, local) {
   const note = discovery ? "Showtime checks these for UK cinema dates and local tickets." : "Star checks need a TMDB key. Your starred films are still here.";
   const html = discoverySection("following", "Starred, not at your cinema yet", note, saved);
   if (!discovery) return html;
+  if (!request && autoSearches(local)) return html + hzChecking;
   if (!request || request.error) return html + hzPrompt("search", request, true);
   if (request.loading) return html + hzChecking;
   const partial = request.partial ? '<p role="status" class="hz-note">Some TMDB results are temporarily unavailable. <button type="button" class="hz-link" data-explore="search">Try again</button></p>' : "";
@@ -1130,6 +1128,19 @@ function hzPage(request, saved, more, discovery) {
     <div class="hz-group hz-group-spec" data-certainty="speculative">${speculative || quiet("No speculative returns right now.")}</div>
     <p class="hz-sources">UK &amp; Ireland re-release dates from the ${scheduleLink}. Film details and national dates from <a class="link" href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. A screening is only confirmed for your cinema once ODEON lists it.</p>
   </div>`;
+}
+
+// Nothing here matches the title, so TMDB is asked without a press once typing pauses.
+const SEARCH_PAUSE_MS = 600;
+let searchTimer = null;
+const autoSearches = (local) => !local && !state.search && state.filter === "all" && Boolean(state.data.discovery) && state.q.trim().length > 1;
+function queueSearch(local) {
+  clearTimeout(searchTimer);
+  if (!autoSearches(local)) return;
+  const q = state.q;
+  searchTimer = setTimeout(() => {
+    if (state.page === "films" && state.q === q && autoSearches(local)) explore("search");
+  }, SEARCH_PAUSE_MS);
 }
 
 function discoveryResults(search, local = 0) {
@@ -1204,6 +1215,7 @@ function renderTimeline() {
     return;
   }
   const films = listed();
+  queueSearch(search ? films.length : 1);
   const result = $("#result-count");
   // A search says its count in the heading; the live region still announces it.
   result.hidden = !filtered;
@@ -1223,9 +1235,12 @@ function renderTimeline() {
     return;
   }
   const now = !filtered && state.period === "now";
-  const groups = now || search ? new Map([["results", films]]) : releaseGroups(films);
+  // Re-releases mix both modes: what's showing leads, then the rest by month.
+  const showing = filtered && !search ? films.filter(isShowing).sort(leavingFirst) : [];
+  const groups = now || search ? new Map([["results", films]])
+    : new Map([...(showing.length ? [["now", showing]] : []), ...releaseGroups(films.filter((f) => !showing.includes(f)))]);
   const listings = [...groups].map(([ym, list]) => {
-    const title = search ? `Results for “${esc(state.q.trim())}”` : now ? "Showing now" : monthTitle(ym);
+    const title = search ? `Results for “${esc(state.q.trim())}”` : now || ym === "now" ? "Showing now" : monthTitle(ym);
     const sale = list.filter((f) => bookingState(f) === "sale").length;
     return `<section class="month-group" aria-labelledby="m-${esc(ym)}">
       <div class="month-head"><h2 id="m-${esc(ym)}">${title}</h2>
@@ -2228,7 +2243,7 @@ window.addEventListener("popstate", () => applyRoute(parseRoute(location.hash)))
 
 function scrollListingsIntoView() {
   const main = $("#listings");
-  const top = main.getBoundingClientRect().top + window.scrollY - stickyTop();
+  const top = main.getBoundingClientRect().top + window.scrollY - stickyTop() - 16; // a little air above the heading
   if (window.scrollY > top) window.scrollTo({ top });
 }
 
@@ -2248,13 +2263,14 @@ function setQuery(q, write = true) {
     state.page = "films";
     state.filter = "all";
     if (state.data) renderFilter();
-    window.scrollTo(0, 0);
   }
   if (state.q !== q) state.search = null;
   state.q = q;
   $("#clear-q").classList.toggle("hidden", !q);
   // Starting a search is a new place to go Back from; refining it isn't.
   if (write) writeRoute(moved || (!before && q.trim()) ? "push" : "replace", null);
+  // Only after the address changes: the browser keeps this page's place for Back.
+  if (moved) window.scrollTo(0, 0);
 
   if (!state.data) return;
   renderTimeline();
@@ -2468,6 +2484,7 @@ document.addEventListener(
 const stickyObserver = new ResizeObserver(() => {
   const style = document.documentElement.style;
   style.setProperty("--header-height", `${$("#searchbar").offsetHeight}px`);
+  style.setProperty("--browse-tuck", `${browseTuck()}px`);
   style.setProperty("--sticky-top", `${stickyTop()}px`);
 });
 stickyObserver.observe($("#searchbar"));

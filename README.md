@@ -96,8 +96,9 @@ beside `state.json`. Without a key, local listings, stars and booking alerts sti
 ### On the horizon
 
 With `TMDB_API_KEY` configured, type a title to filter ODEON listings as usual.
-Press Enter or choose **Search TMDB** to send the title to TMDB and find films
-outside ODEON's catalogue. Star one to follow it by TMDB ID. The server verifies
+If nothing matches, the title is sent to TMDB when you pause typing, to find films
+outside ODEON's catalogue. When something does match, press Enter or choose
+**Search TMDB** to look there too. Star one to follow it by TMDB ID. The server verifies
 the film and saves it in `settings.json`. When an ODEON listing matches, it takes
 the place of the saved film. Unstarring it also removes the follow.
 

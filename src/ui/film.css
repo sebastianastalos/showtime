@@ -326,8 +326,13 @@
 #details .fd-link { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-ui); color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
 #details .fd-link svg { width: 14px; height: 14px; }
 
-/* booking bar */
+/* booking bar: stays in view while the showtimes are, so Book is there once a time is picked */
+#details > #d-body { scroll-padding-bottom: 104px; }
 #details .fd-bookbar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  box-shadow: 0 0 0 1px var(--line-2), 0 12px 32px rgb(0 0 0 / .35);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -414,6 +419,7 @@
     padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
     border-top: 1px solid var(--line-2);
     border-radius: 0;
+    box-shadow: none;
     background: var(--raised);
   }
   #details .fd-bk-t { font-size: var(--fs-ui); }

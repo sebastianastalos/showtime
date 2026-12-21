@@ -350,7 +350,7 @@ body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 .strip-head button { min-height: 40px; margin-left: auto; font-weight: 500; }
 .strip-head button:hover { text-decoration: underline; }
 #browse {
-  position: sticky; top: var(--header-height); z-index: 20;
+  position: sticky; top: calc(var(--header-height) - var(--browse-tuck, 0px)); z-index: 20;
   display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; background: var(--bg);
   margin-top: 16px; border-bottom: 1px solid var(--line);
 }
@@ -493,7 +493,16 @@ img.poster.is-loading { opacity: 0; }
   #browse { margin-top: 8px; gap: 0 8px; }
   #modes { gap: 22px; }
   #modes button { padding-bottom: 10px; }
-  #subbar { gap: 8px; }
+  /* One scrolling row, and the only part that stays pinned; keyboard focus brings the modes back. */
+  #browse:has(#modes :focus-visible, #views :focus-visible) { top: var(--header-height); }
+  #subbar {
+    flex-wrap: nowrap; gap: 8px; margin-inline: calc(var(--gutter) * -1); padding: 4px var(--gutter) 8px;
+    flex-basis: calc(100% + var(--gutter) * 2); overflow-x: auto; scrollbar-width: none;
+  }
+  #subbar::-webkit-scrollbar { display: none; }
+  #filter, #months-row { flex: none; }
+  #months { overflow: visible; }
+  .month-more { display: none; }
   #result-count { padding-block: 10px; }
   .month-head { margin: 20px 0 16px; gap: 8px; }
   [data-view="grid"] .catalogue { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 26px 14px; }

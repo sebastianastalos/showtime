@@ -85,12 +85,36 @@ const dayDiff = (from, to) => Math.round((utcDay(to) - utcDay(from)) / 86_400_00
 
 // A showing film whose last listed date is close, while the cinema already lists later
 // days for other films. Without that second test every film would look like it is ending
-// the day before the next week's listings go up.
-export function lastShowing(film, today, listedUntil, withinDays = 3) {
+// the day before the next week's listings go up. Today and tomorrow only, so it stays rare.
+export function lastShowing(film, today, listedUntil, withinDays = 1) {
   const last = film?.lastDate?.slice(0, 10);
   if (film?.status !== "bookable" || !last || !listedUntil || last < today) return null;
   if (listedUntil.slice(0, 10) <= last) return null;
   return dayDiff(today, last) <= withinDays ? last : null;
+}
+
+// ---------- titles ----------
+// ODEON lists some titles in capitals: show those in title case. Others capitalise every
+// word: lower only the joining words in the middle ("Bonnie and Clyde").
+const SMALL = new Set(["a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with"]);
+const JOINING = /^(And|Of|Or|The)$/;
+export function displayTitle(title) {
+  if (!/[A-Z]/.test(title)) return title;
+  const capitals = !/[a-z]/.test(title);
+  return title
+    .split(/(\s+)/)
+    .map((word, i, all) => {
+      const bare = word.replace(/[^A-Za-z]/g, "");
+      if (!bare) return word;
+      const before = all.slice(0, i).join("");
+      const opens = !/[A-Za-z]/.test(before) || /[:\-–—]\s*$/.test(before);
+      if (!capitals) return JOINING.test(word) && !opens && i < all.length - 1 ? word.toLowerCase() : word;
+      if (word.includes(".") || /^[IVXLC]+$/.test(bare) || !/[AEIOUY]/.test(bare)) return word; // A.D., II, BTS
+      const lower = word.toLowerCase();
+      if (!opens && SMALL.has(lower.replace(/[^a-z]/g, ""))) return lower;
+      return lower.replace(/[a-z]/, (c) => c.toUpperCase());
+    })
+    .join("");
 }
 
 // The next few showings that haven't started: the rest of today, else the next day with any.
