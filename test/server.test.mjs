@@ -264,3 +264,17 @@ test("a port already in use is logged clearly instead of crashing", async (t) =>
   await once(second, "error");
   assert.match(lines.at(-1), new RegExp(`port ${port} is already in use`));
 });
+
+test("/api/films marks Indian-language films, and the setting to hide them is saved", async (t) => {
+  const { request, setStatus, port } = await serve(t);
+  const data = snapshot();
+  data.films.find((f) => f.key === "beta").language = "te";
+  setStatus({ snapshot: data, lastError: null, nextCheckAt: null });
+  const before = (await request("/api/films")).json();
+  assert.equal(before.showIndian, true); // shown unless the owner says otherwise
+  assert.deepEqual(before.films.filter((f) => f.indian).map((f) => f.key), ["beta"]);
+  const save = (value) => request("/api/settings", postJson({ showIndian: value }, { host: `127.0.0.1:${port}` }));
+  assert.equal((await save("no")).status, 400);
+  assert.equal((await save(false)).status, 200);
+  assert.equal((await request("/api/films")).json().showIndian, false);
+});

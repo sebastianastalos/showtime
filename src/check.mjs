@@ -10,7 +10,7 @@ import { appendReleaseLog, releasedWeeks, weekEnd } from "./releases.mjs";
 import { createShowtimes } from "./showtimes.mjs";
 import { listingId, monitorUK } from "./horizon.mjs";
 import { businessDate, londonDate } from "./dates.mjs";
-import { filmKey } from "./titles.mjs";
+import { filmKey, isIndian } from "./titles.mjs";
 import { effectiveWatch, markMatcher } from "./watchlist.mjs";
 
 export { filmKey };
@@ -20,7 +20,7 @@ export { readJson, writeJson };
 
 // Only starred films get their own alerts unless alertAll is turned on. A saved
 // settings.json keeps whatever it says.
-export const DEFAULT_SETTINGS = { watch: [], alertAll: false, showEvents: false, ukAlerts: true };
+export const DEFAULT_SETTINGS = { watch: [], alertAll: false, showEvents: false, showIndian: true, ukAlerts: true };
 
 const NEW_FILM_RETRY_MS = 2 * 60_000; // floor between refreshes forced by a film id not seen before
 const CATALOGUE_RETRY_MS = 10 * 60_000; // ... and by one the catalogue still lacked after that
@@ -48,10 +48,11 @@ const PREVIEW_MAX_DATES = 2;
  * @param {boolean} o.watched        starred or followed
  * @param {boolean} o.alertAll       settings.alertAll
  * @param {boolean} o.event          an event title (opera, ballet, ...) from config.ignore
+ * @param {boolean} o.hidden         a kind of film the page's settings hide
  * @returns {"new"|"back"|"general"|null}
  */
-export function shouldAlert({ isNew = false, newRun = false, generalOpened = false, matched = false, firstRun = false, watched = false, alertAll = false, event = false }) {
-  const wanted = watched || (alertAll && !event);
+export function shouldAlert({ isNew = false, newRun = false, generalOpened = false, matched = false, firstRun = false, watched = false, alertAll = false, event = false, hidden = false }) {
+  const wanted = watched || (alertAll && !event && !hidden);
   if (matched) return "new";
   // A starred film already on sale is worth a message even on the first run.
   if (isNew) return watched || (!firstRun && wanted) ? "new" : null;
@@ -158,6 +159,8 @@ export async function check({
   const identity = new Map(cache.list.map((f) => [f.key, listingId(f, following)]));
   // Starred keys match event and format variants too: "Big Film - Early Access".
   const watch = effectiveWatch(settings, cache.list);
+  // Films the owner has chosen not to see. Starring one brings it back.
+  const isHidden = (k, title) => !settings.showIndian && !watch.has(k) && isIndian({ title, language: byKey.get(k)?.language });
   // Booked marks, matched like stars: a booked film needs no final-week reminder.
   const markOf = markMatcher(settings);
   const booked = (k) => markOf({ ...(byKey.get(k) ?? { key: k }), tmdbId: identity.get(k) })?.state === "booked";
@@ -252,7 +255,7 @@ export async function check({
     const showing = new Set([...current.keys()].filter((k) => wasListed(seen[k], businessToday)));
     for (const start of releasedWeeks(record, regular, now, { showing })) {
       const end = weekEnd(start);
-      const inWeek = [...current].filter(([, { film, dates }]) => !ignoreRe.some((re) => re.test(film.title.text)) && [...dates].some((d) => d >= start && d <= end));
+      const inWeek = [...current].filter(([k, { film, dates }]) => !ignoreRe.some((re) => re.test(film.title.text)) && !isHidden(k, film.title.text) && [...dates].some((d) => d >= start && d <= end));
       weekReleases.push({
         siteId,
         cinema,
@@ -290,7 +293,7 @@ export async function check({
       const newRun = Boolean(previous) && !startTracking && startsNewRun(previous, now, added.get(k)?.length === dates.size);
       const generalOpened = Boolean(previous?.limited) && !newRun && !startTracking && dates.size > PREVIEW_MAX_DATES;
       const matched = Boolean(previous?.awaitingMatch && id && followed.has(id));
-      const kind = shouldAlert({ isNew: !previous, newRun, generalOpened, matched, firstRun, watched, alertAll: settings.alertAll, event });
+      const kind = shouldAlert({ isNew: !previous, newRun, generalOpened, matched, firstRun, watched, alertAll: settings.alertAll, event, hidden: isHidden(k, title) });
 
       let entry = previous;
       if (!previous || newRun) {

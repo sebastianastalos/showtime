@@ -66,8 +66,8 @@ export class Tmdb {
     const want = titleKey(search);
     const exact = results
       .filter((r) => want && r.release_date && (titleKey(r.title ?? "") === want || titleKey(r.original_title ?? "") === want))
-      .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null }));
-    if (!exact.length) return { originalYear: null, poster: null, tmdbId: null };
+      .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null, language: r.original_language ?? null }));
+    if (!exact.length) return { originalYear: null, poster: null, tmdbId: null, language: null };
     exact.sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
     const explicitYear = Number(title.match(/\(((?:19|20)\d\d)\)/)?.[1]);
     if (explicitYear || anniversary) {
@@ -79,17 +79,17 @@ export class Tmdb {
         const adjacent = exact.filter((r) => Math.abs(r.year - year) === 1);
         if (adjacent.length === 1) match = adjacent[0];
       }
-      return { originalYear: match?.year ?? year, poster: match?.poster ?? null, tmdbId: match?.id ?? null };
+      return { originalYear: match?.year ?? year, poster: match?.poster ?? null, tmdbId: match?.id ?? null, language: match?.language ?? null };
     }
     // A same-titled film released around ODEON's date is the new film itself (or a remake).
     const current = exact.find((r) => r.year === odeonYear) ?? exact.find((r) => Math.abs(r.year - odeonYear) === 1);
-    if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id };
+    if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id, language: current.language };
     const older = exact.find((r) => r.year <= odeonYear - 2);
-    return { originalYear: older?.year ?? null, poster: older?.poster ?? null, tmdbId: older?.id ?? null };
+    return { originalYear: older?.year ?? null, poster: older?.poster ?? null, tmdbId: older?.id ?? null, language: older?.language ?? null };
   }
 
   /**
-   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId},
+   * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId, language},
    * looking up at most `budget` uncached titles, in the order given.
    * @param {{key:string,title:string,releaseDate:string}[]} films
    */
@@ -108,7 +108,7 @@ export class Tmdb {
       let hit = cache[id];
       const stale =
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
-        (hit && !("tmdbId" in hit)); // cached before posters and ids were kept
+        (hit && !("language" in hit)); // cached before posters, ids and languages were kept
 
       if (this.enabled && !failed && (!hit || stale) && lookups < budget) {
         try {
@@ -131,6 +131,7 @@ export class Tmdb {
       f.originalYear = reRelease ? originalYear : null;
       f.tmdbPoster = hit?.poster ?? null; // fallback when ODEON has no poster
       f.tmdbId = hit?.tmdbId ?? null; // for review scores
+      f.language = hit?.language ?? null; // the original language, as an ISO 639-1 code
     }
 
     if (dirty) await writeJson(this.cacheFile, cache);

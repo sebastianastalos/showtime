@@ -166,7 +166,7 @@ test("a failed settings write rejects only its request and later writes still me
     post("/api/settings", { alertAll: false }),
     post("/api/watch", { key: "beta", watched: true }),
   ]), [200, 200]);
-  assert.deepEqual(await readJson(settingsFile), { watch: ["beta"], alertAll: false, showEvents: false, ukAlerts: true });
+  assert.deepEqual(await readJson(settingsFile), { watch: ["beta"], alertAll: false, showEvents: false, showIndian: true, ukAlerts: true });
   const module = await fetch(base + "/booking.js");
   assert.equal(module.status, 200);
   assert.match(module.headers.get("content-type"), /javascript/);

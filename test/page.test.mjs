@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { displayTitle, formatRoute, lastShowing, nextShowings, parseRoute } from "../src/ui/booking.js";
+import { displayTitle, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -73,4 +73,12 @@ test("next showings skip started ones and move to the next listed day", () => {
   assert.equal(late.more, 1);
   assert.equal(nextShowings(days, Date.parse("2026-12-22T00:00:00Z")), null);
   assert.equal(nextShowings(undefined), null);
+});
+
+test("posters are asked for at the size the screen needs", () => {
+  const f = { poster: "https://odeon.example/P/1?width=300", tmdbPoster: "/a.jpg" };
+  assert.deepEqual(posterUrls(f, 200, 1), { odeon: "https://odeon.example/P/1?width=300", tmdb: "https://image.tmdb.org/t/p/w342/a.jpg" });
+  assert.deepEqual(posterUrls(f, 200, 2), { odeon: "https://odeon.example/P/1?width=500", tmdb: "https://image.tmdb.org/t/p/w500/a.jpg" });
+  assert.deepEqual(posterUrls(f, 300, 4), { odeon: "https://odeon.example/P/1?width=1000", tmdb: "https://image.tmdb.org/t/p/w780/a.jpg" });
+  assert.deepEqual(posterUrls({}, 200, 1), { odeon: null, tmdb: null });
 });

@@ -16,6 +16,8 @@ test("shouldAlert decides each alert from the film's situation", () => {
     [{ isNew: true, alertAll: false, watched: true }, "new"],
     [{ isNew: true, alertAll: true, event: true }, null],
     [{ isNew: true, alertAll: true, event: true, watched: true }, "new"],
+    [{ isNew: true, alertAll: true, hidden: true }, null], // a kind of film the settings hide
+    [{ isNew: true, alertAll: true, hidden: true, watched: true }, "new"],
     [{ isNew: true, alertAll: true, firstRun: true }, null], // the baseline
     [{ isNew: true, firstRun: true, watched: true }, "new"], // a starred film already on sale
     [{ newRun: true, alertAll: true }, "back"],

@@ -35,6 +35,13 @@ export function baseTitle(title) {
   return base;
 }
 
+// India's film languages, by TMDB code, and as ODEON names them in a title: "King (Hindi)".
+const INDIAN_CODES = new Set(["hi", "te", "ta", "ml", "kn", "pa", "mr", "bn", "gu", "as", "or"]);
+const INDIAN_LABEL = /[([][^)\]]*\b(?:hindi|telugu|tamil|malayalam|kannada|punjabi|marathi|bengali|gujarati|assamese|odia)\b|\s[-–]\s*(?:hindi|telugu|tamil|malayalam|kannada|punjabi|marathi|bengali|gujarati|assamese|odia)\s*$/i;
+
+/** Whether a film is in an Indian language, from TMDB's original language or the title's own label. */
+export const isIndian = ({ title = "", language = null }) => INDIAN_CODES.has(language) || INDIAN_LABEL.test(title);
+
 export const baseKey = (title) => filmKey(baseTitle(title));
 
 // Separators after which a starred title may carry an unknown label. A colon is left

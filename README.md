@@ -61,7 +61,8 @@ listings guide: upcoming films from ODEON's catalogue, grouped by month and
 opening date, with posters. Star the ones you care about. A starred film gets its
 own ⭐ Discord message when it first gets screenings. Starring a film that is
 already bookable offers a Book now link instead. Settings on the page turn on
-alerts for every other new film too, show opera and theatre events, and send a
+alerts for every other new film too, show opera and theatre events, hide
+Indian-language films (which needs `TMDB_API_KEY` for most titles), and send a
 sample alert. Picks are saved in `settings.json` beside `state.json`. The page has no
 login, so expose it only on a private network, for example behind a reverse proxy
 on Tailscale. Publish the container's port on 127.0.0.1 only, and set

@@ -170,7 +170,7 @@ test("search, follow, merge into local listings and unstar without disturbing ex
   assert.equal(matched.films[0].watched, true);
   assert.equal(matched.following.length, 0);
   assert.equal(await save("the voyage (imax)", false), 200);
-  assert.deepEqual(await readJson(settingsFile), { watch: ["original"], alertAll: false, showEvents: false, ukAlerts: true, following: [] });
+  assert.deepEqual(await readJson(settingsFile), { watch: ["original"], alertAll: false, showEvents: false, showIndian: true, ukAlerts: true, following: [] });
   const preference = async (ukAlerts) => (await fetch(base + "settings", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ukAlerts }),
   })).status;

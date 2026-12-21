@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, calendarEvent, displayTitle, formatRoute, lastShowing, nextShowings, parseRoute, withAvailability } from "./booking.js";
+import { PAGES, calendarEvent, displayTitle, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -80,6 +80,8 @@ function meta(f, size = 20, extra = []) {
   const rest = [runtime(f.runtime) && esc(runtime(f.runtime)), ...extra].filter(Boolean).join(GAP);
   return rating || rest ? `<span class="inline-flex flex-wrap items-center gap-x-1.5 align-top">${rating}${rest ? `<span>${rest}</span>` : ""}</span>` : "";
 }
+// Kinds of film the settings keep out of the lists. Starring an Indian-language film brings it back.
+const isHidden = (f) => (f.event && !state.data.showEvents) || (f.indian && !f.watched && state.data.showIndian === false);
 // Screening dates ODEON added in the last 48 hours.
 const hasFresh = (f) => f.freshDates?.some((d) => d >= todayIso());
 const tagNew = (text = "New") => `<span class="tag-new">${esc(text)}</span>`;
@@ -260,11 +262,20 @@ function posterless(cls, letter, title) {
   return `<span class="poster missing shrink-0 ${cls}" aria-hidden="true"><span class="guide-date">${esc(letter)}</span>${title ? `<span class="missing-title">${esc(displayTitle(title))}</span>` : ""}</span>`;
 }
 
+// ODEON's own poster first, as it's the UK one, unless its original has turned out to be tiny.
+const SMALL_POSTER = 300;
+const smallPosters = new Set(); // ODEON poster addresses, without the query
+const posterId = (url) => url.split("?")[0];
+function posterSources(f, css) {
+  const { odeon, tmdb } = posterUrls(f, css, window.devicePixelRatio || 1);
+  const [src, fallback] = odeon && tmdb && smallPosters.has(posterId(odeon)) ? [tmdb, odeon] : [odeon ?? tmdb, odeon && tmdb];
+  return { src, backup: fallback ? ` data-fallback="${esc(fallback)}"` : "" };
+}
+const LARGE_ART = new Set(["rounded-field", "hz-poster"]); // cards; everything else is a thumbnail
+
 function poster(f, cls) {
-  const fallback = f.tmdbPoster && `https://image.tmdb.org/t/p/w342${f.tmdbPoster}`;
-  const src = f.poster || fallback;
+  const { src, backup } = posterSources(f, LARGE_ART.has(cls) ? 200 : 100);
   if (!src) return posterless(cls, initial(f), f.title);
-  const backup = f.poster && fallback ? ` data-fallback="${esc(fallback)}"` : "";
   return `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-title="${esc(f.title)}" data-initial="${esc(initial(f))}"${backup}>`;
 }
 
@@ -583,7 +594,7 @@ function favHero(f) {
 function favEmpty() {
   // Real suggestions only: the next few dated releases here that aren't starred.
   const suggest = (state.data?.films ?? [])
-    .filter((f) => !f.watched && (!f.event || state.data.showEvents) && f.status !== "bookable" && f.releaseDate > todayIso())
+    .filter((f) => !f.watched && !isHidden(f) && f.status !== "bookable" && f.releaseDate > todayIso())
     .slice(0, 3);
   return `<div class="empty">
   <span class="ic">${icon("star", "fv-ic-lg")}</span>
@@ -747,14 +758,14 @@ const isShowing = (f) => bookingState(f) === "now";
 const leavingFirst = (a, b) => (a.lastDate ?? "9999").localeCompare(b.lastDate ?? "9999") || b.releaseDate.localeCompare(a.releaseDate);
 
 function listed() {
-  const { films, showEvents } = state.data;
+  const { films } = state.data;
   const today = todayIso();
   const words = norm(state.q).split(" ").filter(Boolean);
   const rere = state.filter === "rere";
   const browsing = !state.q.trim() && !rere;
   $("#periods").hidden = !browsing;
   if (!browsing) $("#months-row").hidden = true;
-  const shown = films.filter((f) => (words.length || !f.event || showEvents) && (!rere || f.reRelease));
+  const shown = films.filter((f) => (words.length || !isHidden(f)) && (!rere || f.reRelease));
   if (state.q.trim()) return words.length ? shown.filter((f) => words.every((word) => f._n.includes(word))) : [];
 
   const monthStart = today.slice(0, 7) + "-01";
@@ -1157,7 +1168,7 @@ function discoveryResults(search, local = 0) {
       return candidate ? { ...candidate, ...f, ukDate: f.ukDate ?? candidate.ukDate, distribution: f.distribution ?? candidate.distribution } : f;
     });
   const known = new Set([...films, ...following].map((f) => f.tmdbId));
-  const more = (request?.films ?? []).filter((f) => !known.has(f.tmdbId));
+  const more = (request?.films ?? []).filter((f) => !known.has(f.tmdbId) && (search || !isHidden(f)));
   return search
     ? `<div class="hz hz-search">${hzSearch(request, saved, more, discovery, local)}</div>`
     : hzPage(request, saved, more, discovery);
@@ -1319,14 +1330,11 @@ const ordinal = (n) => {
 
 const statusBadge = (st) => `<span class="st st-${st.tone}"><i aria-hidden="true"></i>${st.label}</span>`;
 
-// The film page's poster: TMDB's larger size where ODEON has none, a typeset tile where neither has one.
+// The film page's poster, or a typeset tile where neither ODEON nor TMDB has one.
 function filmArt(f) {
-  const tmdb = f.tmdbPoster && `https://image.tmdb.org/t/p/w780${f.tmdbPoster}`;
-  const src = f.poster || tmdb;
+  const { src, backup } = posterSources(f, phone.matches ? 128 : 300);
   if (!src) return `<span class="fd-art fd-art-none" aria-hidden="true"><span>No artwork yet</span><b>${esc(displayTitle(f.title))}</b></span>`;
-  const backup = f.poster && tmdb ? ` data-fallback="${esc(tmdb)}"` : "";
-  const set = f.poster ? "" : ` srcset="https://image.tmdb.org/t/p/w342${esc(f.tmdbPoster)} 342w, ${esc(tmdb)} 780w" sizes="(max-width: 760px) 128px, 300px"`;
-  return `<img class="poster fd-art" src="${esc(src)}"${set} alt="" decoding="async" data-initial="${esc(initial(f))}"${backup}>`;
+  return `<img class="poster fd-art" src="${esc(src)}" alt="" decoding="async" data-initial="${esc(initial(f))}"${backup}>`;
 }
 const artSrc = (f) => f.poster || (f.tmdbPoster && `https://image.tmdb.org/t/p/w342${f.tmdbPoster}`) || "";
 
@@ -1931,6 +1939,7 @@ function renderSettings() {
   $("#uk-alert-setting").hidden = !d.discovery;
   $("#s-ukAlerts").checked = d.ukAlerts !== false;
   $("#s-showEvents").checked = d.showEvents;
+  $("#s-showIndian").checked = d.showIndian !== false;
   const rere = { on: "On (TMDB)", degraded: "TMDB isn't answering; retrying next check", off: "Off (no TMDB_API_KEY set)" }[d.reReleases];
   const rows = [
     ["Last check", d.checkedAt ? clock(d.checkedAt) : "Not yet"],
@@ -1948,13 +1957,13 @@ function renderSettings() {
 async function saveSetting(name, value, input) {
   const before = state.data[name];
   state.data[name] = value;
-  if (name === "showEvents") keepPlace(renderTimeline);
+  if (name.startsWith("show")) keepPlace(renderTimeline);
   try {
     await post("/api/settings", { [name]: value });
   } catch (err) {
     state.data[name] = before;
     input.checked = before;
-    if (name === "showEvents") keepPlace(renderTimeline);
+    if (name.startsWith("show")) keepPlace(renderTimeline);
     toast(`Couldn't save that: ${esc(err.message)}`, "error");
   }
 }
@@ -2475,6 +2484,7 @@ $("#details").addEventListener("close", () => {
 $("#s-alertAll").addEventListener("change", (e) => saveSetting("alertAll", e.target.checked, e.target));
 $("#s-ukAlerts").addEventListener("change", (e) => saveSetting("ukAlerts", e.target.checked, e.target));
 $("#s-showEvents").addEventListener("change", (e) => saveSetting("showEvents", e.target.checked, e.target));
+$("#s-showIndian").addEventListener("change", (e) => saveSetting("showIndian", e.target.checked, e.target));
 
 $("#test-alert").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
@@ -2535,7 +2545,7 @@ document.addEventListener(
       return;
     }
     if (img.dataset.fallback) {
-      // ODEON has no poster for this film: try TMDB's before giving up.
+      // Try the other source before giving up.
       img.src = img.dataset.fallback;
       delete img.dataset.fallback;
       return;
@@ -2543,6 +2553,21 @@ document.addEventListener(
     const cls = img.className.replace(/\b(poster|shrink-0|object-cover)\b/g, "").trim();
     img.insertAdjacentHTML("afterend", posterless(cls, img.dataset.initial ?? "", img.dataset.title));
     img.remove();
+  },
+  true,
+);
+
+// An ODEON original smaller than the page needs is swapped for TMDB's, now and in later
+// renders. ODEON's stays as the fallback in case TMDB's doesn't load.
+document.addEventListener(
+  "load",
+  (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.fallback?.includes("image.tmdb.org") || img.naturalWidth >= SMALL_POSTER) return;
+    const small = img.src;
+    smallPosters.add(posterId(small));
+    img.src = img.dataset.fallback;
+    img.dataset.fallback = small;
   },
   true,
 );

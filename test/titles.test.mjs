@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { filmKey } from "../src/check.mjs";
-import { baseKey, baseTitle } from "../src/titles.mjs";
+import { baseKey, baseTitle, isIndian } from "../src/titles.mjs";
 import { parseTitle, Tmdb } from "../src/tmdb.mjs";
 import { effectiveWatch, isWatched, watchMatcher } from "../src/watchlist.mjs";
 import { harness } from "./support/harness.mjs";
@@ -87,8 +87,8 @@ test("TMDB searches for the film behind an event title, with a fresh cache entry
   };
   // A miss cached under the old search, and a hit for a title whose search didn't change.
   tmdb.cache = {
-    "big film - early access|2099": { originalYear: null, poster: null, tmdbId: null, at: new Date().toISOString() },
-    "big film|2099": { originalYear: 2099, poster: null, tmdbId: 77, at: new Date().toISOString() },
+    "big film - early access|2099": { originalYear: null, poster: null, tmdbId: null, language: null, at: new Date().toISOString() },
+    "big film|2099": { originalYear: 2099, poster: null, tmdbId: 77, language: "en", at: new Date().toISOString() },
   };
   const films = [
     { key: "big film - early access", title: "Big Film - Early Access", releaseDate: "2099-03-05" },
@@ -98,4 +98,29 @@ test("TMDB searches for the film behind an event title, with a fresh cache entry
   assert.deepEqual(queries, ["Big Film"]);
   assert.deepEqual(films.map((f) => f.tmdbId), [77, 77]);
   assert.ok(tmdb.cache["big film - early access|2099|base"]);
+});
+
+test("Indian-language films are known by TMDB's language or ODEON's label, not by their subject", () => {
+  for (const film of [
+    { title: "King", language: "hi" }, { title: "Mysaa", language: "te" }, { title: "Unmatched (Tamil)" },
+    { title: "Big Film [Hindi Dubbed]", language: "en" }, { title: "Unmatched - Malayalam" },
+  ]) assert.equal(isIndian(film), true, film.title);
+  for (const film of [
+    { title: "Bollywoof", language: "en" }, { title: "The Bengali Detective", language: "en" },
+    { title: "La Gradiva", language: "fr" }, { title: "Unmatched" }, { title: "Unmatched", language: null },
+  ]) assert.equal(isIndian(film), false, film.title);
+});
+
+test("a film's language is kept, and entries cached without one are looked up again", async (t) => {
+  const h = await harness(t, { films: [] });
+  const tmdb = new Tmdb({ key: "test", cacheFile: join(h.dir, "tmdb.json"), log: () => {} });
+  let calls = 0;
+  tmdb.get = async () => (calls++, { results: [{ id: 5, title: "King", release_date: "2099-01-01", original_language: "hi" }] });
+  tmdb.cache = { "king|2099": { originalYear: 2099, poster: null, tmdbId: 5, at: new Date().toISOString() } };
+  const film = { key: "king", title: "King", releaseDate: "2099-01-01" };
+  await tmdb.annotate([film]);
+  assert.equal(film.language, "hi");
+  assert.equal(film.tmdbId, 5);
+  await tmdb.annotate([film]);
+  assert.equal(calls, 1);
 });

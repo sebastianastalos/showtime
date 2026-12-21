@@ -1,6 +1,20 @@
 // Pure page logic, kept free of the DOM so the tests can import it.
 
 // Keep the timetable intact. A later seat refresh can reopen a full screening.
+// Poster sizes each image server offers: [pixels wide it really sends, what to ask for].
+const ODEON_SIZES = [[335, 300], [415, 400], [520, 500], [650, 600], [810, 780], [1010, 1000]];
+const TMDB_SIZES = [[342, "w342"], [500, "w500"], [780, "w780"]];
+const smallest = (sizes, need) => (sizes.find(([px]) => px >= need) ?? sizes.at(-1))[1];
+
+/** ODEON's and TMDB's poster addresses, sized for `css` pixels wide on this screen with a little to spare. */
+export function posterUrls(f, css, dpr = 1) {
+  const need = css * dpr * 1.2;
+  return {
+    odeon: f.poster ? f.poster.replace(/([?&]width=)\d+/, `$1${smallest(ODEON_SIZES, need)}`) : null,
+    tmdb: f.tmdbPoster ? `https://image.tmdb.org/t/p/${smallest(TMDB_SIZES, need)}${f.tmdbPoster}` : null,
+  };
+}
+
 export function withAvailability(showing, availability) {
   const { available, total, soldOut } = availability ?? {};
   const seat = total > 0 ? { available, pct: Math.round(((total - available) / total) * 100) } : null;

@@ -12,6 +12,7 @@ import { londonDate } from "./dates.mjs";
 import { MARK_STATES, markMatcher, watchMatcher, withMark } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
+import { isIndian } from "./titles.mjs";
 import { programmeLookup } from "./programme.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
@@ -296,6 +297,7 @@ export function startServer({
             return {
               ...f,
               tmdbId,
+              indian: isIndian(f),
               watched: isWatched({ ...f, tmdbId }),
               mark: markOf({ ...f, tmdbId }), // Booked: {key, state, at}
               // The last date of a run that has ended, so the page can file it under Past.
@@ -317,6 +319,7 @@ export function startServer({
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,
           showEvents: settings.showEvents,
+          showIndian: settings.showIndian,
           checkedAt: snapshot.checkedAt,
           nextCheckAt,
           lastError,
@@ -443,13 +446,13 @@ export function startServer({
           log(`marks: ${key} ${state ?? "cleared"}`);
         } else if (pathname === "/api/settings") {
           const patch = {};
-          for (const k of ["alertAll", "showEvents", "ukAlerts"]) {
+          for (const k of ["alertAll", "showEvents", "showIndian", "ukAlerts"]) {
             if (k in (body ?? {})) {
               if (typeof body[k] !== "boolean") return send(400, { error: `${k} must be a boolean` });
               patch[k] = body[k];
             }
           }
-          if (!Object.keys(patch).length) return send(400, { error: "Expected alertAll, showEvents or ukAlerts" });
+          if (!Object.keys(patch).length) return send(400, { error: "Expected alertAll, showEvents, showIndian or ukAlerts" });
           await updateSettings((s) => Object.assign(s, patch));
           log(`settings: ${JSON.stringify(patch)}`);
         } else {

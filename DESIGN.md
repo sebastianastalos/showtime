@@ -108,6 +108,9 @@ and `.seg` share one selected look: a fill plus a hairline ring. Search and the
 re-release filter span months.
 Horizontal strips fade at whichever edge has more to scroll.
 
+Posters load at the size the screen needs. ODEON's comes first; TMDB's replaces one
+missing or under 300px wide.
+
 Don't separate text with middle dots. Facts that read as a phrase use words or a
 comma ("12 films, 3 on sale"); separate facts on one line get a wide gap
 (`GAP`), as in "1h 40m  Next Thu". Discord messages follow the same rule.
