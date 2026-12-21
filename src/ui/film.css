@@ -191,7 +191,7 @@
 #details .fd-star-on { width: 16px; height: 16px; fill: currentColor; flex: none; }
 
 /* ---------- scores ---------- */
-#details .fd-scores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 2px 0 0; padding: 0; list-style: none; }
+#details .fd-scores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 24px; margin: 2px 0 0; padding: 0; list-style: none; }
 #details .fd-scores li { display: flex; align-items: center; gap: 6px; }
 #details .fd-score { font-size: var(--fs-body); font-weight: 600; }
 
@@ -354,7 +354,7 @@
   animation: fd-sk 1.4s linear infinite;
 }
 @keyframes fd-sk { to { background-position: -300% 0; } }
-#details .fd-sk-score { width: 56px; height: 18px; }
+#details .fd-sk-score { width: 64px; height: 20px; }
 #details .fd-sk-days { height: 56px; max-width: 560px; }
 #details .fd-sk-row { height: 22px; width: 160px; }
 #details .fd-times-sk { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 10px; }

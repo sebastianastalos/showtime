@@ -426,7 +426,7 @@ function nextInner(f) {
   const next = hit.data && nextShowings(hit.data.days);
   if (!next) return `<p class="nx-none">${hit.error ? "Couldn’t load times" : "No more showings listed"}</p>`;
   const shown = next.showings.map((s) => withAvailability(s, state.seats.get(s.id)?.v));
-  loadSeats(shown, f.key);
+  queueSeats(shown, f.key);
   const day = relDay(next.date);
   return `<ul class="nx" aria-label="Next showings, ${esc(day)}">
     <li class="nx-day" aria-hidden="true">${esc(day)}</li>
@@ -1457,12 +1457,13 @@ function clampSynopsis() {
 // ---------- review scores (details sheet) ----------
 
 const SCORES_TTL_MS = 30 * 60_000;
-// Each source in its own colours, the way a player app shows them.
+// Each source in its own colours, the way a player app shows them. The marks fill whole
+// pixels and are large enough for their lettering to read on an ordinary screen.
 const SCORE_SOURCES = {
-  imdb: { mark: "s-imdb", box: "0 0 24 24", cls: "size-[1.125rem]", name: "IMDb", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 10` },
-  tomatoes: { mark: "s-tomatoes", box: "0 0 24 24", cls: "size-[1.125rem]", name: "Rotten Tomatoes critics", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
-  popcorn: { mark: "s-popcorn", box: "0 0 24 24", cls: "size-[1.125rem]", name: "Rotten Tomatoes audience", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
-  letterboxd: { mark: "s-letterboxd", box: "0 0 24 9", cls: "h-[0.6875rem] w-auto", name: "Letterboxd", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 5` },
+  imdb: { mark: "s-imdb", box: "0 0 38 20", cls: "h-5 w-[2.375rem]", name: "IMDb", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 10` },
+  tomatoes: { mark: "s-tomatoes", box: "0 0 24 24", cls: "size-6", name: "Rotten Tomatoes critics", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
+  popcorn: { mark: "s-popcorn", box: "0 0 24 24", cls: "size-6", name: "Rotten Tomatoes audience", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
+  letterboxd: { mark: "s-letterboxd", box: "0 0 32 12", cls: "h-3 w-8", name: "Letterboxd", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 5` },
 };
 
 async function loadScores(f) {
@@ -1575,10 +1576,10 @@ async function loadTimes(f) {
 const timesPending = (hit) => !hit || (hit.loading && !hit.data && !hit.error);
 
 // Times or seats arrived: redraw what shows them, without moving focus or the page.
-function timesChanged(key) {
+function timesChanged(key, { seatsOnly = false } = {}) {
   const f = film(key);
   if (!f) return;
-  if ($("#details").open && state.detailsKey === key) renderTimes(f, { seats: false });
+  if ($("#details").open && state.detailsKey === key) renderTimes(f, { seatsOnly });
   for (const host of $$(`[data-next="${CSS.escape(key)}"]`)) {
     if (host.contains(document.activeElement)) continue;
     const html = nextInner(f);
@@ -1600,36 +1601,78 @@ function availability(s) {
 
 const SEATS_TTL_MS = 2 * 60_000;
 const SEATS_RETRY_MS = 30_000;
-const SEAT_BATCH = 12;
-async function loadSeats(showings, key) {
-  const now = Date.now();
-  const ids = showings.filter((s) => s.bookUrl && !s.soldOut)
-    .map((s) => s.id)
-    .filter((id) => {
-      const hit = state.seats.get(id);
-      return !hit || (!hit.loading && now - hit.at > SEATS_TTL_MS);
-    });
+const SEAT_BATCH = 3; // as many as the server asks ODEON for at once
+const seatsStale = ({ id, bookUrl, soldOut }) => {
+  const hit = state.seats.get(id);
+  return Boolean(bookUrl) && !soldOut && (!hit || (!hit.loading && Date.now() - hit.at > SEATS_TTL_MS));
+};
+
+// Small batches in page order, drawn as each arrives, so the first times fill in first.
+// `wanted` drops the batches still to come once nobody is looking at them.
+async function loadSeats(showings, key, wanted = () => true) {
+  const ids = showings.filter(seatsStale).map((s) => s.id);
   if (!ids.length) return;
-  for (const id of ids) state.seats.set(id, { v: state.seats.get(id)?.v, loading: true, at: now });
-  // Small batches in page order, re-rendering after each, so the first times fill in first.
-  for (let i = 0; i < ids.length; i += SEAT_BATCH) {
-    if (i) timesChanged(key);
-    const batch = ids.slice(i, i + SEAT_BATCH);
-    let body;
-    try {
-      const r = await fetch(`/api/seats?ids=${batch.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
-      if (r.ok) body = await r.json();
-    } catch {
-      // Offline or the server restarting. Use the same retry path as a missing map.
+  for (const id of ids) state.seats.set(id, { v: state.seats.get(id)?.v, loading: true, at: Date.now() });
+  const batches = [];
+  for (let i = 0; i < ids.length; i += SEAT_BATCH) batches.push(ids.slice(i, i + SEAT_BATCH));
+  let dropped = false;
+  const worker = async () => {
+    for (let batch; (batch = batches.shift()); ) {
+      if (!wanted()) {
+        dropped = true;
+        for (const id of batch) state.seats.set(id, { v: state.seats.get(id)?.v, at: 0 });
+        continue;
+      }
+      let body;
+      try {
+        const r = await fetch(`/api/seats?ids=${batch.map(encodeURIComponent).join(",")}`, { cache: "no-store" });
+        if (r.ok) body = await r.json();
+      } catch {
+        // Offline or the server restarting. Use the same retry path as a missing map.
+      }
+      for (const id of batch) {
+        // A failed refresh isn't evidence that a sold-out showing has reopened.
+        const v = body?.[id];
+        const at = v ? Date.now() : Date.now() - SEATS_TTL_MS + SEATS_RETRY_MS;
+        state.seats.set(id, { v: v ?? state.seats.get(id)?.v, at });
+      }
+      timesChanged(key, { seatsOnly: true });
     }
-    for (const id of batch) {
-      // A failed refresh isn't evidence that a sold-out showing has reopened.
-      const v = body?.[id];
-      const at = v ? Date.now() : Date.now() - SEATS_TTL_MS + SEATS_RETRY_MS;
-      state.seats.set(id, { v: v ?? state.seats.get(id)?.v, at });
-    }
-  }
-  timesChanged(key);
+  };
+  // Two at a time keeps the next batch waiting at the server, so ODEON's slots stay busy.
+  await Promise.all([worker(), worker()]);
+  if (dropped) timesChanged(key, { seatsOnly: true }); // the starred list may still want them
+}
+
+// The open film's chosen day goes first. Counts that failed are tried again while it stays open.
+let openSeats = Promise.resolve();
+let seatRetry = null;
+function loadOpenSeats(showings, key, tries = 3) {
+  clearTimeout(seatRetry);
+  const day = state.timesDay;
+  const wanted = () => state.detailsKey === key && state.timesDay === day;
+  openSeats = loadSeats(showings, key, wanted).then(() => {
+    if (!wanted() || tries <= 1 || !showings.some((s) => s.bookUrl && !s.soldOut && !state.seats.get(s.id)?.v)) return;
+    clearTimeout(seatRetry);
+    seatRetry = setTimeout(() => {
+      if (wanted()) loadOpenSeats(showings, key, tries - 1);
+    }, SEATS_RETRY_MS + 1000);
+  });
+}
+
+// Starred films' next showings load one film at a time, after the open film's.
+let seatLine = Promise.resolve();
+const inSeatLine = new Set();
+function queueSeats(showings, key) {
+  if (inSeatLine.has(key) || !showings.some(seatsStale)) return;
+  inSeatLine.add(key);
+  seatLine = seatLine
+    .then(() => openSeats)
+    .then(() => {
+      inSeatLine.delete(key);
+      return loadSeats(showings, key);
+    })
+    .catch(() => {});
 }
 
 // Seat meters grow from empty the first time they appear, then hold still on later renders.
@@ -1713,7 +1756,28 @@ function timesFocus() {
   return null;
 }
 
-function renderTimes(f, { seats = true } = {}) {
+// Seat counts arriving change only the tiles they belong to, so a tap or a loading bar
+// isn't interrupted. False when the times on screen aren't the ones drawn.
+function patchTiles(el, html) {
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  const old = $$("#d-times-list [data-sid]", el);
+  const fresh = $$("[data-sid]", next.content);
+  if (!old.length || old.length !== fresh.length || old.some((li, i) => li.dataset.sid !== fresh[i].dataset.sid)) return false;
+  const bare = (li) => li.innerHTML.replace(/ style="[^"]*"/g, ""); // settleBars sets widths inline
+  for (const [i, li] of old.entries()) {
+    if (bare(li) === bare(fresh[i])) continue;
+    const button = li.firstElementChild;
+    const from = fresh[i].firstElementChild;
+    for (const name of button.getAttributeNames()) if (!from.hasAttribute(name)) button.removeAttribute(name);
+    for (const name of from.getAttributeNames()) button.setAttribute(name, from.getAttribute(name));
+    button.innerHTML = from.innerHTML;
+    settleBars(li);
+  }
+  return true;
+}
+
+function renderTimes(f, { seatsOnly = false } = {}) {
   const el = $("#d-times");
   if (!el) return;
   const focusSel = timesFocus();
@@ -1778,6 +1842,7 @@ function renderTimes(f, { seats = true } = {}) {
       <ul class="fd-times">${list.map((s) => showtimeTile(s, longDay(day.date), common, active)).join("")}</ul>
     </div>`;
   }).join("");
+  if (seatsOnly && patchTiles(el, groups)) return;
   const access = offerAccess
     ? `<button type="button" class="btn btn-sm fd-chip" data-times-access="toggle" aria-pressed="${!!state.timesAccess}">${icon("captions")}Accessible screenings</button>`
     : "";
@@ -1806,7 +1871,7 @@ function renderTimes(f, { seats = true } = {}) {
   settleBars(el);
   updateFades();
   if (focusSel) $(`#d-times ${focusSel}`)?.focus({ preventScroll: true });
-  if (seats) loadSeats(showings, f.key);
+  if (!seatsOnly) loadOpenSeats(showings, f.key);
 }
 
 // The film page's own controls. Day and showtime clicks go through the document handler.
