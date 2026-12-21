@@ -10,6 +10,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/cinemas.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body class="min-h-dvh bg-base-100 font-sans text-base-content antialiased">
@@ -53,7 +54,6 @@
       <nav class="site-nav" aria-label="Primary">
         <button data-page="films" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5m8-5v5"/></svg>Films</button>
         <button data-page="favourites"><svg aria-hidden="true"><use href="#i-star"/></svg>Favourites <span id="fav-count"></span></button>
-        <button data-page="horizon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 16h20M5 20h14M6 16a6 6 0 1 1 12 0M12 3v3M3 7l2 2m14 0 2-2"/></svg><span class="wide">On the horizon</span><span class="narrow">Horizon</span></button>
         <button data-page="settings" class="narrow"><svg aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
       </nav>
       <button class="narrow icon-control" id="toggle-search" aria-controls="search-box" aria-label="Search films" aria-expanded="false"><svg class="size-5" aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -99,6 +99,7 @@
         </button>
       </div>
       <div id="subbar" data-scroller>
+        <button type="button" class="cin-btn" data-cinemas="cin-pop" aria-haspopup="true" aria-expanded="false" aria-controls="cin-pop" hidden><span class="l"></span><svg class="i-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
         <button type="button" id="filter" class="hidden" data-filter="rere" aria-label="Re-releases only" aria-pressed="false">Re-releases</button>
         <div id="months-row" role="group" aria-label="Upcoming months" hidden>
           <div id="months" data-scroller></div>
@@ -118,15 +119,18 @@
     </div>
   </div>
 
+  <div id="cin-pop" class="cin-pop" popover role="group" aria-label="Cinemas"></div>
+
   <dialog id="details" data-zone="details" class="modal modal-bottom sm:modal-middle" aria-labelledby="d-title">
     <div id="d-body" class="modal-box max-h-[88dvh] p-0 sm:max-w-lg"></div>
+    <div id="cin-pop-film" class="cin-pop" popover role="group" aria-label="Cinemas"></div>
   </dialog>
 
   <section id="settings" class="wrap" tabindex="-1" aria-labelledby="s-title" hidden>
     <h1 id="s-title">Settings</h1>
-    <h2>Cinema</h2>
-    <p id="s-cinema"></p>
-    <p class="hint">Listings and alerts follow the cinema configured on your server.</p>
+    <h2>Cinemas</h2>
+    <div id="s-cinema"></div>
+    <p class="hint" id="s-cinema-hint"></p>
     <h2>Alerts and listings</h2>
     <p class="scope">Saved on your server, so every device shares them.</p>
     <div class="settings-block">

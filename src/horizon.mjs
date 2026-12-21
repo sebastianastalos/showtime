@@ -1,10 +1,9 @@
-// Discovery stays separate from the ODEON timetable. Only local screenings can
-// turn a follow into a booking alert.
+// Films with a UK cinema date, which join Upcoming as not here yet. They stay separate
+// from the ODEON timetable: only local screenings can turn a follow into a booking alert.
 import { londonDate } from "./dates.mjs";
 import { isIndian } from "./titles.mjs";
 
 const DAY = 86_400_000;
-const milestones = [10, 20, 25, 30, 40, 50, 60, 75, 100];
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const valid = (movie) => movie.title && !movie.adult && Number.isSafeInteger(movie.id);
 
@@ -43,55 +42,21 @@ export async function searchFilms(tmdb, query) {
 export async function discover(tmdb, now = Date.now()) {
   const start = londonDate(now);
   const end = iso(now + 180 * DAY);
-  const pages = [1, 2];
-  const jobs = [
-    ...pages.map((page) => ({
-      page: String(page), region: "GB", with_release_type: "3|2",
-      "release_date.gte": start, "release_date.lte": end,
-    })),
-    ...milestones.map((age) => ({
-      "primary_release_date.gte": shiftYear(start, -age),
-      "primary_release_date.lte": shiftYear(end, -age),
-      sort_by: "vote_count.desc", "vote_count.gte": "300",
-    })),
-  ];
+  const pages = await Promise.allSettled(["1", "2"].map((page) => tmdb.get("discover/movie", {
+    ...params, page, region: "GB", with_release_type: "3|2", "release_date.gte": start, "release_date.lte": end,
+  })));
+  const loaded = pages.filter((p) => p.status === "fulfilled");
+  if (!loaded.length) throw new Error("Discovery unavailable");
   const films = new Map();
-  let failures = 0;
-  // Keep the fan-out bounded even on a cold start.
-  for (let i = 0; i < jobs.length; i += 3) {
-    const batch = await Promise.allSettled(jobs.slice(i, i + 3).map((q) =>
-      tmdb.get("discover/movie", { ...params, ...q })));
-    for (const [j, result] of batch.entries()) {
-      if (result.status === "rejected") {
-        failures++;
-        continue;
-      }
-      const age = milestones[i + j - pages.length];
-      let picks = 0;
-      for (const movie of result.value.results) {
-        if (!valid(movie) || !movie.release_date || films.has(movie.id)) continue;
-        const date = age ? shiftYear(movie.release_date, age) : movie.release_date;
-        if (date < start || date > end) continue;
-        const f = { ...profile(movie), indian: isIndian({ title: movie.title, language: movie.original_language }) };
-        // A regional date may be for a re-release. It isn't the original year.
-        if (age) Object.assign(f, { anniversary: age, anniversaryDate: date });
-        else Object.assign(f, { ukDate: date, originalYear: null, originalDate: null });
-        films.set(movie.id, f);
-        if (age && ++picks === 2) break;
-      }
-    }
-    if (i === 0 && failures === batch.length) throw new Error("Discovery unavailable");
+  for (const movie of loaded.flatMap((p) => p.value.results)) {
+    if (!valid(movie) || films.has(movie.id) || !(movie.release_date >= start && movie.release_date <= end)) continue;
+    films.set(movie.id, {
+      ...profile(movie), indian: isIndian({ title: movie.title, language: movie.original_language }),
+      // A regional date may be for a re-release. It isn't the original year.
+      ukDate: movie.release_date, originalYear: null, originalDate: null,
+    });
   }
-  return {
-    films: [...films.values()].sort((a, b) => (a.ukDate ?? a.anniversaryDate).localeCompare(b.ukDate ?? b.anniversaryDate)),
-    partial: failures > 0,
-  };
-}
-
-function shiftYear(date, offset) {
-  const year = Number(date.slice(0, 4)) + offset;
-  const day = year + date.slice(4);
-  return day.endsWith("-02-29") && iso(day) !== day ? year + "-02-28" : day;
+  return { films: [...films.values()].sort((a, b) => a.ukDate.localeCompare(b.ukDate)), partial: loaded.length < pages.length };
 }
 
 // Once a day per followed film, independently of whether anyone opens the page.

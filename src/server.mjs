@@ -14,6 +14,7 @@ import { discover, listingId, localProfile, profile, searchFilms } from "./horiz
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { isIndian } from "./titles.mjs";
 import { programmeLookup } from "./programme.mjs";
+import { logoCss, mergeDays, whereShowing } from "./venues.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
 const STATIC = {
@@ -122,13 +123,13 @@ const CSP =
  * @param {import("./ratings.mjs").Ratings} [o.ratings]  review scores, when MDBLIST_API_KEY is set
  * @param {import("./tmdb.mjs").Tmdb} [o.tmdb]
  * @param {ReturnType<typeof import("./sources.mjs").feed>} [o.schedule]
- * @param {ReturnType<typeof import("./sources.mjs").nearbyProgrammes>} [o.nearby]
+ * @param {ReturnType<typeof import("./venues.mjs").createVenues>|null} [o.venues]  other cinemas, when CINEMAS_FILE lists any
  * @param {string[]} [o.allowedHosts]  Host names (optionally with a port) the page answers to; unset allows any
  * @param {() => [number, object]} [o.health]  the /healthz status and body
  * @param {(message: string) => void} [o.log]
  */
 export function startServer({
-  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, nearby,
+  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, venues,
   allowedHosts, health, log = console.log,
 }) {
   const allowHost = hostAllowed(allowedHosts);
@@ -150,6 +151,20 @@ export function startServer({
   };
   let horizon;
   const lookup = programmeLookup(tmdb);
+  // ODEON's films and the ones only other cinemas have, with every showing elsewhere.
+  const everywhere = () => {
+    const local = status?.().snapshot?.films ?? [];
+    const merged = venues?.merge(local);
+    return { films: merged ? [...local, ...merged.elsewhere] : local, showings: merged?.showings ?? new Map() };
+  };
+  // A distributor's re-release, identified on TMDB where the title and year allow it.
+  const returning = async (row) => {
+    const found = tmdb?.enabled ? await lookup(row.title, row.year).catch(() => null) : null;
+    return {
+      key: `dated:${row.date}:${row.title.toLowerCase()}`, title: row.title, synopsis: "", url: null, originalYear: row.year, ...found,
+      status: "following", reRelease: true, distribution: row, ...(!found?.tmdbId && { unidentified: true }),
+    };
+  };
   let refreshAt = 0;
   // Serialise settings writes so two quick taps can't lose an update.
   let queue = Promise.resolve();
@@ -231,17 +246,15 @@ export function startServer({
         return send(code, body);
       }
 
-      if (req.method === "GET" && pathname === "/api/programme-art") {
-        if (!tmdb?.enabled) return send(200, null);
-        const params = new URL(req.url, "http://x").searchParams;
-        const title = params.get("title")?.trim();
-        const year = params.get("year");
-        if (!title || title.length > 200 || (year !== null && !/^[12]\d{3}$/.test(year))) return send(400, { error: "Invalid title or year" });
-        try {
-          return send(200, await lookup(title, Number(year) || null));
-        } catch {
-          return send(502, { error: "Poster lookup unavailable" });
-        }
+      // Each logo's shape, as classes, because the CSP allows no inline styles.
+      if (req.method === "GET" && pathname === "/cinemas.css") {
+        return send(200, venues ? logoCss(venues.list("")) : "", "text/css; charset=utf-8", "no-cache", { etag: true });
+      }
+      // Logos live in the private data folder, so only names CINEMAS_FILE lists are served.
+      if (req.method === "GET" && pathname.startsWith("/logos/")) {
+        const logo = venues?.logos.get(decodeURIComponent(pathname.slice(7)));
+        if (!logo) return send(404, { error: "Not found" });
+        return send(200, logo.body, logo.type, "no-cache", { etag: true });
       }
 
       if (req.method === "GET" && ["/api/search", "/api/horizon"].includes(pathname)) {
@@ -272,8 +285,9 @@ export function startServer({
             refreshAt = 0;
             if (listing?.unavailable || !listing) throw suggestions.reason;
           }
-          return send(200, withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
-            listing ?? { rows: [], unavailable: true }, londonDate()));
+          const dated = withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
+            listing ?? { rows: [], unavailable: true }, londonDate());
+          return send(200, { ...dated, returns: await Promise.all(dated.returns.map(returning)) });
         } catch {
           if (pathname === "/api/horizon") refreshAt = 0;
           return send(502, { error: "Couldn't reach TMDB. Try again later." });
@@ -290,9 +304,12 @@ export function startServer({
         const scheduleRows = upcomingSchedule(schedule);
         const match = scheduleMatcher(scheduleRows);
         const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
-        const films = snapshot.films
+        const all = everywhere();
+        const films = all.films
           .map((f) => {
-            const d = snapshot.dates.get(f.key) ?? [];
+            const here = snapshot.dates.get(f.key) ?? [];
+            const at = whereShowing(here, all.showings.get(f.key));
+            const d = Object.values(at).flat().sort(); // the first and last date anywhere
             const tmdbId = listingId(f, following);
             return {
               ...f,
@@ -302,6 +319,7 @@ export function startServer({
               mark: markOf({ ...f, tmdbId }), // Booked: {key, state, at}
               // The last date of a run that has ended, so the page can file it under Past.
               lastShown: d.length ? null : snapshot.lastShown?.get(f.key) ?? null,
+              ...(venues && { at }), // cinema id -> [first date, last date]
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
@@ -315,7 +333,7 @@ export function startServer({
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
         return send(200, {
           cinema: snapshot.cinema,
-          nearby: nearby?.listings(),
+          cinemas: venues?.list(snapshot.cinema),
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,
           showEvents: settings.showEvents,
@@ -359,7 +377,7 @@ export function startServer({
 
       if (req.method === "GET" && pathname === "/api/ratings") {
         const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
-        const film = status().snapshot?.films.find((f) => f.key === key);
+        const film = everywhere().films.find((f) => f.key === key);
         if (!film?.tmdbId || !ratings?.enabled) return send(200, { ratings: [] });
         try {
           return send(200, { ratings: await ratings.forFilm(film.tmdbId) });
@@ -373,17 +391,22 @@ export function startServer({
         const { snapshot } = status();
         const ids = snapshot?.filmIds?.get(key);
         const dates = snapshot?.dates.get(key);
-        if (!ids || !dates?.length) return send(404, { error: "No screenings for that film" });
-        try {
-          const result = await showtimes(ids, dates, snapshot.siteIds);
-          const until = Date.now() + SHOWTIME_ID_TTL_MS;
-          for (const day of result?.days ?? []) for (const s of day.showtimes) listed.set(s.id, until);
-          if (listed.size > 5000) for (const [id, t] of listed) if (t <= Date.now()) listed.delete(id);
-          return send(200, result);
-        } catch (err) {
-          log(`showtimes failed: ${err.message}`);
-          return send(502, { error: `ODEON didn't return times: ${err.message}` });
+        const here = Boolean(ids && dates?.length);
+        const [local, others] = await Promise.allSettled([
+          here ? showtimes(ids, dates, snapshot.siteIds) : { days: [], more: false },
+          snapshot && venues ? venues.showings(key, snapshot.films) : [],
+        ]);
+        const elsewhere = others.status === "fulfilled" ? others.value : [];
+        if (!here && !elsewhere.length) return send(404, { error: "No screenings for that film" });
+        if (local.status === "rejected") {
+          log(`showtimes failed: ${local.reason.message}`);
+          if (!elsewhere.length) return send(502, { error: `ODEON didn't return times: ${local.reason.message}` });
         }
+        const result = local.status === "fulfilled" ? local.value : { days: [], more: false, missing: ["odeon"] };
+        const until = Date.now() + SHOWTIME_ID_TTL_MS;
+        for (const day of result?.days ?? []) for (const s of day.showtimes) listed.set(s.id, until);
+        if (listed.size > 5000) for (const [id, t] of listed) if (t <= Date.now()) listed.delete(id);
+        return send(200, venues ? { ...result, days: mergeDays(result.days, elsewhere) } : result);
       }
 
       if (req.method === "POST" && ["/api/watch", "/api/mark", "/api/settings", "/api/test-alert"].includes(pathname)) {
@@ -407,7 +430,7 @@ export function startServer({
             return send(400, { error: "Expected {key: string, watched: boolean}" });
           }
           const external = /^tmdb:([1-9]\d{0,9})$/.exec(key);
-          const local = !external && status?.().snapshot?.films.find((f) => f.key === key);
+          const local = !external && everywhere().films.find((f) => f.key === key);
           /** @type {any} */
           let item = watched && local?.tmdbId ? localProfile(local) : null;
           if (external && watched) {

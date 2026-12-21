@@ -15,7 +15,9 @@ export function posterUrls(f, css, dpr = 1) {
   };
 }
 
+// Other cinemas' showings arrive with whatever their own site says about seats.
 export function withAvailability(showing, availability) {
+  if (showing.venue && showing.venue !== "odeon") return { ...showing, bookUrl: showing.soldOut ? null : showing.bookUrl };
   const { available, total, soldOut } = availability ?? {};
   const seat = total > 0 ? { available, pct: Math.round(((total - available) / total) * 100) } : null;
   const full = showing.soldOut || soldOut || seat?.available === 0;
@@ -60,9 +62,9 @@ export function calendarEvent(film, showing, cinema) {
 }
 
 // ---------- page addresses ----------
-// The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#horizon/film/<key>".
+// The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#favourites/film/<key>".
 // A film key is one encoded segment, so it may hold any character.
-export const PAGES = ["films", "favourites", "horizon", "settings"];
+export const PAGES = ["films", "favourites", "settings"];
 const PERIOD = /^(now|upcoming|\d{4}-(0[1-9]|1[0-2]))$/;
 
 export function parseRoute(hash) {
@@ -73,6 +75,10 @@ export function parseRoute(hash) {
   const parts = path.split("/").filter(Boolean);
   const route = { page: "films", period: null, q: params.get("q")?.trim() || "", film: null };
   if (PAGES.includes(parts[0])) route.page = parts.shift();
+  else if (parts[0] === "horizon") { // an old address: those films are in Upcoming now
+    parts.shift();
+    route.period = "upcoming";
+  }
   if (route.page === "films" && PERIOD.test(parts[0] ?? "")) route.period = parts.shift();
   if (parts[0] === "film" && parts[1]) {
     try {
@@ -91,6 +97,28 @@ export function formatRoute({ page = "films", period = null, q = "", film = null
   const query = page === "films" && q ? "?" + new URLSearchParams({ q }).toString() : "";
   const path = parts.join("/") || (query ? "films" : "");
   return path || query ? "#" + path + query : "";
+}
+
+// ---------- cinemas ----------
+/**
+ * A film as the chosen cinemas have it: its dates there, or null when none of them has it.
+ * `chosen` is a set of cinema ids, or null for all of them.
+ */
+export function atCinemas(f, chosen) {
+  if (!chosen) return f;
+  const at = Object.entries(f.at ?? {}).filter(([id]) => chosen.has(id));
+  if (at.length) {
+    const dates = at.flatMap(([, range]) => range).sort();
+    return { ...f, at: Object.fromEntries(at), status: "bookable", firstDate: dates[0], lastDate: dates.at(-1) };
+  }
+  // ODEON has it in its catalogue without times.
+  return chosen.has("odeon") && !f.elsewhere && f.status !== "following" && !f.at?.odeon
+    ? { ...f, at: {}, status: "upcoming", firstDate: null, lastDate: null } : null;
+}
+
+/** The date a film is filed under: its UK date, its first showing once bookable, else its release. */
+export function dueDate(f) {
+  return (f.status === "following" ? f.distribution?.date ?? f.ukDate : f.status === "bookable" ? f.firstDate : f.releaseDate)?.slice(0, 10) ?? null;
 }
 
 // ---------- showing state ----------
@@ -122,7 +150,7 @@ export function displayTitle(title) {
       if (!bare) return word;
       const before = all.slice(0, i).join("");
       const opens = !/[A-Za-z]/.test(before) || /[:\-–—]\s*$/.test(before);
-      if (!capitals) return JOINING.test(word) && !opens && i < all.length - 1 ? word.toLowerCase() : word;
+      if (!capitals) return JOINING.test(word) && !opens && i < all.length - 1 && !/['’]s\s+$/.test(before) ? word.toLowerCase() : word; // "A Director's The Film"
       if (word.includes(".") || /^[IVXLC]+$/.test(bare) || !/[AEIOUY]/.test(bare)) return word; // A.D., II, BTS
       const lower = word.toLowerCase();
       if (!opens && SMALL.has(lower.replace(/[^a-z]/g, ""))) return lower;

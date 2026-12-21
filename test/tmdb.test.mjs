@@ -33,3 +33,38 @@ test("a film from three or more years before is a re-release, including from an 
   await tmdb.annotate(films);
   assert.deepEqual(films.map((f) => [f.reRelease, f.originalYear]), [[true, 2021], [false, null]]);
 });
+
+test("another cinema's old film isn't mistaken for an unknown new one with its name", async (t) => {
+  const tmdb = await tmdbWith(t, [
+    { id: 1, title: "Maze", release_date: "1986-06-01", vote_count: 3000, popularity: 8 },
+    { id: 2, title: "Maze", release_date: "2027-01-01", vote_count: 0, popularity: 0.3 },
+  ]);
+  const films = [
+    { key: "maze", title: "Maze", releaseDate: "2027-01-09", elsewhere: true },
+    { key: "maze", title: "Maze", releaseDate: "2027-01-09" }, // ODEON's own listing is a new release
+  ];
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => [f.tmdbId, f.originalYear]), [[1, 1986], [2, null]]);
+  // A new film people have heard of stays the new one.
+  tmdb.get = async () => ({ results: [
+    { id: 3, title: "Coast", release_date: "1990-06-01", vote_count: 3000 }, { id: 4, title: "Coast", release_date: "2027-01-01", vote_count: 2, popularity: 12 },
+  ] });
+  const [coast] = [{ key: "coast", title: "Coast", releaseDate: "2027-01-09", elsewhere: true }];
+  await tmdb.annotate([coast]);
+  assert.equal(coast.tmdbId, 4);
+});
+
+test("another cinema's way of writing a title is tried when the usual search finds nothing", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  const asked = [];
+  const library = [{ id: 1, title: "Sun & Moon", release_date: "1973-01-01", vote_count: 70 }, { id: 2, title: "The Storm", release_date: "1971-01-01", vote_count: 500 }, { id: 3, title: "Arlo", release_date: "2010-01-01", vote_count: 3000 }, { id: 4, title: "Year One: The Start", release_date: "2026-12-25" }];
+  tmdb.get = async (path, { query }) => {
+    asked.push(query);
+    // TMDB also finds a film by the other titles it has.
+    return { results: library.filter((f) => f.title === query || (query === "The Secret World of Arlo" && f.id === 3) || (query === "Year One" && f.id === 4)) };
+  };
+  const films = ["Sun & Moon", "Jo Director's The Storm", "The Secret World of Arlo", "Year One"].map((title) => ({ key: title.toLowerCase(), title, releaseDate: "2027-01-09", elsewhere: true }));
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => f.tmdbId), [1, 2, 3, 4]);
+  assert.deepEqual(asked, ["Sun", "Sun & Moon", "Jo Director's The Storm", "The Storm", "The Secret World of Arlo", "Year One"]);
+});

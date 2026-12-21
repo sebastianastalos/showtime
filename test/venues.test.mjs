@@ -1,0 +1,225 @@
+// Other cinemas. Every venue, film and address here is invented.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { startServer } from "../src/server.mjs";
+import { aspectOf, createVenues, dateFor, loadVenues, logoCss, londonTime, mergeDays, mergeProgrammes, parseBoxoffice, parseJacro, parseSpektrix, readTitle, whereShowing } from "../src/venues.mjs";
+
+const log = () => {};
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 10"><path d="M0 0h90v10z"/></svg>';
+const CONFIG = {
+  odeon: { logo: "odeon.svg", wordmark: true },
+  cinemas: [
+    { name: "Grand Chain", type: "boxoffice", url: "https://grand.example", site: "X1", logo: "grand.svg", wordmark: true, events: ["mystery"] },
+    { name: "The Picture House", short: "Picture House", type: "spektrix", url: "https://picture.example/whats-on/", exclude: ["quiz"] },
+    { name: "Road Cinema", type: "jacro", url: "https://road.example/" },
+  ],
+};
+async function folder(t, config = CONFIG) {
+  const dir = await mkdtemp(join(tmpdir(), "showtime-venues-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "logos"));
+  for (const name of ["odeon.svg", "grand.svg"]) await writeFile(join(dir, "logos", name), SVG);
+  const file = join(dir, "cinemas.json");
+  await writeFile(file, JSON.stringify(config));
+  return file;
+}
+
+const boxShow = (startsAt, id, { tags = [], rate = null } = {}) => ({
+  startsAt, tags, screen: { name: "3" }, occupancy: { rate }, data: { ticketing: [{ urls: [`https://tickets.example/startticketing/1-${id}/seats`] }] },
+});
+const spektrix = (days) => days.map(([id, films]) => `<div id="${id}">` + films.map(([slug, title, ref, time, cert = "15"]) =>
+  `<a class="x" href="https://picture.example/films/${slug}">\n ${title}</a><button @click="$event.stopPropagation(), $dispatch('booking', { eventID: 'E1', instanceID: ${ref}, event: '${title}', certificate: '${cert}' })">\n${time}</button><i x-data="availabilityBadge('${ref}ABC')"></i>`).join("") + "</div>").join("");
+const jacro = (href, title, buttons) => `<h3><a href="${href}">${title}</a></h3><p>About it...</p><span class="certificate">PG</span> 100 mins ${buttons}`;
+
+test("cinemas come from a private file, and a mistake in it is reported", async (t) => {
+  assert.equal(await loadVenues(join(tmpdir(), "no-such-folder", "cinemas.json")), null);
+  assert.equal(await loadVenues(await folder(t, { cinemas: [] })), null);
+  const { main, venues, logos } = await loadVenues(await folder(t));
+  assert.equal(main.aspect, 9);
+  assert.deepEqual(venues.map((v) => [v.id, v.short]), [["grand-chain", "Grand Chain"], ["the-picture-house", "Picture House"], ["road-cinema", "Road Cinema"]]);
+  assert.deepEqual([...logos.keys()], ["odeon.svg", "grand.svg"]);
+  const bad = async (cinemas, message) => assert.rejects(loadVenues(await folder(t, { cinemas })), message);
+  await bad([{ type: "jacro", url: "https://road.example" }], /needs a name/);
+  await bad([{ name: "Road", type: "other", url: "https://road.example" }], /needs a type/);
+  await bad([{ name: "Road", type: "jacro", url: "file:///etc/passwd" }], /needs a url/);
+  await bad([{ name: "Grand", type: "boxoffice", url: "https://grand.example" }], /needs a site id/);
+  await bad([{ name: "Road", type: "jacro", url: "https://road.example" }, { name: "road", type: "jacro", url: "https://road.example" }], /same name/);
+  await bad([{ name: "Road", type: "jacro", url: "https://road.example", logo: "road.html" }], /must be an SVG/);
+});
+
+test("logos are sized to the same area whatever their shape", () => {
+  assert.equal(aspectOf("a.svg", Buffer.from(SVG)), 9);
+  const png = Buffer.alloc(30);
+  png.writeUInt32BE(200, 16);
+  png.writeUInt32BE(100, 20);
+  assert.equal(aspectOf("a.PNG", png), 2);
+  assert.equal(logoCss([{ id: "a", logo: "a b.svg", aspect: 4 }, { id: "none" }]), '.cin-a{--logo:url("/logos/a%20b.svg");--w:2.000;--h:0.500}\n');
+});
+
+test("dates without a year take it from the weekday, and times follow British Summer Time", () => {
+  assert.equal(dateFor("Sat", 2, "Jan", "2026-12-21"), "2027-01-02");
+  assert.equal(dateFor("Sunday", "20", "December", "2026-12-21"), "2026-12-20"); // yesterday still counts
+  assert.equal(dateFor("Mon", 31, "Feb", "2026-12-21"), null);
+  assert.equal(dateFor("Xyz", 1, "Jan", "2026-12-21"), null);
+  assert.equal(londonTime("2027-01-05T19:00:00"), "2027-01-05T19:00:00+00:00");
+  assert.equal(londonTime("2027-07-05T19:00"), "2027-07-05T19:00:00+01:00");
+  assert.equal(londonTime("soon"), null);
+});
+
+test("the Boxoffice platform's schedule becomes films with formats, access and fullness", () => {
+  const films = parseBoxoffice({
+    7: { "2027-01-05": [boxShow("2027-01-05T19:00:00", 11, { tags: ["Auditorium.IMAX", "Format.Projection.3D", "Showtime.Accessibility.AudioDescription"], rate: 81.6 }), boxShow("2027-01-05T21:00:00", 12, { rate: 100 })] },
+    8: { "2027-01-05": [{ startsAt: "2027-01-05T19:00:00", tags: [], data: {} }] }, // can't be booked
+    9: { "2027-01-05": [boxShow("2027-01-05T19:00:00", 13)] }, // no details for it
+  }, [{ id: "7", title: "Big &amp; Small", runtime: 7260, certificate: "12A" }, { id: "8", title: "Unbookable" }]);
+  assert.equal(films.length, 1);
+  assert.deepEqual([films[0].title, films[0].runtime, films[0].certificate], ["Big & Small", 121, "12A"]);
+  const [a, b] = films[0].showings;
+  assert.deepEqual([a.ref, a.format, a.kinds, a.features, a.pct, a.soldOut, a.screen], ["1-11", "IMAX", ["3D"], ["audio-described"], 82, false, "Screen 3"]);
+  assert.equal(b.soldOut, true);
+});
+
+test("a Spektrix listing gives each showing its own booking link and seat id", () => {
+  const films = parseSpektrix(spektrix([
+    ["today", [["one", "One", 101, "18:15"]]],
+    ["sat-2-jan", [["one", "One", 102, "9:30"], ["two", "Two\\u0026amp; Three", 103, "20:00", ""]]],
+  ]), { url: "https://picture.example/whats-on/", today: "2026-12-21" });
+  assert.deepEqual(films.map((f) => [f.title, f.certificate, f.url]), [["One", "15", "https://picture.example/films/one"], ["Two& Three", null, "https://picture.example/films/two"]]);
+  assert.deepEqual(films[0].showings.map((s) => [s.startsAt, s.bookUrl, s.seatRef]), [
+    ["2026-12-21T18:15:00+00:00", "https://picture.example/films/one#101", "101ABC"],
+    ["2027-01-02T09:30:00+00:00", "https://picture.example/films/one#102", "102ABC"],
+  ]);
+});
+
+test("listing pages are parsed in linear time on crafted markup", () => {
+  const n = 40_000;
+  const crafted = ["<a ".repeat(n), "<a href=\"".repeat(n), "dispatch('booking', {".repeat(n), "dispatch('booking', { event: '".repeat(n), "<h3><a href=\"".repeat(n),
+    "<h3>".repeat(n), "Today".repeat(n), "<a class=\"perfbtn".repeat(n), "<span class=\"perfbtn ".repeat(n), "<div id=\"".repeat(n), "Mon 1".repeat(n)];
+  for (const html of crafted) {
+    for (const parse of [parseSpektrix, parseJacro]) {
+      const start = performance.now();
+      assert.deepEqual(parse(html, { url: "https://road.example/", today: "2027-01-01" }), []);
+      const took = performance.now() - start;
+      assert.ok(took < 400, `${parse.name} took ${Math.round(took)} ms on ${html.slice(0, 24)}`);
+    }
+  }
+});
+
+test("titles match however a cinema writes them", () => {
+  const key = (title) => readTitle(title).key;
+  assert.equal(key("Baby Club: Big Film"), key("BIG FILM"));
+  assert.equal(readTitle("Toddler Club: Big Film").kind, "Toddler club");
+  assert.equal(readTitle("Big Film Pyjama Party").kind, "Pyjama party");
+  assert.equal(key("Big Film (4K Restoration)"), key("Big Film"));
+  assert.equal(key("It's a Big Film"), key("Its A Big Film"));
+  assert.equal(key("A Band Live Viewing"), key("A Band Live"));
+  assert.notEqual(key("Met Opera: Tosca"), key("Royal Ballet and Opera: Tosca")); // two broadcasts of one opera
+  assert.equal(readTitle("Met Opera: Tosca").event, true);
+});
+
+const now = Date.parse("2027-01-01T12:00:00Z");
+const showing = (startsAt, ref, extra = {}) => ({ ref, startsAt, screen: null, format: "Standard", kinds: [], features: [], soldOut: false, bookUrl: `https://tickets.example/${ref}`, pct: null, ...extra });
+const listing = (title, showings, extra = {}) => ({ title, url: null, certificate: null, runtime: null, synopsis: "", showings, ...extra });
+
+test("each film appears once however many cinemas show it", () => {
+  const local = [{ key: "big film", title: "Big Film", runtime: 120, tmdbId: 1 }, { key: "other name", title: "Other Name", runtime: 90, tmdbId: 2 }];
+  const about = new Map([["its foreign name", { tmdbId: 2 }]]);
+  const { elsewhere, showings } = mergeProgrammes(local, [
+    { id: "grand", films: [listing("BIG FILM", [showing("2027-01-03T19:00:00+00:00", "g1"), showing("2026-12-30T19:00:00+00:00", "past")], { runtime: 118 }), listing("Little Film", [showing("2027-01-05T19:00:00+00:00", "g2")])] },
+    { id: "picture", films: [listing("Baby Club: Big Film", [showing("2027-01-02T10:00:00+00:00", "p1")]), listing("Little Film", [showing("2027-01-04T19:00:00+00:00", "p2")], { synopsis: "About it." }),
+      listing("Big Film", [showing("2027-01-06T19:00:00+00:00", "p3")], { runtime: 85 }), listing("Its Foreign Name", [showing("2027-01-06T19:00:00+00:00", "p4")])] },
+  ], { now, about });
+  assert.deepEqual(showings.get("big film").map((s) => [s.id, s.kinds]), [["picture:p1", ["Baby club"]], ["grand:g1", []]]);
+  assert.deepEqual(showings.get("other name").map((s) => s.id), ["picture:p4"]); // the same film on TMDB
+  const [little, remake] = elsewhere;
+  assert.equal(elsewhere.length, 2);
+  assert.deepEqual([little.title, little.releaseDate, little.synopsis, little.elsewhere], ["Little Film", "2027-01-04", "About it.", true]);
+  assert.equal(remake.runtime, 85); // half an hour shorter: a different film with the same name
+  assert.equal(local[0].elsewhere, undefined);
+});
+
+test("showings join ODEON's days, and a night showing stays on the evening it belongs to", () => {
+  const others = [showing("2027-01-02T00:30:00+00:00", "late", { venue: "grand", id: "grand:late", pct: 40 }), showing("2027-01-03T18:00:00+00:00", "x", { venue: "picture", id: "picture:x", pct: 90, left: 4 })];
+  const days = mergeDays([{ date: "2027-01-01", showtimes: [{ id: "1", startsAt: "2027-01-01T20:00:00Z" }] }], others);
+  assert.deepEqual(days.map((d) => [d.date, d.showtimes.map((s) => [s.venue, s.seat])]), [
+    ["2027-01-01", [["odeon", undefined], ["grand", { pct: 40 }]]], ["2027-01-03", [["picture", { pct: 90, available: 4 }]]],
+  ]);
+  assert.deepEqual(whereShowing(["2027-01-01"], others), { odeon: ["2027-01-01", "2027-01-01"], grand: ["2027-01-01", "2027-01-01"], picture: ["2027-01-03", "2027-01-03"] });
+});
+
+test("the page gets one list with every cinema, and an outage keeps the last times", async (t) => {
+  const seen = [];
+  const down = new Set();
+  const year = new Date().getUTCFullYear() + 1;
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "127.0.0.1") return realFetch(input, options);
+    seen.push(url.href);
+    if (down.has(url.hostname)) return new Response("down", { status: 503 });
+    if (url.pathname.endsWith("/schedule")) return Response.json({ X1: { schedule: { 7: { a: [boxShow(`${year}-06-05T19:00:00`, 11, { rate: 30 })] }, 8: { a: [boxShow(`${year}-06-05T20:00:00`, 12)] } } } });
+    if (url.pathname.endsWith("/movies")) return Response.json([{ id: 7, title: "ALPHA", runtime: 6000 }, { id: 8, title: "Mystery Night" }]);
+    if (url.pathname === "/api/instances/availability") return Response.json({ "101ABC": { capacity: 50, seats: 10 } });
+    if (url.hostname === "picture.example") return new Response(spektrix([["tomorrow", [["only", "Only Here", 101, "18:15"], ["q", "Film Quiz", 102, "20:00"]]]]));
+    return new Response("nothing"); // Road Cinema's page has changed
+  });
+  const file = await folder(t);
+  const lines = [];
+  const venues = createVenues(await loadVenues(file), { log: (m) => lines.push(m) });
+  assert.equal(venues.list("ODEON Example")[1].missing, undefined); // not read yet isn't a failure
+  await venues.refresh();
+  assert.deepEqual(lines, ["Road Cinema: couldn't read the programme: no showings found"]);
+  const snapshot = { cinema: "ODEON Example", siteIds: ["1"], films: [{ key: "alpha", title: "Alpha", releaseDate: "2099-01-01", runtime: 100 }], dates: new Map([["alpha", ["2099-01-02"]]]), filmIds: new Map([["alpha", ["a1"]]]) };
+  let odeonDown = false;
+  const server = startServer({ port: 0, settingsFile: join(file, "..", "settings.json"), status: () => ({ snapshot }), log, venues,
+    showtimes: async () => { if (odeonDown) throw new Error("offline"); return { days: [{ date: "2099-01-02", showtimes: [{ id: "a1-1", startsAt: "2099-01-02T19:00:00Z" }] }], more: false }; } });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const get = (path) => realFetch(`http://127.0.0.1:${server.address().port}${path}`);
+  const json = async (path) => (await get(path)).json();
+
+  const { films, cinemas } = await json("/api/films");
+  assert.deepEqual(cinemas.map((c) => [c.id, Boolean(c.missing)]), [["odeon", false], ["grand-chain", false], ["the-picture-house", false], ["road-cinema", true]]);
+  const alpha = films.find((f) => f.key === "alpha");
+  assert.deepEqual([alpha.firstDate, alpha.lastDate, Object.keys(alpha.at)], [`${year}-06-05`, "2099-01-02", ["odeon", "grand-chain"]]);
+  const only = films.find((f) => f.title === "Only Here");
+  assert.deepEqual([only.status, only.elsewhere], ["bookable", true]);
+  assert.equal(films.find((f) => f.title === "Mystery Night").event, true);
+  assert.equal(films.some((f) => /quiz/i.test(f.title)), false);
+
+  const times = await json("/api/showtimes?key=alpha");
+  assert.deepEqual(times.days.flatMap((d) => d.showtimes.map((s) => s.venue)), ["grand-chain", "odeon"]);
+  assert.deepEqual((await json(`/api/showtimes?key=${encodeURIComponent(only.key)}`)).days[0].showtimes[0].seat, { pct: 80, available: 10 });
+  odeonDown = true;
+  const partial = await json("/api/showtimes?key=alpha");
+  assert.deepEqual([partial.missing, partial.days.length], [["odeon"], 1]);
+
+  const css = await get("/cinemas.css");
+  assert.match(css.headers.get("content-type"), /text\/css/);
+  assert.match(await css.text(), /^\.cin-odeon\{[^}]+\}\n\.cin-grand-chain\{[^}]+\}\n$/);
+  assert.equal((await get("/logos/grand.svg")).headers.get("content-type"), "image/svg+xml");
+  for (const path of ["/logos/other.svg", "/logos/..%2Fcinemas.json", "/logos/%2e%2e/settings.json"]) assert.equal((await get(path)).status, 404);
+  assert.notEqual((await get("/logos/%E0%A4%A")).status, 200);
+
+  // Two hours on, a site that's down keeps its last times; each is asked once.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 2.1 * 3600_000 });
+  down.add("grand.example");
+  const before = seen.length;
+  await venues.refresh();
+  assert.equal(seen.slice(before).filter((u) => u.includes("grand.example")).length, 1);
+  const grand = venues.list("").find((c) => c.id === "grand-chain");
+  assert.deepEqual([grand.stale, grand.missing], [true, undefined]);
+  assert.equal(venues.merge(snapshot.films).showings.get("alpha").length, 1);
+});
+
+test("without a cinemas file the page is ODEON alone", async (t) => {
+  const server = startServer({ port: 0, settingsFile: join(tmpdir(), "showtime-none", "settings.json"), status: () => ({ snapshot: null }), log });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/cinemas.css`);
+  assert.deepEqual([res.status, await res.text()], [200, ""]);
+});

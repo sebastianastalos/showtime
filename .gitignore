@@ -10,3 +10,5 @@ settings.json
 tmdb-cache.json
 ratings-cache.json
 releases.jsonl
+cinemas.json
+logos/

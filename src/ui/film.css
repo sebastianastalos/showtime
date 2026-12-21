@@ -282,7 +282,17 @@
 
 /* One group per format: the mark once, then the times */
 #details .fd-fmt { display: flex; flex-direction: column; gap: 10px; }
-#details .fd-fmt + .fd-fmt { padding-top: 18px; border-top: 1px solid var(--line); }
+#details .fd-fmt + .fd-fmt { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* Several cinemas: a row each, its logo beside its times. */
+#details .fd-times-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#details .fd-cin { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 12px 20px; }
+#details .fd-cin + .fd-cin { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+#details .fd-cin-h { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 12px; }
+#details .fd-cin-h h3 { display: flex; align-items: center; gap: 10px; margin: 0; }
+#details .fd-cin-i { display: flex; gap: 10px; color: var(--text-2); }
+#details .fd-cin-i svg { width: 16px; height: 16px; }
+#details .fd-cin-t { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+#details .fd-cin-t .fd-fmt + .fd-fmt { margin-top: 0; padding-top: 0; border-top: 0; }
 #details .fd-fmt-h { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 22px; }
 #details .fd-f { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text); }
 #details .fd-mark { width: auto; flex: none; fill: currentColor; color: var(--text); }
@@ -404,6 +414,8 @@
   #details .fd-panel { padding: 20px; }
   #details .fd-days { margin: 0 -16px; padding: 2px 12px; }
   #details .fd-times, #details .fd-times-sk { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 8px; }
+  #details .fd-cin { grid-template-columns: minmax(0, 1fr); }
+  #details .fd-cin-h { flex-flow: row wrap; align-items: center; gap: 8px 14px; padding-top: 0; }
   #details .fd-s { font-size: var(--fs-section); }
   /* The booking bar stays on screen at the foot of the page, on a solid surface. Focus
      never hides beneath it: the sheet scrolls focused controls clear of its height. */

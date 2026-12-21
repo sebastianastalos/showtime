@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { programmeLookup, programmeMatch } from "../src/programme.mjs";
-import { startServer } from "../src/server.mjs";
 
 const original = { id: 1, title: "A Winter’s Tale", release_date: "1997-01-02", poster_path: "/original.jpg", vote_count: 1100 };
 const remake = { ...original, id: 2, release_date: "2016-04-09", poster_path: "/new.jpg", vote_count: 500 };
@@ -42,17 +40,4 @@ test("lookups coalesce, cache misses, retry failures and cap concurrent searches
   assert.equal(await lookup("Unknown 1", null), null);
   assert.equal(calls, 10);
   assert.equal(peak, 3);
-});
-
-test("programme API uses server-side TMDB and falls back cleanly when disabled", async (t) => {
-  const tmdb = { enabled: true, get: async () => ({ results: [original] }) };
-  const server = startServer({ port: 0, tmdb, log: () => {} });
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  await once(server, "listening");
-  const url = `http://127.0.0.1:${server.address().port}/api/programme-art?title=${encodeURIComponent(original.title)}`;
-  assert.equal((await fetch(url + "&year=abc")).status, 400);
-  assert.equal((await (await fetch(url + "&year=1997")).json()).tmdbId, 1);
-  assert.deepEqual(await (await fetch(url)).json(), { tmdbPoster: original.poster_path });
-  tmdb.enabled = false;
-  assert.equal(await (await fetch(url)).json(), null);
 });

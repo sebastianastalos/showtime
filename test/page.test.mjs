@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { displayTitle, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
+import { atCinemas, displayTitle, dueDate, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
   assert.deepEqual(parseRoute("#favourites"), { page: "favourites", period: null, q: "", film: null });
   assert.deepEqual(parseRoute("#films/2027-01"), { page: "films", period: "2027-01", q: "", film: null });
   assert.deepEqual(parseRoute("#films?q=dune%20part"), { page: "films", period: null, q: "dune part", film: null });
-  assert.deepEqual(parseRoute("#horizon/film/tmdb%3A42"), { page: "horizon", period: null, q: "", film: "tmdb:42" });
+  assert.deepEqual(parseRoute("#horizon/film/tmdb%3A42"), { page: "films", period: "upcoming", q: "", film: "tmdb:42" });
   assert.deepEqual(parseRoute("#film/a%2Fb%3F%23c"), { page: "films", period: null, q: "", film: "a/b?#c" });
 });
 
@@ -54,6 +54,7 @@ test("titles in capitals become title case, and joining words are lowered in the
     "The Cat in the Hat": "The Cat in the Hat",
     "Stand By Me": "Stand By Me",
     "Judge Of The": "Judge of The",
+    "A Director's The Film": "A Director's The Film",
     "1917": "1917",
   };
   for (const [title, shown] of Object.entries(cases)) assert.equal(displayTitle(title), shown);
@@ -81,4 +82,25 @@ test("posters are asked for at the size the screen needs", () => {
   assert.deepEqual(posterUrls(f, 200, 2), { odeon: "https://odeon.example/P/1?width=500", tmdb: "https://image.tmdb.org/t/p/w500/a.jpg" });
   assert.deepEqual(posterUrls(f, 300, 4), { odeon: "https://odeon.example/P/1?width=1000", tmdb: "https://image.tmdb.org/t/p/w780/a.jpg" });
   assert.deepEqual(posterUrls({}, 200, 1), { odeon: null, tmdb: null });
+});
+
+test("choosing cinemas narrows a film to where and when it is on there", () => {
+  const f = { title: "Film", status: "bookable", releaseDate: "2027-01-01", firstDate: "2027-01-01", lastDate: "2027-02-01",
+    at: { odeon: ["2027-01-10", "2027-01-20"], road: ["2027-01-01", "2027-02-01"] } };
+  assert.equal(atCinemas(f, null), f);
+  const here = atCinemas(f, new Set(["odeon"]));
+  assert.deepEqual([here.firstDate, here.lastDate, Object.keys(here.at)], ["2027-01-10", "2027-01-20", ["odeon"]]);
+  assert.equal(atCinemas(f, new Set(["picture"])), null);
+  // ODEON's catalogue lists films before their times; other cinemas' don't.
+  const coming = { ...f, at: { road: f.at.road } };
+  assert.equal(atCinemas(coming, new Set(["odeon"])).status, "upcoming");
+  assert.equal(atCinemas({ ...coming, elsewhere: true }, new Set(["odeon"])), null);
+  assert.equal(atCinemas({ title: "Dated", status: "following", ukDate: "2027-03-01" }, new Set(["odeon"])), null);
+});
+
+test("a film is filed under its first showing, else its UK date", () => {
+  assert.equal(dueDate({ status: "bookable", releaseDate: "2027-02-05T00:00:00", firstDate: "2027-01-28" }), "2027-01-28");
+  assert.equal(dueDate({ status: "upcoming", releaseDate: "2027-02-05T00:00:00", firstDate: null }), "2027-02-05");
+  assert.equal(dueDate({ status: "following", ukDate: "2027-03-01", distribution: { date: "2027-03-02" } }), "2027-03-02");
+  assert.equal(dueDate({ status: "following" }), null);
 });

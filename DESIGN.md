@@ -113,7 +113,7 @@ missing or under 300px wide.
 
 Don't separate text with middle dots. Facts that read as a phrase use words or a
 comma ("12 films, 3 on sale"); separate facts on one line get a wide gap
-(`GAP`), as in "1h 40m  Next Thu". Discord messages follow the same rule.
+(`GAP`), as in "1h 40m  Tomorrow". Discord messages follow the same rule.
 
 Showing now lists what leaves soonest first. A showing film's card gives the
 next day you can see it and "Showing until", never its old release date.
@@ -123,7 +123,7 @@ When no local title matches a search, TMDB is searched once typing pauses.
 
 Keep the home strip compact and horizontally scrollable. Films that are
 showing lead, each with its next two or three times and seat meters, so one
-tap opens ODEON's seat picker. The full page has booking filters (empty ones
+tap opens the cinema's booking page. The full page has booking filters (empty ones
 hidden), a highlight for newly available tickets, a ten-week timeline and
 grouped rows. Use colour, shape and text together.
 
@@ -137,16 +137,16 @@ a mark. It keeps its star, so a new run brings it back.
 
 | State | Treatment | Evidence |
 | --- | --- | --- |
-| Showing now | Green dot | Released and listed with local screenings |
-| Tickets on sale | Blue dot | Upcoming local film with screenings |
-| Awaiting tickets | Neutral hollow ring | Local listing without times |
-| Not at your cinema yet | Neutral dashed ring | Starred before a local listing |
-| Speculative | Dashed ring and greyscale artwork | Possible return without an announced date |
+| Showing now | Green dot | Released, with screenings at one of your cinemas |
+| Tickets on sale | Blue dot | Upcoming, with screenings at one of your cinemas |
+| Awaiting tickets | Neutral hollow ring | In ODEON's catalogue without times |
+| Not at your cinemas yet | Neutral dashed ring | A UK date, or a star, before any cinema lists it |
 
 Amber is reserved for scarcity: few seats and last showings. Use an amber
 seat meter below 20 seats or from 88% sold. Show the remaining count where
 available. Mark sold-out and started performances `aria-disabled`. Never
-infer availability from missing seat data, another venue or an anniversary.
+infer availability from missing seat data. Where a cinema gives a level but no
+count, say "Nearly full" rather than a number.
 
 On a bookable film's page, showtimes come first. Day tabs, then one group
 per format with its mark shown once. Choosing a time fills the booking bar,
@@ -155,14 +155,29 @@ stays in view at every size while the showtimes are on screen. The
 synopsis is clamped to three lines with a More toggle. "Dates added from"
 appears once above the day tabs.
 
-## Discovery
+## Several cinemas
 
-Separate announced dates and nearby listings from possible returns. Each section states its source once in its header, and
-section jump links show counts. A card for a film already listed locally
-gets a star on its poster. Anything else gets Find, which searches. A
-poster identified later only adds the star, so the action never swaps under
-the reader. Distributor credits belong on the film page and in the featured
-re-release. A UK date alone cannot establish local ticket availability.
+One film is one card, however many cinemas show it. The card's last line says where
+in text: one name, two names ("ODEON, Road"), or "ODEON + 2 more". Name only
+cinemas selling it. Status and dates cover every chosen cinema.
+
+Logos appear where cinemas are compared: the film page's showtimes, the cinema
+filter and Settings. Never on cards, where they would fight the posters. They
+are drawn in the text colour through a CSS mask, so each reads in every theme,
+and sized to equal area (`.cin-logo`, with shapes from `/cinemas.css`). A
+badge that doesn't spell the name has it beside it.
+
+On the film page each cinema is a row: logo and access icons on the left, times on
+the right, stacked on phones. ODEON comes first. The booking bar names the cinema,
+"Book at Example". Formats keep their own groups inside a cinema's row.
+
+The cinema filter is one button beside Re-releases. It applies everywhere and shows
+the choice on its face. If a film isn't at the chosen cinemas, its page shows
+the others and says so. Alerts follow ODEON only: say so wherever a star is offered
+for a film on elsewhere.
+
+Films with only a UK date sit last in their month under "Not at your cinemas yet".
+A UK date alone never counts as availability.
 
 ## Interaction and maintenance
 
@@ -177,4 +192,4 @@ re-release. A UK date alone cannot establish local ticket availability.
 - Keep venue details in runtime data. Never copy prototype fixtures into
   production.
 - Build the shared CSS with `npm run build:css`. The feature styles are in
-  `src/ui/favourites.css`, `src/ui/horizon.css` and `src/ui/film.css`.
+  `src/ui/favourites.css`, `src/ui/discovery.css` and `src/ui/film.css`.

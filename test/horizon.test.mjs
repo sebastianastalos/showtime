@@ -24,25 +24,20 @@ async function files(t) {
   return { stateFile: join(dir, "state.json"), settingsFile: join(dir, "settings.json"), cacheFile: join(dir, "cache.json") };
 }
 
-test("regional theatrical dates outrank anniversary suggestions and exclude unrelated results", async () => {
+test("Upcoming takes UK cinema dates only, once each and in date order", async () => {
   const tmdb = { get: async (path, q) => {
     assert.equal(path, "discover/movie");
-    if (q.region) {
-      assert.equal(q.region, "GB");
-      assert.equal(q.with_release_type, "3|2");
-      return { results: [remake, { ...film, id: 9, release_date: "2026-11-01" }] };
-    }
-    return { results: [film, { ...film, id: 456 }, { ...film, adult: true, id: 8 }] };
+    assert.equal(q.region, "GB");
+    assert.equal(q.with_release_type, "3|2");
+    if (q.page === "2") return { results: [remake, { ...film, id: 7, release_date: "2027-01-15", original_language: "hi" }] };
+    return { results: [remake, { ...film, id: 9, release_date: "2026-11-01" }, { ...remake, adult: true, id: 8 }] };
   } };
   const { films, partial } = await discover(tmdb, now);
   assert.equal(partial, false);
-  assert.equal(films.length, 2);
-  assert.equal(films.find((f) => f.tmdbId === 456).ukDate, "2027-02-01");
-  const anniversary = films.find((f) => f.tmdbId === 123);
-  assert.equal(anniversary.anniversaryDate, "2027-04-02");
-  assert.equal(anniversary.anniversary, 30);
-  assert.equal(anniversary.ukDate, undefined);
-  assert.equal(anniversary.status, "following");
+  assert.deepEqual(films.map((f) => [f.tmdbId, f.ukDate, f.indian]), [[7, "2027-01-15", true], [456, "2027-02-01", false]]);
+  assert.equal(films[1].status, "following");
+  assert.equal(films[1].originalYear, null);
+  assert.equal("anniversary" in films[1], false);
 });
 
 test("explicit anniversary and year select the right original instead of a same-title remake", async () => {
@@ -216,9 +211,8 @@ test("discovery sources degrade independently and cannot set ODEON availability"
   const row = { title, year: 1997, date: "2099-03-01", returning: true };
   const snapshot = { cinema: "ODEON Example", films: [{ title, originalYear: 1997, key: "the voyage", releaseDate: row.date }], dates: new Map() };
   const schedule = { current: { rows: [row] }, async read() { return this.current; } };
-  const nearby = { listings: () => ({ titles: [{ title, venues: [] }], missing: [] }) };
   const tmdb = { enabled: true, get: async () => { throw new Error("offline"); } };
-  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, tmdb, schedule, nearby });
+  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, tmdb, schedule });
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, "listening");
   const get = async (path) => (await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`)).json();
@@ -226,11 +220,12 @@ test("discovery sources degrade independently and cannot set ODEON availability"
   assert.equal(guide.scheduleStatus, "current");
   assert.equal(guide.films[0].status, "upcoming");
   assert.equal(guide.films[0].distribution.date, row.date);
-  assert.equal(guide.nearby.titles[0].title, title);
+  assert.equal("cinemas" in guide, false); // ODEON alone
   assert.equal("history" in guide, false);
   const withoutTMDB = await get("horizon");
   assert.equal(withoutTMDB.partial, true);
-  assert.deepEqual(withoutTMDB.returns, [row]);
+  const [back] = withoutTMDB.returns; // TMDB can't say which film it is, so it can't be starred
+  assert.deepEqual({ ...back, key: null }, { key: null, title, synopsis: "", url: null, originalYear: 1997, status: "following", reRelease: true, distribution: row, unidentified: true });
   schedule.current = { rows: [row], stale: true };
   assert.equal((await get("films")).scheduleStatus, "stale");
   schedule.current = { rows: [], unavailable: true };
@@ -250,7 +245,7 @@ test("discovery sources degrade independently and cannot set ODEON availability"
   tmdb.enabled = false;
   const localOnly = await get("films");
   assert.equal(localOnly.discovery, false);
-  assert.deepEqual(localOnly.nearby, guide.nearby);
+  assert.equal(localOnly.films.length, guide.films.length);
 });
 
 for (const kind of ["local star", "TMDB follow"]) {

@@ -94,11 +94,53 @@ re-releases, such as an old film back for an anniversary, with the year it first
 came out, and can filter to just those. It also fills in posters ODEON lacks. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key, local listings, stars and booking alerts still work.
 
-### On the horizon
+### Other cinemas
 
-With `TMDB_API_KEY` configured, type a title to filter ODEON listings as usual.
+Showtime can show other local cinemas beside your ODEON. Each film still appears
+once: its card says where it's on, and its page groups the times by cinema, with
+how full each showing is where the cinema says, and links to that cinema's own
+booking page. **All cinemas** above the listings narrows everything to the ones
+you choose, saved per device. Alerts stay with ODEON: another cinema never
+triggers one.
+
+List them in `cinemas.json` beside `state.json`:
+
+```json
+{
+  "odeon": { "logo": "odeon.svg", "wordmark": true },
+  "cinemas": [
+    { "name": "Grand Chain", "type": "boxoffice", "url": "https://grand.example", "site": "X0ABC", "logo": "grand.svg", "wordmark": true },
+    { "name": "The Picture House", "short": "Picture House", "type": "spektrix", "url": "https://picture.example/whats-on/", "exclude": ["quiz"] },
+    { "name": "Road Cinema", "type": "jacro", "url": "https://road.example/" }
+  ]
+}
+```
+
+`type` is the kind of website the cinema has:
+
+- `boxoffice`: the Boxoffice (Webedia) platform several chains use. `site` is the
+  cinema's id, found in the page's own requests to `/api/gatsby-source-boxofficeapi/`.
+- `spektrix`: a what's-on page with Spektrix booking buttons and seat counts.
+- `jacro`: a listing page made by the Jacro WordPress plugin. It gives no seat counts.
+
+`short` is the name used on small labels. `exclude` leaves out listings whose title
+matches, and `events` files them with opera and theatre broadcasts. A `logo` is
+an SVG, PNG or WebP in a `logos` folder beside the file. It's drawn in the
+page's text colour, so use one with a transparent background. Set `wordmark` when
+the logo already spells the name. Logos aren't included: they belong to the
+cinemas. A mistake in the file stops Showtime at startup with a message saying what
+to fix.
+
+Each cinema is read every two hours, and again when you open one of its films if the
+times are over 15 minutes old. An outage keeps the last times for up to 24 hours,
+and Settings shows when each cinema was last read. Check a cinema's terms before
+adding it.
+
+### Films not on sale yet
+
+With `TMDB_API_KEY` configured, type a title to filter the listings as usual.
 If nothing matches, the title is sent to TMDB when you pause typing, to find films
-outside ODEON's catalogue. When something does match, press Enter or choose
+no cinema lists yet. When something does match, press Enter or choose
 **Search TMDB** to look there too. Star one to follow it by TMDB ID. The server verifies
 the film and saves it in `settings.json`. When an ODEON listing matches, it takes
 the place of the saved film. Unstarring it also removes the follow.
@@ -108,33 +150,21 @@ anniversary edition can match even if its title changes. Older title-only stars
 and films with no known ID still use the ODEON title. A replacement run can
 trigger another alert when every currently advertised date is new.
 
-Choose **On the horizon** in the main navigation to browse a selection of UK
-cinema dates and upcoming anniversaries over the next 180 days. The server
-loads these suggestions on demand and caches them in memory for 12 hours.
-Anniversaries are based on original release dates and never trigger alerts.
-UK dates can change and don't guarantee a screening at your cinema.
+**Upcoming** also lists films with a UK cinema date in the next 180 days, under
+**Not at your cinemas yet** in each month. The server loads them on demand and
+caches them in memory for 12 hours. UK dates can change and don't guarantee a
+screening near you.
 
 The web app also checks the [Film Distributors’ Association schedule](https://filmdistributorsassociation.com/release-schedule/all-future-releases/)
 every 12 hours. UK and Ireland listings with matching titles and edition years
-or cinema dates appear on the relevant film. Other dated reissues are searchable
-under **Re-releases & restorations**. Only ODEON can mark a film locally bookable.
+or cinema dates appear on the relevant film. Other dated re-releases join
+**Upcoming** too.
 An outage keeps the last schedule for up to 24 hours. Settings shows whether
 the schedule is current, cached or unavailable.
 
-Scheduled returns and UK releases follow the
-list/grid control. With TMDB enabled, Showtime looks up posters as cards
-approach the screen. It sends the film title to TMDB, and compares the year
-locally for anniversary editions. A unique title and year match lets you open
-the film and star it directly. For other matches the poster is a browsing aid
-and the search button lets you choose the edition. Lookups are cached in memory
-for 12 hours. Missing artwork leaves the title and venue links usable.
-
-Other cinemas near you can be listed too. Set `NEARBY_CINEMAS` to each venue's
-name, programme page and film page prefix, and Showtime reads the film links in
-the programme's headings every six hours. **Screening nearby** (or **Screening in**
-`NEARBY_AREA`) links directly to each cinema, even without a TMDB key.
-Matches on the film page
-are title hints only. Other venues never trigger a booking alert.
+Showtime looks re-releases up on TMDB by title, and by year for anniversary
+editions. A unique match gets its poster and can be starred. For the others, search
+to choose the edition.
 
 For films followed through TMDB, Showtime checks UK theatrical and limited
 theatrical dates daily, up to four films per check. The first lookup establishes
@@ -185,8 +215,7 @@ profile) to be safe.
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
 | `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
 | `RATINGS_CACHE_FILE` | `ratings-cache.json` beside `STATE_FILE` | Review score cache. |
-| `NEARBY_CINEMAS` | none | Other local cinemas, as `Name \| programme URL \| film page prefix`, separated by `;`. For example `Picture House \| https://picture.example/whats-on \| https://picture.example/films/`. |
-| `NEARBY_AREA` | none | Area name for the nearby cinemas section, e.g. `Elsewhere in Exampleton`. |
+| `CINEMAS_FILE` | `cinemas.json` beside `STATE_FILE` | Other local cinemas to show, described under [Other cinemas](#other-cinemas). Without the file, Showtime shows ODEON alone. |
 | `RELEASE_LOG_FILE` | `releases.jsonl` beside `STATE_FILE` | When each film and screening date first appeared. |
 
 A `.env` file next to `package.json` is loaded if it exists.

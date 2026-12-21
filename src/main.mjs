@@ -22,15 +22,15 @@
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
 //   MDBLIST_API_KEY      optional MDBList key, for IMDb, Rotten Tomatoes and Letterboxd scores (needs TMDB)
 //   RATINGS_CACHE_FILE   score cache (default ratings-cache.json beside STATE_FILE)
-//   NEARBY_CINEMAS       other local cinemas: "Name | programme URL | film page prefix; ..."
-//   NEARBY_AREA          area name for those cinemas on the page ("Elsewhere in ...")
+//   CINEMAS_FILE         other local cinemas to show beside ODEON (default cinemas.json beside STATE_FILE)
 //   RELEASE_LOG_FILE     log of when each film and date first appeared (default releases.jsonl beside STATE_FILE)
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alertDetails, check, readJson } from "./check.mjs";
-import { FDA, feed, parseSchedule, nearbyProgrammes, parseNearby } from "./sources.mjs";
+import { FDA, feed, parseSchedule } from "./sources.mjs";
+import { createVenues, loadVenues } from "./venues.mjs";
 import { failureWarnings } from "./loop.mjs";
 import { addShowtimes, sendAlerts, sendText, webhookProblem } from "./notify.mjs";
 import { healthReport, startServer } from "./server.mjs";
@@ -143,16 +143,28 @@ if (!args.has("--loop")) {
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
   const schedule = port && opts.tmdb.enabled && !dryRun ? feed(FDA, parseSchedule, { log: opts.log }) : null;
-  const venues = parseNearby(env.NEARBY_CINEMAS);
-  const nearby = port && !dryRun && venues.length ? nearbyProgrammes(venues, { area: env.NEARBY_AREA?.trim(), log: opts.log }) : null;
+  const cinemas = port && !dryRun ? await loadVenues(env.CINEMAS_FILE || join(dirname(opts.stateFile), "cinemas.json")) : null;
+  const ignored = opts.ignore.map((p) => new RegExp(p, "i"));
+  const venues = cinemas && createVenues(cinemas, { log: opts.log, isEvent: (title) => ignored.some((re) => re.test(title)) });
+  if (env.NEARBY_CINEMAS) opts.log("NEARBY_CINEMAS is no longer used; list other cinemas in CINEMAS_FILE instead");
   if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
-    ratings, tmdb: opts.tmdb, schedule, nearby, log: opts.log,
+    ratings, tmdb: opts.tmdb, schedule, venues, log: opts.log,
     allowedHosts: listEnv("ALLOWED_HOSTS"),
     health: () => healthReport({ startedAt, lastSuccessAt, staleAfterMs }),
   });
 
-  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${fastWindow && fast < every ? ` (every ${fast / 60_000} min ${env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00"})` : ""}${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}`);
+  opts.log(`watching ${opts.cinemas.join(", ")} every ${every / 60_000} min${fastWindow && fast < every ? ` (every ${fast / 60_000} min ${env.FAST_CHECK_WINDOW ?? "Tue,Wed 15:00-20:00"})` : ""}${opts.tmdb.enabled ? ", re-release detection on" : ""}${ratings.enabled ? ", review scores on" : ""}${cinemas ? `, showing ${cinemas.venues.length} other cinema${cinemas.venues.length === 1 ? "" : "s"}` : ""}`);
+  let reading = null;
+  let unidentified = false; // TMDB is asked about a few dozen films at a time
+  const readVenues = async () => {
+    try {
+      const read = await venues.refresh();
+      if ((read.length || unidentified) && opts.tmdb.enabled) unidentified = await venues.identify(opts.tmdb, latest.snapshot?.films);
+    } catch (err) {
+      opts.log(`other cinemas: ${err.message}`);
+    }
+  };
   for (;;) {
     // Refresh optional sources independently of booking checks and web requests.
     void schedule?.read();
@@ -161,7 +173,6 @@ if (!args.has("--loop")) {
     busy = new Promise((r) => { settle = r; });
     try {
       const { snapshot } = await check({ ...opts, cache, catalogueEveryMs, showtimes });
-      void nearby?.refresh();
       latest = { snapshot, lastError: null, nextCheckAt: null };
       lastSuccessAt = Date.now();
       await warnings.succeeded();
@@ -173,6 +184,11 @@ if (!args.has("--loop")) {
     }
     settle();
     busy = null;
+    // The page's other cinemas, after the check and with a time limit, so a slow site can't hold up the next one.
+    if (venues && !reading) {
+      reading = readVenues().finally(() => { reading = null; });
+      await Promise.race([reading, new Promise((r) => setTimeout(r, 15_000))]);
+    }
     const delay = nextDelay(Date.now(), every, fast, fastWindow);
     latest.nextCheckAt = new Date(Date.now() + delay).toISOString();
     await new Promise((r) => setTimeout(r, delay));

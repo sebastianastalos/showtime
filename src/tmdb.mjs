@@ -35,6 +35,11 @@ export function parseTitle(title) {
 // cached misses were looked up under the old search, so they get a fresh cache entry.
 const searchChanged = (title) => searchText(baseTitle(title)) !== searchText(title);
 
+// Other cinemas give no year either, and they show far more old films than ODEON does.
+// These settle which of several films with one name is meant.
+const FAMOUS_VOTES = 1000;
+const unheardOf = (r) => r.votes < 10 && r.popularity < 2;
+
 export class Tmdb {
   constructor({ key, cacheFile, log = console.log }) {
     this.key = key?.trim();
@@ -60,13 +65,34 @@ export class Tmdb {
     return res.json();
   }
 
-  async lookup(title, odeonYear) {
-    const { search, anniversary } = parseTitle(title);
+  /**
+   * Films with exactly this name. With a year, and none found, the one film it's short for instead:
+   * a famous one TMDB found by another of its titles ("The Secret World of X", X), or one opening
+   * about then with a subtitle the cinema leaves off ("X", "X: The Beginning").
+   */
+  async named(search, year = null) {
     const { results = [] } = await this.get("search/movie", { query: search, include_adult: "false", language: "en-GB" });
     const want = titleKey(search);
-    const exact = results
-      .filter((r) => want && r.release_date && (titleKey(r.title ?? "") === want || titleKey(r.original_title ?? "") === want))
+    const same = results.filter((r) => want && r.release_date && (titleKey(r.title ?? "") === want || titleKey(r.original_title ?? "") === want));
+    const close = same.length || !year || !want ? [] : results.filter((r) => {
+      const name = titleKey(r.title ?? "");
+      if (!name || !r.release_date) return false;
+      return (r.vote_count >= FAMOUS_VOTES && want.endsWith(` ${name}`)) ||
+        (/[:–-]/.test(r.title) && name.startsWith(`${want} `) && Math.abs(Number(r.release_date.slice(0, 4)) - year) <= 1);
+    });
+    return (close.length === 1 ? close : same)
       .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null, language: r.original_language ?? null }));
+  }
+
+  /** @param {{elsewhere?: boolean}} [o]  elsewhere: another cinema's listing, so perhaps an old film */
+  async lookup(title, odeonYear, { elsewhere = false } = {}) {
+    const { search, anniversary } = parseTitle(title);
+    let exact = await this.named(search, elsewhere ? odeonYear : null);
+    if (!exact.length && elsewhere) {
+      // "Sun & Moon" is searched as "Sun" in case it's "Film & Q&A"; "A Director's The Film" is "The Film".
+      const whole = baseTitle(title).replace(/\([^)]*\)/g, " ").replace(/^\S+(?: \S+)?['’]s (?=(?:the|a) )/i, "").trim();
+      if (titleKey(whole) !== titleKey(search)) exact = await this.named(whole);
+    }
     if (!exact.length) return { originalYear: null, poster: null, tmdbId: null, language: null };
     exact.sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
     const explicitYear = Number(title.match(/\(((?:19|20)\d\d)\)/)?.[1]);
@@ -83,6 +109,8 @@ export class Tmdb {
     }
     // A same-titled film released around ODEON's date is the new film itself (or a remake).
     const current = exact.find((r) => r.year === odeonYear) ?? exact.find((r) => Math.abs(r.year - odeonYear) === 1);
+    const famous = elsewhere && current && unheardOf(current) && exact.find((r) => r.year <= odeonYear - RE_RELEASE_YEARS && r.votes >= FAMOUS_VOTES);
+    if (famous) return { originalYear: famous.year, poster: famous.poster, tmdbId: famous.id, language: famous.language };
     if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id, language: current.language };
     const older = exact.find((r) => r.year <= odeonYear - 2);
     return { originalYear: older?.year ?? null, poster: older?.poster ?? null, tmdbId: older?.id ?? null, language: older?.language ?? null };
@@ -104,7 +132,7 @@ export class Tmdb {
       const odeonYear = Number(f.releaseDate?.slice(0, 4)) || new Date().getFullYear();
       const { anniversary, markers } = parseTitle(f.title);
       const edition = anniversary || /\((?:19|20)\d\d\)/.test(f.title);
-      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}${searchChanged(f.title) ? "|base" : ""}`;
+      const id = `${f.key}|${odeonYear}${edition ? "|edition2" : ""}${/[^\x00-\x7F]/.test(f.title) ? "|unicode" : ""}${searchChanged(f.title) ? "|base" : ""}${f.elsewhere ? "|elsewhere" : ""}`;
       let hit = cache[id];
       const stale =
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
@@ -113,7 +141,7 @@ export class Tmdb {
       if (this.enabled && !failed && (!hit || stale) && lookups < budget) {
         try {
           lookups++;
-          hit = { ...(await this.lookup(f.title, odeonYear)), at: new Date().toISOString() };
+          hit = { ...(await this.lookup(f.title, odeonYear, { elsewhere: Boolean(f.elsewhere) })), at: new Date().toISOString() };
           if (!dryRun) {
             cache[id] = hit;
             dirty = true;

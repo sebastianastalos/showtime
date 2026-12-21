@@ -1,4 +1,4 @@
-// Public programme pages are optional evidence. They never supply ODEON dates,
+// The distributors' release schedule is optional evidence. It never supplies ODEON dates,
 // film IDs or booking URLs. Fetch on a separate schedule from the ticket poll.
 export const FDA = "https://filmdistributorsassociation.com/release-schedule/all-future-releases/";
 const HOUR = 3_600_000;
@@ -64,63 +64,6 @@ export function titleKey(title) {
     .replaceAll("&", " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-// Other cinemas near you, configured in NEARBY_CINEMAS rather than in code:
-//   "Name | programme page | film page prefix; Name | programme page | film page prefix"
-// A venue's films are the links in its programme page's headings that start with the
-// film page prefix. No booking links, other hosts or inferred dates.
-export function parseNearby(spec) {
-  return (spec ?? "").split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
-    const [name, url, prefix] = part.split("|").map((v) => v.trim());
-    const valid = (u) => { try { return ["http:", "https:"].includes(new URL(u).protocol); } catch { return false; } };
-    if (!name || !valid(url) || !valid(prefix)) throw new Error(`Can't read NEARBY_CINEMAS entry "${part}"; expected "Name | programme URL | film page prefix"`);
-    return { name, url, prefix };
-  });
-}
-
-// "https://www.x/" and "https://x/" are the same site; compared case-insensitively.
-const comparable = (url) => url.replace(/^(https?:\/\/)www\./i, "$1").toLowerCase();
-
-export function parseProgramme(html, prefix) {
-  const want = comparable(prefix);
-  // Every repeated class stops at the next "<", so each run of characters is scanned a
-  // bounded number of times and crafted markup can't make matching quadratic.
-  const pattern = /<h[1-6]\b[^<>]*>\s*<a\b([^<>]*)>([^<]+)/gi;
-  return [...html.matchAll(pattern)]
-    .map(([, attrs, name]) => ({ url: [...attrs.matchAll(/href="([^"]+)"/gi)].at(-1)?.[1], name }))
-    .filter(({ url }) => url)
-    .map(({ url, name }) => ({ url: plain(url), title: plain(name) }))
-    .filter(({ url, title }) => {
-      const link = comparable(url);
-      const rest = link.slice(want.length);
-      return title && link.startsWith(want) && rest && !/[?#]/.test(rest); // a film page, not the listing itself
-    });
-}
-
-/** @param {{name:string,url:string,prefix:string}[]} venues  @param {{area?:string, log?:(message: string) => void}} o */
-export function nearbyProgrammes(venues, { area, log } = {}) {
-  /** @type {[string, ReturnType<typeof feed>][]} */
-  const sources = venues.map(({ name, url, prefix }) => [name, feed(url, (html) => parseProgramme(html, prefix), { log, interval: 6 * HOUR })]);
-  return {
-    refresh() { return Promise.all(sources.map(([, source]) => source.read())); },
-    listings() {
-      const titles = new Map();
-      const missing = [];
-      for (const [name, source] of sources) {
-        const { rows, stale, unavailable } = source.current;
-        if (unavailable) missing.push(name);
-        for (const { title, url } of rows) {
-          const key = titleKey(title);
-          if (!key) continue;
-          const item = titles.get(key) ?? { title, venues: [] };
-          if (!item.venues.some((v) => v.url === url)) item.venues.push({ name, url, stale });
-          titles.set(key, item);
-        }
-      }
-      return { area: area || null, missing, titles: [...titles.values()].sort((a, b) => a.title.localeCompare(b.title)) };
-    },
-  };
-}
-
 export function parseSchedule(html) {
   const rows = [];
   let date;
@@ -163,8 +106,7 @@ export function scheduleMatcher(rows) {
     // Require the same milestone close to the date, never just a nearby year.
     return candidates.find((row) => {
       if (!row.age || !film.originalYear || Math.abs(film.originalYear - row.year) !== 1) return false;
-      const date = film.anniversary === row.age ? film.anniversaryDate :
-        film.originalDate && (film.originalYear + row.age) + film.originalDate.slice(4);
+      const date = film.originalDate && (film.originalYear + row.age) + film.originalDate.slice(4);
       return date && Math.abs(Date.parse(date) - Date.parse(row.date)) <= 60 * 864e5;
     });
   };

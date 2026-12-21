@@ -2,7 +2,7 @@
 @import "tailwindcss";
 @import "./favourites.css";
 @import "./film.css";
-@import "./horizon.css";
+@import "./discovery.css";
 @source "./index.html";
 @source "./app.js";
 
@@ -342,6 +342,30 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
   #search-box { width: 150px; }
 }
 
+/* Cinema logos take the text colour, so navy, black and white originals all read in every theme.
+   /cinemas.css sets the image and its proportions; --logo sizes them all to the same area. */
+.cin-logo {
+  --area: 38px;
+  display: inline-block; flex: none; width: calc(var(--area) * var(--w)); height: calc(var(--area) * var(--h));
+  background: currentColor; -webkit-mask: var(--logo) 0 0 / 100% 100% no-repeat; mask: var(--logo) 0 0 / 100% 100% no-repeat;
+}
+.cin-name { font-size: var(--fs-ui); font-weight: 600; }
+.cin-pop {
+  position: fixed; inset: auto; width: 256px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; margin: 0; padding: 6px;
+  border: 1px solid var(--line-3); border-radius: var(--r-lg); background: var(--overlay); color: var(--text); box-shadow: var(--shadow-lift);
+}
+.cin-pop label { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 10px; border-radius: var(--r-sm); cursor: pointer; }
+.cin-pop label:hover { background: var(--line-2); }
+.cin-pop label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cin-pop label:first-child { margin-bottom: 4px; border-bottom: 1px solid var(--line-2); border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.cin-pop input { width: 16px; height: 16px; flex: none; accent-color: var(--text); outline: none; }
+.cin-pop .cin-logo { --area: 34px; }
+.s-cinemas { margin: 12px 0 0; padding: 0; list-style: none; }
+.s-cinemas li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.s-cinemas .s-cin { display: flex; align-items: center; gap: 10px; width: 180px; }
+.s-cinemas .hint { margin: 0 !important; }
+@media (max-width: 760px) { .s-cinemas li { padding: 12px 0; } .s-cinemas .hint { flex: 0 0 100%; } }
+
 /* Films */
 body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 #rail { margin: 20px 0 8px; }
@@ -372,23 +396,25 @@ body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 /* On wide screens the re-release filter sits by the layout toggle and the months get their
    own row. Phones keep both in one scrolling row (below). */
 #subbar { display: contents; }
-#filter { order: 1; }
+#subbar > .cin-btn, #filter { order: 1; }
 #views { order: 2; }
 #months-row { order: 3; display: flex; align-items: center; flex: 1 1 100%; min-width: 0; padding-bottom: 10px; }
 #months { display: flex; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 #months::-webkit-scrollbar { display: none; }
 /* Months and the re-release filter share the segmented control's selected look. */
-#months button, #filter {
+#months button, #filter, .cin-btn {
   flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
   border-radius: var(--r-sm); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500;
   transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 #months button .n { font-size: var(--fs-meta); font-weight: 400; }
-#filter { background: var(--hover); }
-#filter.hidden { display: none; }
+#filter, .cin-btn { background: var(--hover); }
+#filter.hidden, .cin-btn[hidden] { display: none; }
+.cin-btn svg { width: 14px; height: 14px; color: var(--text-3); transition: transform var(--fast) var(--ease); }
+.cin-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 #filter[aria-pressed="true"]::after { content: "\00d7"; color: var(--text-2); font-size: 1.15em; line-height: 1; } /* press again to clear */
-#months button:hover, #filter:hover { color: var(--text); background: var(--hover); }
-#months button[aria-pressed="true"], #filter[aria-pressed="true"] { color: var(--text); background: var(--overlay); box-shadow: inset 0 0 0 1px var(--text-3); }
+#months button:hover, #filter:hover, .cin-btn:hover { color: var(--text); background: var(--hover); }
+#months button[aria-pressed="true"], #filter[aria-pressed="true"], .cin-btn:is(.on, [aria-expanded="true"]) { color: var(--text); background: var(--overlay); box-shadow: inset 0 0 0 1px var(--text-3); }
 #months button:focus-visible { outline-offset: -2px; }
 .month-more { width: 40px; min-height: 36px; display: grid; place-items: center; flex: none; color: var(--text-2); }
 .month-more[data-step="-1"] { transform: rotate(180deg); }
@@ -397,6 +423,10 @@ body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 .month-head span, .film-meta, .release-label { font-size: var(--fs-meta); color: var(--text-2); }
 .month-head.sr-only + .catalogue { margin-top: 24px; } /* the mode above already says Showing now */
 .month-group + .month-group { margin-top: 48px; }
+/* Films with only a UK date, under the ones you can already see somewhere */
+.soon-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 40px 0 16px; font-size: var(--fs-subhead); font-weight: 600; color: var(--text-2); }
+.soon-h span { font-size: var(--fs-meta); font-weight: 400; }
+.month-head + .soon-h { margin-top: 0; }
 .empty-list { text-align: center; color: var(--text-2); padding-block: 40px; }
 .empty-list button { margin-top: 16px; }
 .search-none { margin: 24px 0 0; color: var(--text-2); font-size: var(--fs-ui); }
@@ -415,16 +445,14 @@ img.poster.is-loading { opacity: 0; }
 .film-meta { line-height: 1.45; }
 .film-state { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .film-state .st { white-space: normal; min-width: 0; }
+.film-where { font-size: var(--fs-meta); line-height: 1.4; color: var(--text-2); }
 .release-label { font-weight: 500; }
-.speculative .cover { padding: 3px; border: 1px dashed var(--line-3); border-radius: var(--r-md); }
-.speculative .poster { filter: grayscale(1) contrast(.9) brightness(.85); }
 [data-view="list"] .listing-row:hover .film-title { text-decoration: underline; }
 [data-view="grid"] .catalogue { display: grid; grid-template-columns: repeat(auto-fill,minmax(var(--poster-min),1fr)); gap: 40px 22px; }
 [data-view="grid"] .film-entry { display: block; border: none; }
 [data-view="grid"] .listing-row { flex-direction: column; width: 100%; align-items: stretch; padding: 0; gap: 12px; }
 [data-view="grid"] .cover { width: 100%; transition: transform var(--med) var(--ease); }
 [data-view="grid"] .cover .poster { position: absolute; inset: 0; }
-[data-view="grid"] .speculative .cover .poster { inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
 [data-view="grid"] .cover .missing { display: flex; flex-direction: column; justify-content: space-between; align-items: start; padding: 10%; }
 [data-view="grid"] .cover .missing-title { display: block; text-wrap: balance; font-weight: 500; overflow-wrap: anywhere; }
 [data-view="grid"] .cover .guide-date { font-size: 0; }
@@ -458,7 +486,7 @@ img.poster.is-loading { opacity: 0; }
 
 /* Coarse pointers get 44px targets whatever the width. */
 @media (pointer: coarse) {
-  .btn, .btn-sm, .seg button, #months button, #filter, .month-more, .strip-head button, .cinema-btn, .wordmark { min-height: 44px; }
+  .btn, .btn-sm, .seg button, #months button, #filter, .cin-btn, .cin-pop label, .month-more, .strip-head button, .cinema-btn, .wordmark { min-height: 44px; }
   .btn-icon, .seg-icon button { min-width: 44px; }
   .star, .icon-control:not(.hidden) { width: 44px; height: 44px; }
   #q { min-height: 44px; }
@@ -502,7 +530,7 @@ img.poster.is-loading { opacity: 0; }
     flex-basis: calc(100% + var(--gutter) * 2); overflow-x: auto; scrollbar-width: none;
   }
   #subbar::-webkit-scrollbar { display: none; }
-  #filter, #months-row { order: 0; flex: none; padding-bottom: 0; }
+  #subbar > .cin-btn, #filter, #months-row { order: 0; flex: none; padding-bottom: 0; }
   #months { overflow: visible; }
   .month-more { display: none; }
   #result-count { padding-block: 10px; }
@@ -532,4 +560,5 @@ img.poster.is-loading { opacity: 0; }
   [aria-pressed="true"], [aria-selected="true"], [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .fd-meter, .fd-meter i, .seat-meter, .seat-meter i { forced-color-adjust: none; }
   .st > i { forced-color-adjust: none; }
+  .cin-logo { forced-color-adjust: none; background: CanvasText; }
 }

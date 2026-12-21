@@ -39,7 +39,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .nx { display: flex; align-items: stretch; gap: 6px; margin: 0; padding: 0; list-style: none; min-height: 52px; }
 .nx > li { display: flex; }
 .nx-day {
-  align-self: center; width: 4.5rem; flex: none; padding-right: 4px;
+  align-self: center; width: 5.25rem; flex: none; padding-right: 4px;
   font-size: var(--fs-meta); font-weight: 500; color: var(--text-2); line-height: 1.2;
 }
 .nx-time, .nx-more, .nx-sk {
@@ -100,7 +100,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .rl-item .nx-day { flex: 0 0 100%; }
 .rl-item .nx > li:not(.nx-day) { flex: 1 1 0; min-width: 0; max-width: 6.5rem; }
 .rl-item .nx > li:has(.nx-more) { flex: none; }
-.rl-item .nx-time { width: 100%; min-width: 0; }
+.rl-item .nx-time { width: 100%; min-width: 0; padding-inline: 9px; }
 .rl-item .nx-time small { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- favourites page ---------- */
