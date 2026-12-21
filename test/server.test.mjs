@@ -185,6 +185,18 @@ test("/api/films and static files revalidate with ETags and compress for clients
   assert.deepEqual(JSON.parse(gunzipSync(filmsGz.body).toString()), first.json());
 });
 
+test("every icon the page and its manifest name is served", async (t) => {
+  const { request } = await serve(t);
+  const page = (await request("/")).body.toString();
+  const manifest = (await request("/manifest.webmanifest")).json();
+  const icons = [...page.matchAll(/(?:href|src)="(\/[\w-]+\.png)"/g)].map((m) => m[1]).concat(manifest.icons.map((i) => i.src));
+  assert.ok(icons.length >= 4);
+  for (const icon of icons) {
+    const res = await request(icon);
+    assert.deepEqual([icon, res.status, res.headers["content-type"]], [icon, 200, "image/png"]);
+  }
+});
+
 test("seat maps are fetched only for showtimes this server listed", async (t) => {
   const asked = [];
   const { request } = await serve(t, {

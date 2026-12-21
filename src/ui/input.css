@@ -300,7 +300,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 #searchbar { position: sticky; top: 0; z-index: 25; border-bottom: 1px solid var(--line); background: var(--bg); }
 .masthead, .site-nav, .site-nav button, .cinema-btn, .strip-head, .month-head { display: flex; align-items: center; }
 .masthead { min-height: 64px; gap: clamp(14px, 2vw, 28px); }
-.wordmark { font-size: var(--fs-section); font-weight: 600; letter-spacing: -.02em; min-height: 40px; }
+.wordmark { display: flex; align-items: center; gap: 10px; font-size: var(--fs-section); font-weight: 600; letter-spacing: -.02em; min-height: 40px; }
 .cinema-btn { min-width: 0; max-width: 210px; min-height: 40px; font-size: var(--fs-meta); color: var(--text-2); }
 .site-nav { align-items: stretch; gap: 24px; align-self: stretch; white-space: nowrap; }
 .site-nav button { gap: 6px; font-size: var(--fs-ui); font-weight: 500; color: var(--text-2); border-bottom: 2px solid transparent; }
@@ -561,4 +561,9 @@ img.poster.is-loading { opacity: 0; }
   .fd-meter, .fd-meter i, .seat-meter, .seat-meter i { forced-color-adjust: none; }
   .st > i { forced-color-adjust: none; }
   .cin-logo { forced-color-adjust: none; background: CanvasText; }
+}
+@media (max-width: 350px) {
+  .masthead { column-gap: 8px; }
+  .wordmark { gap: 6px; }
+  .wordmark img { width: 24px; height: 24px; }
 }
