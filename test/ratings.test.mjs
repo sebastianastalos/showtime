@@ -35,6 +35,10 @@ test("scores are read on the scale the page shows", () => {
   assert.deepEqual(Object.keys(out).sort(), ["imdb", "letterboxd", "popcorn", "tomatoes"]);
   assert.deepEqual([out.tomatoes.value, out.tomatoes.certified, out.letterboxd.value, out.popcorn.value], [77, true, 4.2, 90]);
   assert.equal(out.imdb.url, "https://www.imdb.com/title/tt5/");
+  // Each links to the film's own page there, and only ever to that site.
+  const pages = (rt, lb) => parseRatings(reply(5, [{ source: "tomatoes", value: 70, url: rt }, { source: "popcorn", value: 70, url: rt }, { source: "letterboxd", value: 7, url: lb }]), 5).map((r) => r.url);
+  assert.deepEqual(pages("/m/one_2027", "/film/one-2027/"), ["https://www.rottentomatoes.com/m/one_2027", "https://www.rottentomatoes.com/m/one_2027", "https://letterboxd.com/film/one-2027/"]);
+  assert.deepEqual(pages(".evil.example/m/x", "javascript:alert(1)"), [null, null, "https://letterboxd.com/tmdb/5/"]);
   // 0% from real reviews counts; an empty 0 doesn't. A rotten film is never certified.
   assert.deepEqual(parseRatings(reply(1, [{ source: "tomatoes", value: 0, votes: 12 }]), 1).map((r) => r.value), [0]);
   assert.deepEqual(parseRatings(reply(1, [{ source: "tomatoes", value: 0, votes: 0 }, { source: "letterboxd", value: 0, votes: 4 }, { source: "imdb", value: null }]), 1), []);
@@ -63,6 +67,16 @@ test("one request covers every film that's due, and lists read only the cache", 
   const restarted = make();
   await restarted.load();
   assert.deepEqual(restarted.brief(2), { tomatoes: 66, letterboxd: 3.9 });
+});
+
+test("scores saved before their links were kept still show, and are read again", async (t) => {
+  const { ratings, asked, clock, cacheFile } = await setup(t, (ids) => Response.json(ids.map((id) => reply(id, scores(66, 7.8)))));
+  await writeFile(cacheFile, JSON.stringify({ 1: { v: 2, at: clock.at, ratings: [{ id: "tomatoes", value: 50, votes: 5, url: null }] }, 2: { v: 1, at: clock.at, ratings: [] } }));
+  await ratings.load();
+  assert.deepEqual([ratings.brief(1), ratings.held(2)], [{ tomatoes: 50 }, null]);
+  await ratings.refresh([{ tmdbId: 1, reRelease: true }]);
+  await ratings.refresh([{ tmdbId: 1, reRelease: true }]);
+  assert.deepEqual([asked, ratings.brief(1).tomatoes], [[[1]], 66]);
 });
 
 test("a used-up limit keeps the scores there are, stops asking, and drops them after a week", async (t) => {

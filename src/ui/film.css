@@ -224,7 +224,8 @@
 
 /* ---------- scores ---------- */
 #details .fd-scores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 24px; margin: 2px 0 0; padding: 0; list-style: none; }
-#details .fd-scores li { display: flex; align-items: center; gap: 6px; }
+#details .fd-scores li > * { display: flex; align-items: center; gap: 6px; border-radius: var(--r-xs); }
+#details .fd-scores a:hover .fd-score { text-decoration: underline; text-underline-offset: 3px; }
 #details .fd-score { font-size: var(--fs-body); font-weight: 600; }
 
 /* ---------- synopsis and facts ---------- */
@@ -478,6 +479,8 @@
   #details .fd-bookbar .btn-p { padding-inline: 10px; }
 }
 @media (pointer: coarse) {
+  #details .fd-scores { row-gap: 0; }
+  #details .fd-scores a { min-height: 44px; }
   #details .fd-back, #details .fd-more { min-height: 44px; }
 }
 

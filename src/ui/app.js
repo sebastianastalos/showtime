@@ -1508,12 +1508,14 @@ function renderScores(f, arriving = false) {
   el.innerHTML = items.length
     ? `<ul class="fd-scores ${arriving ? "fade-in" : ""}" aria-label="Review scores">${items
         .map(
-          ([s, r]) => `<li title="${s.name}">
+          ([s, r]) => {
+            const [open, close] = r.url ? [`<a href="${esc(r.url)}" target="_blank" rel="noopener" title="${s.name}: see the film’s page">`, "</a>"] : [`<span title="${s.name}">`, "</span>"];
+            return `<li>${open}
   <svg class="${s.cls} shrink-0" viewBox="${s.box}" aria-hidden="true"><use href="#${s.mark ?? criticsMark(r.value, r.certified)[0]}"/></svg>
   <span class="fd-score" aria-hidden="true">${s.show(r.value)}</span>
   <span class="sr-only">${s.name} ${s.say(r.value)}${s.mark ? "" : `, ${criticsMark(r.value, r.certified)[1]}`}</span>
-</li>`,
-        )
+${close}</li>`;
+          })
         .join("")}</ul>`
     : "";
 }

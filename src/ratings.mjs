@@ -13,7 +13,8 @@ const KEEP_MS = 7 * DAY;
 const BATCH = 200;
 const BATCH_GAP_MS = 10 * 60_000;
 const RETRY_MS = 3600_000;
-const FORMAT = 2; // entries saved in another shape are read again
+const FORMAT = 3; // entries saved in another shape are shown until they're read again
+const READABLE = new Set([2, FORMAT]); // 2 had no Rotten Tomatoes links
 
 // MDBList source -> what the page shows. MDBList gives Letterboxd out of 10; the page uses its own 5.
 const SOURCES = {
@@ -23,6 +24,13 @@ const SOURCES = {
   tomatoesaudience: { id: "popcorn", max: 100, zero: true },
   letterboxd: { id: "letterboxd", max: 10, scale: 0.5 },
 };
+
+/** The film's own page at the source. MDBList gives a path; anything but a plain one is ignored. */
+function pageOf(source, path, { tmdbId, imdbId }) {
+  if (source === "imdb") return imdbId ? `https://www.imdb.com/title/${imdbId}/` : null;
+  if (source === "letterboxd") return /^\/film\/[\w-]+\/$/.test(path ?? "") ? `https://letterboxd.com${path}` : `https://letterboxd.com/tmdb/${tmdbId}/`;
+  return /^\/m\/[\w-]+$/.test(path ?? "") ? `https://www.rottentomatoes.com${path}` : null; // critics and audience share a page
+}
 
 /** One film from an MDBList reply, as [{id, value, votes, url, certified?}]. */
 export function parseRatings(item, tmdbId) {
@@ -39,7 +47,7 @@ export function parseRatings(item, tmdbId) {
       id: src.id,
       value: value * (src.scale ?? 1),
       votes: Number(r.votes) || null,
-      url: src.id === "imdb" && imdbId ? `https://www.imdb.com/title/${imdbId}/` : src.id === "letterboxd" ? `https://letterboxd.com/tmdb/${tmdbId}/` : null,
+      url: pageOf(src.id, r.url, { tmdbId, imdbId }),
       ...(src.id === "tomatoes" && certified && value >= 60 && { certified: true }),
     });
   }
@@ -75,7 +83,7 @@ export class Ratings {
 
   load() {
     return (this.loading ??= readJson(this.cacheFile, {}).then((saved) => {
-      this.cache = Object.fromEntries(Object.entries(saved).filter(([, e]) => e?.v === FORMAT && this.now() - e.at < KEEP_MS));
+      this.cache = Object.fromEntries(Object.entries(saved).filter(([, e]) => READABLE.has(e?.v) && this.now() - e.at < KEEP_MS));
     }));
   }
 
@@ -97,7 +105,7 @@ export class Ratings {
 
   due(tmdbId, film) {
     const hit = this.held(tmdbId);
-    return !hit || this.now() - hit.at >= (hit.ratings.length ? ratingsTtl(film, this.now()) : Math.min(DAY, ratingsTtl(film, this.now())));
+    return !hit || hit.v !== FORMAT || this.now() - hit.at >= (hit.ratings.length ? ratingsTtl(film, this.now()) : Math.min(DAY, ratingsTtl(film, this.now())));
   }
 
   async fetch(ids) {
