@@ -42,6 +42,9 @@ const isHttp = (url) => {
 
 const isPlace = (at) => Array.isArray(at) && at.length === 2 && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 && at.every(Number.isFinite);
 
+// A logo's own two colours, [mark, ground]. They go into a stylesheet, so nothing but #rrggbb.
+const isColours = (list) => Array.isArray(list) && list.length === 2 && list.every((c) => /^#[0-9a-f]{6}$/i.test(c));
+
 /** Width / height of an SVG or PNG, so the page can size every logo to look equally large. */
 export function aspectOf(file, bytes) {
   if (extname(file).toLowerCase() === ".png" && bytes.length > 24) return bytes.readUInt32BE(16) / bytes.readUInt32BE(20);
@@ -57,10 +60,11 @@ function readEntry(entry, i) {
   if (!isHttp(entry.url)) throw new Error(`${at} needs a url`);
   if (entry.type === "boxoffice" && !/^[A-Z0-9]+$/i.test(entry.site ?? "")) throw new Error(`${at} needs a site id`);
   if (entry.at !== undefined && !isPlace(entry.at)) throw new Error(`${at} needs "at" as [latitude, longitude]`);
+  if (entry.colours !== undefined && !isColours(entry.colours)) throw new Error(`${at} needs "colours" as ["#rrggbb", "#rrggbb"]`);
   const patterns = (list) => (list ?? []).map((p) => new RegExp(p, "i"));
   return {
     id: slug(entry.name), name: entry.name, short: entry.short || entry.name, type: entry.type, url: entry.url,
-    site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark),
+    site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark), initial: Number(entry.initial) || null, colours: entry.colours ?? null,
     at: entry.at ?? null, exclude: patterns(entry.exclude), events: patterns(entry.events),
   };
 }
@@ -80,8 +84,9 @@ export async function loadVenues(file) {
   const config = JSON.parse(raw);
   const venues = (config.cinemas ?? []).map(readEntry);
   if (!venues.length) return null;
-  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), at: config.odeon?.at ?? null };
+  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), initial: Number(config.odeon?.initial) || null, colours: config.odeon?.colours ?? null, at: config.odeon?.at ?? null };
   if (main.at && !isPlace(main.at)) throw new Error('odeon in CINEMAS_FILE needs "at" as [latitude, longitude]');
+  if (main.colours && !isColours(main.colours)) throw new Error('odeon in CINEMAS_FILE needs "colours" as ["#rrggbb", "#rrggbb"]');
   const ids = [MAIN, ...venues.map((v) => v.id)];
   if (new Set(ids).size !== ids.length) throw new Error("two cinemas in CINEMAS_FILE have the same name");
   const logos = new Map(); // file name -> {type, body}
@@ -105,12 +110,15 @@ export async function loadVenues(file) {
 
 /**
  * One class per logo. --w and --h give every logo the same area whatever its shape, so a
- * long wordmark and a square badge look equally important.
+ * long wordmark and a square badge look equally important. --pw and --ph fit it in a round
+ * map pin, where a wordmark too long to read shows only its first letter (`initial` of its width).
+ * With `colours` it keeps its own, on a tile of its own ground so it reads in every theme.
  */
 export function logoCss(cinemas) {
   return cinemas.filter((c) => c.logo).map((c) => {
     const w = Math.sqrt(c.aspect);
-    return `.cin-${c.id}{--logo:url("/logos/${encodeURIComponent(c.logo)}");--w:${w.toFixed(3)};--h:${(1 / w).toFixed(3)}}\n`;
+    const pin = c.initial ? [18 * c.aspect * c.initial, 18] : [Math.min(32, 20 * c.aspect), Math.min(32 / c.aspect, 20)];
+    return `.cin-${c.id}{--logo:url("/logos/${encodeURIComponent(c.logo)}");--w:${w.toFixed(3)};--h:${(1 / w).toFixed(3)};--pw:${pin[0].toFixed(1)}px;--ph:${pin[1].toFixed(1)}px${c.colours ? `;--ink:${c.colours[0]};--ground:${c.colours[1]};--pad:9px;--edge:rgb(128 128 128 / 30%)` : ""}}\n`;
   }).join("");
 }
 
@@ -522,8 +530,8 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     /** For the page: every cinema in order, ODEON first. */
     list: (cinema) => [
       { ...main, full: cinema },
-      ...sources.map(({ venue: { id, name, short, logo, wordmark, aspect, url, at }, checkedAt, stale, films }) =>
-        ({ id, name, short, logo, wordmark, aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
+      ...sources.map(({ venue: { id, name, short, logo, wordmark, initial, colours, aspect, url, at }, checkedAt, stale, films }) =>
+        ({ id, name, short, logo, wordmark, ...(initial && { initial }), ...(colours && { colours }), aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
     ],
     /** Reads whichever programmes are due. Never throws. */
     refresh: () => Promise.all(sources.filter((s) => Date.now() >= s.next).map(read)),

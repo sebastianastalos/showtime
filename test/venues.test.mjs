@@ -1,5 +1,6 @@
 // Other cinemas. Every venue, film and address here is invented.
 import assert from "node:assert/strict";
+import { businessDate } from "../src/dates.mjs";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,6 +49,7 @@ test("cinemas come from a private file, and a mistake in it is reported", async 
   await bad([{ name: "Road", type: "other", url: "https://road.example" }], /needs a type/);
   await bad([{ name: "Road", type: "jacro", url: "file:///etc/passwd" }], /needs a url/);
   await bad([{ name: "Grand", type: "boxoffice", url: "https://grand.example" }], /needs a site id/);
+  await bad([{ name: "Road", type: "jacro", url: "https://road.example", colours: ["red;}", "#ffffff"] }], /needs "colours"/);
   await bad([{ name: "Road", type: "jacro", url: "https://road.example" }, { name: "road", type: "jacro", url: "https://road.example" }], /same name/);
   await bad([{ name: "Road", type: "jacro", url: "https://road.example", logo: "road.html" }], /must be an SVG/);
   await bad([{ name: "Road", type: "jacro", url: "https://road.example", at: [91, 0] }], /latitude, longitude/);
@@ -59,7 +61,9 @@ test("logos are sized to the same area whatever their shape", () => {
   png.writeUInt32BE(200, 16);
   png.writeUInt32BE(100, 20);
   assert.equal(aspectOf("a.PNG", png), 2);
-  assert.equal(logoCss([{ id: "a", logo: "a b.svg", aspect: 4 }, { id: "none" }]), '.cin-a{--logo:url("/logos/a%20b.svg");--w:2.000;--h:0.500}\n');
+  assert.equal(logoCss([{ id: "a", logo: "a b.svg", aspect: 4 }, { id: "none" }]), '.cin-a{--logo:url("/logos/a%20b.svg");--w:2.000;--h:0.500;--pw:32.0px;--ph:8.0px}\n');
+  assert.match(logoCss([{ id: "b", logo: "b.svg", aspect: 10, initial: 0.1 }]), /--pw:18.0px;--ph:18.0px/); // a map pin shows its first letter
+  assert.match(logoCss([{ id: "c", logo: "c.svg", aspect: 1, colours: ["#ffffff", "#210b3b"] }]), /--ink:#ffffff;--ground:#210b3b/);
 });
 
 test("dates without a year take it from the weekday, and times follow British Summer Time", () => {
@@ -241,15 +245,16 @@ test("a cinema's own programme, one day at a time", async (t) => {
   await venues.refresh();
   const showing = (id, filmId, startsAt) => ({ id, filmId, attributeIds: [], schedule: { startsAt } });
   const asked = [];
+  const today = businessDate();
   const showtimes = createShowtimes(() => ({ showtimes: async (date) => {
     asked.push(date);
     if (date === "2099-01-03") throw Object.assign(new Error("HTTP 404"), { status: 404 });
-    // Everything on the first day has started; one listed film has no times on the second.
-    return { showtimes: date === "2099-01-01" ? [showing("s0", "a1", "2001-01-01T12:00:00Z")] : [showing("s2", "a2", "2099-01-02T21:00:00Z"), showing("s1", "a1", "2099-01-02T19:00:00Z"), showing("s3", "zz", "2099-01-02T10:00:00Z")] };
+    // Everything today has started; one listed film has no times on the second.
+    return { showtimes: date === today ? [showing("s0", "a1", "2001-01-01T12:00:00Z")] : [showing("s2", "a2", "2099-01-02T21:00:00Z"), showing("s1", "a1", "2099-01-02T19:00:00Z"), showing("s3", "zz", "2099-01-02T10:00:00Z")] };
   } }));
   const snapshot = {
     cinema: "ODEON Example", siteIds: ["1"], films: [{ key: "alpha", title: "Alpha", releaseDate: "2099-01-01", runtime: 100 }],
-    dates: new Map([["alpha", ["2001-01-01", "2099-01-01", "2099-01-02", "2099-01-03"]], ["gone", ["2099-01-02"]]]), filmIds: new Map([["alpha", ["a1", "a2"]], ["gone", ["g1"]]]),
+    dates: new Map([["alpha", ["2001-01-01", today, "2099-01-02", "2099-01-03"]], ["gone", ["2099-01-02"]]]), filmIds: new Map([["alpha", ["a1", "a2"]], ["gone", ["g1"]]]),
   };
   const server = startServer({ port: 0, settingsFile: join(file, "..", "settings.json"), status: () => ({ snapshot }), log, venues, showtimes });
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -268,12 +273,13 @@ test("a cinema's own programme, one day at a time", async (t) => {
   assert.deepEqual(asked, [], "another cinema's programme never asks ODEON");
 
   const odeon = await json("/api/programme?cinema=odeon");
-  assert.deepEqual(odeon.days.map((d) => d.date), ["2099-01-01", "2099-01-02", "2099-01-03"]);
+  assert.deepEqual(odeon.days.map((d) => d.date), ["2099-01-02", "2099-01-03"], "a day with nothing left to start isn't offered");
   assert.deepEqual([odeon.date, odeon.films.map((f) => [f.key, f.showtimes.map((s) => s.id)])], ["2099-01-02", [["alpha", ["s1", "s2"]]]]);
-  assert.deepEqual(asked, ["2099-01-01", "2099-01-02"]);
+  assert.deepEqual(asked, [today, "2099-01-02"]);
   await json("/api/programme?cinema=odeon&date=2099-01-02");
   assert.equal(asked.length, 2, "a day already read isn't asked for again");
   const lost = await json("/api/programme?cinema=odeon&date=2099-01-03");
   assert.deepEqual([lost.failed, lost.films], [true, [{ key: "alpha", showtimes: null }]]);
+  assert.deepEqual((await json(`/api/programme?cinema=odeon&date=${today}`)).days[0], { date: today, films: [] }, "unless it was asked for");
   assert.equal((await get("/api/programme?cinema=nowhere")).status, 404);
 });

@@ -62,9 +62,10 @@ export function calendarEvent(film, showing, cinema) {
 }
 
 // ---------- page addresses ----------
-// The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#favourites/film/<key>".
+// The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#favourites/film/<key>",
+// "#cinemas/<cinema id>".
 // A film key is one encoded segment, so it may hold any character.
-export const PAGES = ["films", "favourites", "settings"];
+export const PAGES = ["films", "cinemas", "favourites", "settings"];
 const PERIOD = /^(now|upcoming|\d{4}-(0[1-9]|1[0-2]))$/;
 
 export function parseRoute(hash) {
@@ -80,6 +81,7 @@ export function parseRoute(hash) {
     route.period = "upcoming";
   }
   if (route.page === "films" && PERIOD.test(parts[0] ?? "")) route.period = parts.shift();
+  if (route.page === "cinemas") route.cinema = parts[0] && parts[0] !== "film" && /^[a-z0-9-]+$/.test(parts[0]) ? parts.shift() : null;
   if (parts[0] === "film" && parts[1]) {
     try {
       route.film = decodeURIComponent(parts[1]);
@@ -91,8 +93,9 @@ export function parseRoute(hash) {
   return route;
 }
 
-export function formatRoute({ page = "films", period = null, q = "", film = null } = {}) {
+export function formatRoute({ page = "films", period = null, q = "", film = null, cinema = null } = {}) {
   const parts = page === "films" ? (period && !q && PERIOD.test(period) ? ["films", period] : []) : [page];
+  if (page === "cinemas" && cinema) parts.push(cinema);
   if (film) parts.push("film", encodeURIComponent(film));
   const query = page === "films" && q ? "?" + new URLSearchParams({ q }).toString() : "";
   const path = parts.join("/") || (query ? "films" : "");

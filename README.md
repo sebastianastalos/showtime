@@ -105,11 +105,14 @@ booking page. **All cinemas** above the listings narrows everything to the ones
 you choose, saved per device. Alerts stay with ODEON: another cinema never
 triggers one.
 
+**Cinemas** shows them on a map with a list underneath. Pick one to see its films and
+times a day at a time.
+
 List them in `cinemas.json` beside `state.json`:
 
 ```json
 {
-  "odeon": { "logo": "odeon.svg", "wordmark": true },
+  "odeon": { "logo": "odeon.svg", "wordmark": true, "colours": ["#112233", "#ffffff"], "at": [10.5, 20.25] },
   "cinemas": [
     { "name": "Grand Chain", "type": "boxoffice", "url": "https://grand.example", "site": "X0ABC", "logo": "grand.svg", "wordmark": true },
     { "name": "The Picture House", "short": "Picture House", "type": "spektrix", "url": "https://picture.example/whats-on/", "exclude": ["quiz"] },
@@ -127,16 +130,30 @@ List them in `cinemas.json` beside `state.json`:
 
 `short` is the name used on small labels. `exclude` leaves out listings whose title
 matches, and `events` files them with opera and theatre broadcasts. A `logo` is
-an SVG, PNG or WebP in a `logos` folder beside the file. It's drawn in the
-page's text colour, so use one with a transparent background. Set `wordmark` when
-the logo already spells the name. Logos aren't included: they belong to the
-cinemas. A mistake in the file stops Showtime at startup with a message saying what
+an SVG, PNG or WebP in a `logos` folder beside the file, with a transparent
+background. `colours` gives the logo's own two, the mark then the background it sits
+on; without them it's drawn in the page's text colour. Set `wordmark` when the logo
+already spells the name. If it's too long to read on a round map pin, `initial` is the
+share of its width its first letter takes (say `0.1`), and the pin shows that letter.
+Logos aren't included: they belong to the cinemas. A mistake in the file stops Showtime at startup with a message saying what
 to fix.
 
 Each cinema is read every two hours, and again when you open one of its films if the
 times are over 15 minutes old. An outage keeps the last times for up to 24 hours,
 and Settings shows when each cinema was last read. Check a cinema's terms before
 adding it.
+
+For the map, give each cinema its `at`, as latitude and longitude, and make the
+background once from OpenStreetMap for the area around them:
+
+```sh
+node scripts/make-map.mjs <south,west,north,east> map.json
+```
+
+Put `map.json` beside `cinemas.json`. The page draws it itself, so no map service sees
+where you are. Without it, the Cinemas page is the list alone. Map data is
+© OpenStreetMap contributors, under the
+[Open Database Licence](https://www.openstreetmap.org/copyright).
 
 ### Films not on sale yet
 

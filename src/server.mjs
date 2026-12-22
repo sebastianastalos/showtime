@@ -8,19 +8,20 @@ import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
 import { DEFAULT_SETTINGS } from "./check.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
-import { londonDate } from "./dates.mjs";
+import { businessDate, londonDate } from "./dates.mjs";
 import { MARK_STATES, markMatcher, watchMatcher, withMark } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { isIndian } from "./titles.mjs";
 import { programmeLookup } from "./programme.mjs";
-import { logoCss, mergeDays, whereShowing, programmeDays, programmeOn } from "./venues.mjs";
+import { logoCss, mergeDays, programmeDays, programmeOn, whereShowing } from "./venues.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
 const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/booking.js": ["booking.js", "text/javascript; charset=utf-8"],
+  "/map.js": ["map.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/logo.png": ["logo.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -286,9 +287,13 @@ export function startServer({
           return films.map((key) => ({ key, showtimes: (snapshot.filmIds.get(key) ?? []).flatMap((id) => byId.get(id) ?? []) })).filter((f) => f.showtimes.length);
         };
         try {
-          let films = await on(days[at]);
-          // Nobody asked for a day and today's have all started: open on the next one.
-          if (!films.length && !asked && days[at + 1]) films = await on(days[++at]);
+          // ODEON lists today's films until midnight; count only those still to start.
+          if (local && days[0].date === businessDate()) {
+            const left = await on(days[0]).catch(() => null);
+            if (left?.length || (left && (!days[1] || asked === days[0].date))) days[0] = { ...days[0], films: left.map((f) => f.key) };
+            else if (left) { days.shift(); at = Math.max(0, at - 1); }
+          }
+          const films = await on(days[at]);
           return send(200, { cinema: venue.id, days, date: days[at].date, films });
         } catch (err) {
           log(`programme failed: ${err.message}`);

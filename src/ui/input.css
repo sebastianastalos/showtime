@@ -3,6 +3,7 @@
 @import "./favourites.css";
 @import "./film.css";
 @import "./discovery.css";
+@import "./places.css";
 @source "./index.html";
 @source "./app.js";
 
@@ -342,12 +343,17 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
   #search-box { width: 150px; }
 }
 
-/* Cinema logos take the text colour, so navy, black and white originals all read in every theme.
-   /cinemas.css sets the image and its proportions; --logo sizes them all to the same area. */
+/* Cinema logos keep their own colours on a tile of their own ground, so navy, black and white
+   ones all read in every theme. One without colours takes the text colour and has no tile.
+   /cinemas.css sets all of that and the proportions, which give every logo the same area. */
 .cin-logo {
-  --area: 38px;
-  display: inline-block; flex: none; width: calc(var(--area) * var(--w)); height: calc(var(--area) * var(--h));
-  background: currentColor; -webkit-mask: var(--logo) 0 0 / 100% 100% no-repeat; mask: var(--logo) 0 0 / 100% 100% no-repeat;
+  --area: 36px;
+  display: inline-grid; place-items: center; flex: none; min-height: calc(var(--pad, 0px) * 4); padding: 0 var(--pad, 0px);
+  border-radius: var(--r-sm); background: var(--ground, transparent); box-shadow: inset 0 0 0 1px var(--edge, transparent);
+}
+.cin-logo::before {
+  content: ""; width: calc(var(--area) * var(--w)); height: calc(var(--area) * var(--h));
+  background: var(--ink, currentColor); -webkit-mask: var(--logo) 0 0 / 100% 100% no-repeat; mask: var(--logo) 0 0 / 100% 100% no-repeat;
 }
 .cin-name { font-size: var(--fs-ui); font-weight: 600; }
 .cin-pop {
@@ -359,7 +365,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .cin-pop label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cin-pop label:first-child { margin-bottom: 4px; border-bottom: 1px solid var(--line-2); border-radius: var(--r-sm) var(--r-sm) 0 0; }
 .cin-pop input { width: 16px; height: 16px; flex: none; accent-color: var(--text); outline: none; }
-.cin-pop .cin-logo { --area: 34px; }
+.cin-pop .cin-logo { --area: 32px; min-height: 32px; }
 .s-cinemas { margin: 12px 0 0; padding: 0; list-style: none; }
 .s-cinemas li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .s-cinemas .s-cin { display: flex; align-items: center; gap: 10px; width: 180px; }
@@ -568,7 +574,8 @@ img.poster.is-loading { opacity: 0; }
   [aria-pressed="true"], [aria-selected="true"], [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .fd-meter, .fd-meter i, .seat-meter, .seat-meter i { forced-color-adjust: none; }
   .st > i { forced-color-adjust: none; }
-  .cin-logo { forced-color-adjust: none; background: CanvasText; }
+  .cin-logo, .badge { forced-color-adjust: none; }
+  .cin-logo::before { background: var(--ink, CanvasText); }
 }
 @media (max-width: 350px) {
   .masthead { column-gap: 8px; }

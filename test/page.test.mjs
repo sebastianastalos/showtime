@@ -25,6 +25,9 @@ test("routes round-trip through the hash", () => {
     { page: "films", period: "upcoming", q: "", film: "the key: part 2" },
     { page: "favourites", period: null, q: "", film: "x/y" },
     { page: "settings", period: null, q: "", film: null },
+    { page: "cinemas", period: null, q: "", film: null, cinema: null },
+    { page: "cinemas", period: null, q: "", film: null, cinema: "grand-chain" },
+    { page: "cinemas", period: null, q: "", film: "x/y", cinema: "grand-chain" },
   ];
   for (const route of routes) assert.deepEqual(parseRoute(formatRoute(route)), route);
   assert.equal(formatRoute({ page: "films" }), "");

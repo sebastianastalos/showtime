@@ -34,6 +34,9 @@ const state = {
   cinemas: null, // ids of the cinemas chosen in the filter, or null for all
   horizon: null, // films with a UK date, for Upcoming
   search: null,
+  cinema: null, // the one open on the Cinemas page
+  cinemaDay: null,
+  programmes: new Map(), // "cinema|date" -> {data|error|loading, at}
 };
 
 // ---------- cinemas ----------
@@ -397,6 +400,8 @@ function deliveryProblem(e) {
 function renderStatus() {
   const d = state.data;
   if (!d) return;
+  $("#nav-cinemas").hidden = !several();
+  $("#cinema-btn").hidden = several(); // the Cinemas page says it better
   $("#cinema").textContent = several() ? plural(d.cinemas.length, "cinema") : d.cinema;
   $("#s-cinema").innerHTML = several()
     ? `<ul class="s-cinemas">${d.cinemas.map((c) => `<li><span class="s-cin">${cinemaMark(c)}</span><span class="hint">${
@@ -1030,6 +1035,10 @@ function discoveryResults(local = 0) {
 function renderTimeline() {
   const el = $("#timeline");
   el.removeAttribute("aria-busy");
+  if (state.page === "cinemas" && !several()) { // ODEON alone has no such page
+    state.page = "films";
+    writeRoute("replace");
+  }
   const home = state.page === "films";
   const search = Boolean(state.q.trim());
   const filtered = search || state.filter === "rere";
@@ -1037,14 +1046,16 @@ function renderTimeline() {
   document.body.classList.toggle("filtered", filtered);
   $("#browse").hidden = !home;
   $("#settings").hidden = state.page !== "settings";
-  $("#listings").hidden = state.page === "settings";
+  $("#cinemas-page").hidden = state.page !== "cinemas";
+  $("#listings").hidden = ["settings", "cinemas"].includes(state.page);
   $("#films-h").hidden = !home;
   for (const b of $$(".site-nav button, #open-settings")) {
     if (b.dataset.page === state.page) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  document.title = ({ films: "Films", favourites: "Favourites", settings: "Settings" })[state.page] + " – Showtime";
+  document.title = ({ films: "Films", cinemas: "Cinemas", favourites: "Favourites", settings: "Settings" })[state.page] + " – Showtime";
   if (state.page === "settings") return;
+  if (state.page === "cinemas") return renderCinemas();
   if (state.page === "favourites") {
     $("#result-count").hidden = true;
     return renderFavourites();
@@ -1116,6 +1127,163 @@ function renderLoadError() {
 }
 
 // ---------- details sheet ----------
+
+// ---------- cinemas page ----------
+// The map is a picture of the list under it: everything a pin does, the list does too.
+
+const PROGRAMME_TTL_MS = 5 * 60_000;
+let cinemaMap = null; // set once map.json has loaded
+let mapAsked = false;
+
+const badge = (c) => (c.logo ? `<span class="cin-logo cin-${esc(c.id)}" aria-hidden="true"></span>` : esc(c.short[0]));
+const shownFilms = (keys) => keys.filter((key) => { const f = film(key); return f && (!isHidden(f) || f.watched); });
+
+async function loadMap() {
+  if (mapAsked || !state.data.map) return;
+  mapAsked = true;
+  const places = state.data.cinemas.filter((c) => c.at);
+  if (!places.length) return;
+  try {
+    const [{ createMap }, map] = await Promise.all([import("/map.js"), fetch("/map.json").then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })]);
+    const box = $("#c-map");
+    // The list does the same for a keyboard, so the pins stay out of the tab order.
+    $(".pins", box).innerHTML = places.map((c) => `<button type="button" class="badge cin-${esc(c.id)}" data-cinema-page="${esc(c.id)}" tabindex="-1" title="${esc(c.name)}" aria-label="${esc(c.name)}">${badge(c)}</button>`).join("");
+    box.hidden = false;
+    cinemaMap = createMap(box, map, places.map((c) => ({ id: c.id, at: c.at, el: $(`[data-cinema-page="${CSS.escape(c.id)}"]`, box) })));
+    cinemaMap.select(state.cinema);
+  } catch {
+    mapAsked = false; // the list works without it; try again next time the page opens
+  }
+}
+
+const programmeKey = () => `${state.cinema}|${state.cinemaDay ?? ""}`;
+async function loadProgramme() {
+  const key = programmeKey();
+  const hit = state.programmes.get(key);
+  if (hit && (hit.loading || Date.now() - hit.at < (hit.error || hit.data?.failed ? 30_000 : PROGRAMME_TTL_MS))) return;
+  const [cinema, date] = key.split("|");
+  state.programmes.set(key, { ...hit, loading: true });
+  const done = { at: 0 };
+  try {
+    const r = await fetch(`/api/programme?${new URLSearchParams({ cinema, ...(date && { date }) })}`, { cache: "no-store" });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || "Couldn’t load times");
+    done.data = body;
+  } catch (err) {
+    Object.assign(done, { data: hit?.data, error: err.message });
+  }
+  done.at = Date.now();
+  state.programmes.set(key, done);
+  if (done.data?.date && !date) state.programmes.set(`${cinema}|${done.data.date}`, done);
+  if (state.page === "cinemas" && programmeKey() === key) renderProgramme(true);
+}
+
+function pickCinema(id) {
+  const changed = state.cinema !== id;
+  state.cinema = id;
+  if (changed) state.cinemaDay = null;
+  try { localStorage.setItem("showtime.cinema", id); } catch {}
+  writeRoute("replace", null);
+  renderCinemas();
+  // On a phone the times are below the fold: bring their heading up.
+  const top = $("#c-programme").getBoundingClientRect().top;
+  if (phone.matches && top > innerHeight * .6) window.scrollBy({ top: top - stickyTop() });
+}
+
+function cinemaTimes(showtimes, day) {
+  return `<ul class="cp-times">${showtimes.map((s) => {
+    const time = londonTime(s.startsAt);
+    const off = s.soldOut || !s.bookUrl;
+    const note = [s.format !== "Standard" && s.format, ...s.kinds].filter(Boolean).join(", ");
+    const body = `<b>${time}</b>${off ? "<small>Sold out</small>" : note ? `<small>${esc(note)}</small>` : ""}`;
+    const label = esc([off ? time : `Book ${time}`, note, day, off && "sold out"].filter(Boolean).join(", "));
+    return `<li>${off ? `<span class="nx-time out" role="img" aria-label="${label}">${body}</span>`
+      : `<a class="nx-time" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" aria-label="${label}">${body}</a>`}</li>`;
+  }).join("")}</ul>`;
+}
+
+function renderCinemas() {
+  const { cinemas } = state.data;
+  if (!cinemaOf(state.cinema)) {
+    let last = null;
+    try { last = localStorage.getItem("showtime.cinema"); } catch {}
+    state.cinema = cinemaOf(last)?.id ?? cinemas[0].id;
+    state.cinemaDay = null;
+  }
+  const list = cinemas.map((c) => {
+    const films = state.data.films.filter((f) => f.at?.[c.id] && (!isHidden(f) || f.watched)).length;
+    const say = c.missing ? "Couldn’t be read" : c.id !== "odeon" && !c.checkedAt ? "Reading its films" : plural(films, "film");
+    return `<li><button type="button" class="cp-pick" data-cinema-page="${esc(c.id)}" aria-pressed="${c.id === state.cinema}"><span class="badge cin-${esc(c.id)}">${badge(c)}</span><span><b>${esc(c.short)}</b><small>${say}</small></span></button></li>`;
+  }).join("");
+  if ($("#c-list").dataset.html !== list) {
+    const focus = document.activeElement?.closest("#c-list [data-cinema-page]")?.dataset.cinemaPage;
+    $("#c-list").innerHTML = $("#c-list").dataset.html = list;
+    if (focus) $(`#c-list [data-cinema-page="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+  loadMap();
+  cinemaMap?.select(state.cinema);
+  renderProgramme();
+  loadProgramme();
+}
+
+function renderProgramme(arrived = false) {
+  const el = $("#c-programme");
+  const c = cinemaOf(state.cinema);
+  const hit = state.programmes.get(programmeKey());
+  // While another day loads, its tab is chosen at once and the last day's films stay, dimmed.
+  const known = hit?.data ?? [...state.programmes].reverse().find(([key, p]) => key.startsWith(`${c.id}|`) && p.data)?.[1].data;
+  const waiting = !hit?.data && !hit?.error;
+  const days = (known?.days ?? []).map((d) => ({ date: d.date, n: shownFilms(d.films).length })).filter((d) => d.n);
+  const date = state.cinemaDay ?? known?.date ?? null;
+  const films = (hit?.data ?? known)?.films.map((p) => ({ ...p, f: film(p.key) })).filter(({ f }) => f && (!isHidden(f) || f.watched))
+    .sort((a, b) => (a.showtimes?.[0].startsAt ?? "").localeCompare(b.showtimes?.[0].startsAt ?? "") || a.f.title.localeCompare(b.f.title)) ?? [];
+  const day = date ? relDay(date) : "";
+  const directions = c.at && `https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination: c.at.join(",") })}`;
+  const site = c.url ?? "https://www.odeon.co.uk/";
+  const failed = hit?.error || hit?.data?.failed;
+  const html = `<div class="cp-title"><h2>${esc(c.full ?? c.name)}</h2>
+      <span class="cp-links">${directions ? `<a href="${esc(directions)}" target="_blank" rel="noopener">Directions${icon("arrow")}</a>` : ""}<a href="${esc(site)}" target="_blank" rel="noopener">Website${icon("arrow")}</a></span></div>
+    ${days.length ? `<div class="fd-days" role="tablist" aria-label="Date" data-scroller>${days.map((d) => `<button type="button" role="tab" id="c-day-${d.date}" class="fd-day" data-cinema-day="${d.date}" aria-selected="${d.date === date}" aria-controls="c-films" tabindex="${d.date === date ? 0 : -1}"><span class="l">${esc(relDay(d.date))}</span><span class="n">${plural(d.n, "film")}</span></button>`).join("")}</div>` : ""}
+    ${c.stale && c.checkedAt ? `<p class="cp-note">Times from ${clock(c.checkedAt)}. Showtime is trying again.</p>` : ""}
+    ${failed && !waiting ? `<p class="cp-note" role="status">${esc(c.short)}’s times${day ? ` for ${esc(day.toLowerCase() === "today" || day === "Tomorrow" ? day.toLowerCase() : day)}` : ""} couldn’t be loaded just now. <button type="button" class="link" data-action="retry-programme">Try again</button></p>` : ""}
+    <div id="c-films"${date ? ` role="tabpanel" aria-labelledby="c-day-${date}"` : ""}>${
+      films.length ? `<ul class="cp-films${waiting ? " waiting" : ""}">${films.map(({ f, showtimes }) => `<li class="cp-film">
+        <button type="button" data-open="${esc(f.key)}" data-day="${esc(date)}" tabindex="-1" aria-hidden="true">${poster(f, "rl-thumb")}</button>
+        <div class="cp-tx"><button type="button" class="cp-name" data-open="${esc(f.key)}" data-day="${esc(date)}">${titleHtml(f)}</button>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
+        ${showtimes ? cinemaTimes(showtimes, day) : `<p class="cp-note">Times not available</p>`}
+        ${favStar(f)}
+      </li>`).join("")}</ul>`
+      : waiting ? '<div class="cp-sk"></div><div class="cp-sk"></div><div class="cp-sk"></div>'
+      : failed ? "" : `<p class="cp-note">${c.missing ? `${esc(c.name)} couldn’t be read. Its website has the times.` : date ? "No more showings this day." : "Nothing listed yet."}</p>`}</div>`;
+  if (el.dataset.html === html) return;
+  const strip = $(".fd-days", el);
+  const scroll = el.dataset.cinema === c.id ? strip?.scrollLeft ?? 0 : 0;
+  const active = el.contains(document.activeElement) ? document.activeElement : null;
+  const focus = active && ["cinemaDay", "star", "open"].filter((k) => active.dataset[k]).map((k) => `[data-${k === "cinemaDay" ? "cinema-day" : k}="${CSS.escape(active.dataset[k])}"]:not([aria-hidden])`)[0];
+  el.innerHTML = el.dataset.html = html;
+  el.dataset.cinema = c.id;
+  const tabs = $(".fd-days", el);
+  if (tabs) {
+    tabs.scrollLeft = scroll;
+    const on = $('[aria-selected="true"]', tabs);
+    if (on && (on.offsetLeft < tabs.scrollLeft || on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth)) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+  }
+  if (focus) $(focus, el)?.focus({ preventScroll: true });
+  if (arrived) $("#c-said").textContent = [c.name, day, failed ? "times couldn’t be loaded" : plural(films.length, "film")].filter(Boolean).join(", ");
+  updateFades();
+}
+
+// Arrow keys move along the days; Enter or Space opens one, so passing over a day never loads it.
+$("#c-programme").addEventListener("keydown", (e) => {
+  const tab = e.target.closest('[role="tab"]');
+  if (!tab) return;
+  const tabs = $$('[role="tab"]', tab.parentElement);
+  const i = tabs.indexOf(tab);
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  tabs[(to + tabs.length) % tabs.length].focus();
+});
 
 function detailsStatus(f) {
   // The booking state as colour + shape + words: { tone: now|sale|await|track, label, sub }.
@@ -1925,6 +2093,7 @@ async function setWatched(key, watched, trigger) {
     keepPlace(() => {
       renderRail();
       if (state.page === "favourites") renderFavourites();
+      if (state.page === "cinemas") renderCinemas();
     }, trigger);
     if ($("#details").open && state.detailsKey === key) {
       renderDetails();
@@ -2161,6 +2330,7 @@ function toggleSearch(open) {
 const initialRoute = parseRoute(location.hash);
 state.page = initialRoute.page;
 state.period = initialRoute.period ?? preferences.start;
+state.cinema = initialRoute.cinema ?? null;
 state.q = initialRoute.q;
 $("#q").value = state.q;
 $("#clear-q").classList.toggle("hidden", !state.q);
@@ -2174,6 +2344,7 @@ function currentRoute(filmKey = state.detailsKey) {
     period: films && !state.q.trim() && state.filter === "all" ? state.period : null,
     q: films ? state.q.trim() : "",
     film: filmKey ?? null,
+    cinema: state.cinema,
   };
 }
 function writeRoute(mode, filmKey) {
@@ -2184,6 +2355,7 @@ function writeRoute(mode, filmKey) {
   else history.replaceState(history.state, "", url);
 }
 
+const pageId = () => ({ settings: "#settings", cinemas: "#cinemas-page" })[state.page] ?? "#main";
 function goPage(page, push = true) {
   if (!PAGES.includes(page)) return;
   const changed = state.page !== page;
@@ -2199,11 +2371,13 @@ function goPage(page, push = true) {
   renderRail();
   renderTimeline();
   window.scrollTo(0, 0);
-  $(page === "settings" ? "#settings" : "#main").focus({ preventScroll: true });
+  $(pageId()).focus({ preventScroll: true });
 }
 
 function applyRoute(route) {
+  if (route.page === "cinemas" && route.cinema && route.cinema !== state.cinema) Object.assign(state, { cinema: route.cinema, cinemaDay: null });
   if (route.page !== state.page || (!route.q && state.q)) goPage(route.page, false);
+  else if (route.page === "cinemas" && state.data) renderTimeline();
   if (route.page === "films" && state.data) {
     const period = route.period ?? state.period;
     if (route.q !== state.q.trim()) {
@@ -2270,7 +2444,7 @@ document.addEventListener("click", (e) => {
   }
   if (t.hasAttribute("data-skip")) {
     e.preventDefault();
-    return $(state.page === "settings" ? "#settings" : "#main").focus();
+    return $(pageId()).focus();
   }
   if (t.hasAttribute("data-dismiss")) return t.closest(".alert")?.dismiss?.();
   if (!t.closest(".fv-menu")) closeMenus();
@@ -2309,6 +2483,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.open) {
     if (!film(t.dataset.open)) return;
     const wasOpen = $("#details").open;
+    if (t.dataset.day && state.detailsKey !== t.dataset.open) Object.assign(state, { detailsKey: t.dataset.open, screening: null, timesAccess: false });
+    if (t.dataset.day) state.timesDay = t.dataset.day; // from a cinema's day to the same day on the film's page
     openDetails(t.dataset.open);
     return writeRoute(wasOpen ? "replace" : "push", t.dataset.open);
   }
@@ -2326,6 +2502,17 @@ document.addEventListener("click", (e) => {
     return heading.focus({ preventScroll: true });
   }
   if (t.hasAttribute("data-close")) return t.closest("dialog").close();
+  if (t.dataset.cinemaPage) return pickCinema(t.dataset.cinemaPage);
+  if (t.dataset.cinemaDay) {
+    state.cinemaDay = t.dataset.cinemaDay;
+    renderProgramme();
+    return loadProgramme();
+  }
+  if (t.dataset.action === "retry-programme") {
+    state.programmes.delete(programmeKey());
+    renderProgramme();
+    return loadProgramme();
+  }
   if (t.dataset.view) {
     $("#view").value = t.dataset.view;
     savePreference("view", t.dataset.view);

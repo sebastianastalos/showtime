@@ -33,12 +33,12 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 - Built as a static page served by the Node container, styled with DaisyUI (Tailwind) compiled at image build time. It makes no runtime CDN calls under a strict CSP, and poster images come from ODEON and TMDB.
 - TMDB provides original years, film search and UK cinema dates. Films with only a UK date sit in Upcoming, marked as not at your cinemas yet.
 - A film followed before ODEON lists it is saved by TMDB ID. A new UK date can trigger an early update. Booking alerts require screenings at the selected cinema.
-- Other local cinemas, listed in a private file, are shown beside ODEON with their own times, seats and booking links. Each film appears once. Alerts follow ODEON only. Distributor schedules are supporting information: never infer ticket availability from them. The release log (`releases.jsonl`) is kept for later analysis, not shown on the page.
+- Other local cinemas, listed in a private file, are shown beside ODEON with their own times, seats and booking links. Each film appears once. A Cinemas page maps them and lists one cinema's films by day. Alerts follow ODEON only. Distributor schedules are supporting information: never infer ticket availability from them. The release log (`releases.jsonl`) is kept for later analysis, not shown on the page.
 
 ## Brand Commitments
 
 - Name: "Showtime".
-- No ODEON or other cinema-chain branding or lookalike styling.
+- No ODEON or other cinema-chain branding or lookalike styling. A cinema's logo, in its own colours, only labels that cinema.
 
 ## Evidence on Hand
 

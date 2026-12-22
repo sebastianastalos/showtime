@@ -31,7 +31,7 @@
   -webkit-font-smoothing: antialiased;
   font-size: var(--fs-body);
   line-height: 1.5;
-  transition: opacity 180ms var(--fd-ease);
+  transition: opacity 180ms var(--fd-ease, var(--ease));
 }
 #details :focus-visible {
   outline: 2px solid var(--focus);
@@ -85,7 +85,7 @@
   font-size: var(--fs-ui);
   font-weight: 500;
   cursor: pointer;
-  transition: background 120ms var(--fd-ease), color 120ms var(--fd-ease);
+  transition: background 120ms var(--fd-ease, var(--ease)), color 120ms var(--fd-ease, var(--ease));
 }
 #details .fd-back:hover { background: var(--hover); color: var(--text); }
 #details .fd-back svg { width: 16px; height: 16px; }
@@ -155,7 +155,7 @@
   border-radius: 50%;
   background: rgb(14 17 20 / .8);
   color: #fff;
-  transition: transform 120ms var(--fd-ease);
+  transition: transform 120ms var(--fd-ease, var(--ease));
 }
 #details .fd-play svg { fill: currentColor; width: 18px; height: 18px; }
 #details .fd-trailer:hover .fd-play { transform: scale(1.08); }
@@ -240,7 +240,7 @@
 #details #d-times { display: flex; flex-direction: column; gap: 16px; }
 #details #d-times > div:not(.fd-days) { display: flex; flex-direction: column; gap: 20px; }
 #details .fd-newline { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-meta); color: var(--text-2); }
-#details .fd-days { position: relative;
+:is(#details, #cinemas-page) .fd-days { position: relative;
   display: flex;
   gap: 4px;
   margin: 0 -14px;
@@ -248,8 +248,8 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-#details .fd-days::-webkit-scrollbar { display: none; }
-#details .fd-day {
+:is(#details, #cinemas-page) .fd-days::-webkit-scrollbar { display: none; }
+:is(#details, #cinemas-page) .fd-day {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -266,12 +266,12 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 120ms var(--fd-ease), color 120ms var(--fd-ease);
+  transition: background 120ms var(--fd-ease, var(--ease)), color 120ms var(--fd-ease, var(--ease));
 }
-#details .fd-day:hover { background: var(--raised); color: var(--text); }
-#details .fd-day[aria-selected="true"] { background: var(--overlay); color: var(--text); box-shadow: inset 0 0 0 1px var(--text-3); }
-#details .fd-day .l { font-size: var(--fs-ui); font-weight: 600; white-space: nowrap; }
-#details .fd-day .n { font-size: var(--fs-meta); white-space: nowrap; }
+:is(#details, #cinemas-page) .fd-day:hover { background: var(--raised); color: var(--text); }
+:is(#details, #cinemas-page) .fd-day[aria-selected="true"] { background: var(--overlay); color: var(--text); box-shadow: inset 0 0 0 1px var(--text-3); }
+:is(#details, #cinemas-page) .fd-day .l { font-size: var(--fs-ui); font-weight: 600; white-space: nowrap; }
+:is(#details, #cinemas-page) .fd-day .n { font-size: var(--fs-meta); white-space: nowrap; }
 
 #details .fd-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 #details .fd-chip { color: var(--text-2); }
@@ -318,7 +318,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms var(--fd-ease), background 120ms var(--fd-ease);
+  transition: border-color 120ms var(--fd-ease, var(--ease)), background 120ms var(--fd-ease, var(--ease));
 }
 #details .fd-time:hover { border-color: var(--line-3); background: var(--raised); }
 #details .fd-s { font-size: var(--fs-section); font-weight: 600; letter-spacing: -.01em; line-height: 1.15; }

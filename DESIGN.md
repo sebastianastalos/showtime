@@ -171,10 +171,20 @@ in text: one name, two names ("ODEON, Road"), or "ODEON + 2 more". Name only
 cinemas selling it. Status and dates cover every chosen cinema.
 
 Logos appear where cinemas are compared: the film page's showtimes, the cinema
-filter and Settings. Never on cards, where they would fight the posters. They
-are drawn in the text colour through a CSS mask, so each reads in every theme,
-and sized to equal area (`.cin-logo`, with shapes from `/cinemas.css`). A
-badge that doesn't spell the name has it beside it.
+filter, Settings and the Cinemas page. Never on cards, where they would fight the
+posters. Each keeps its own colours on a small tile of its own background, so navy,
+black and white marks all read in every theme (`.cin-logo`, with colours and shapes
+from `/cinemas.css`). The marks are sized to equal area and the tiles to equal height.
+A logo with no colours set takes the text colour and no tile. A badge that doesn't
+spell the name has it beside it.
+
+The Cinemas page is a map, the cinemas under it, then the chosen one's films by day.
+The same round badge marks a cinema on the map and in the list, so one explains the
+other. The map uses the theme's own muted colours (`--m-*` in `places.css`); only the
+badges are bright. The wheel scrolls the page and zooms the map only with Ctrl; a
+vertical swipe is always the page's. The list does everything the map does, so the
+pins stay out of the tab order. Day tabs are the film page's. Today counts only films
+still to start.
 
 On the film page each cinema is a row: logo and access icons on the left, times on
 the right, stacked on phones. ODEON comes first. The booking bar names the cinema,
@@ -201,4 +211,4 @@ A UK date alone never counts as availability.
 - Keep venue details in runtime data. Never copy prototype fixtures into
   production.
 - Build the shared CSS with `npm run build:css`. The feature styles are in
-  `src/ui/favourites.css`, `src/ui/discovery.css` and `src/ui/film.css`.
+  `src/ui/favourites.css`, `src/ui/discovery.css`, `src/ui/places.css` and `src/ui/film.css`.

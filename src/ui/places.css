@@ -1,0 +1,90 @@
+/* The Cinemas page: a map, the cinemas under it, and the chosen one's films and times. */
+#cinemas-page { padding-top: 32px; outline: none; }
+.cp-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+
+/* ---------- map ---------- */
+.map {
+  --m-land:#171b20; --m-built:#20262c; --m-wood:#1a2923; --m-park:#1d3229; --m-water:#24455e; --m-rail:#323b43;
+  --m-secondary:#2c343c; --m-primary:#38424c; --m-trunk:#46525e; --m-motorway:#667585; --m-case:#14181c;
+  --m-label:#c3ccd4; --m-label-2:#93a0ac; --m-halo:#14181c; --m-shield:#2b343d;
+  position: relative; height: 340px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-lg);
+  background: var(--m-land); user-select: none; cursor: grab; touch-action: pan-y;
+}
+:root.black .map { --m-land:#050607; --m-built:#111417; --m-wood:#0d1a15; --m-park:#10231b; --m-water:#17344a; --m-case:#000; --m-halo:#000; }
+:root[data-theme="guide-light"] .map {
+  --m-land:#f4f6f5; --m-built:#e6eaed; --m-wood:#d3e2d3; --m-park:#d9ead9; --m-water:#b3d3e8; --m-rail:#c9d0d6;
+  --m-secondary:#fff; --m-primary:#fff; --m-trunk:#fdf0cf; --m-motorway:#f3c98b; --m-case:#c3ccd4;
+  --m-label:#2a333c; --m-label-2:#5a6773; --m-halo:#f6f8f9; --m-shield:#fff;
+}
+.map[hidden] { display: none; }
+.map.moving { cursor: grabbing; }
+.map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map .pins { position: absolute; inset: 0; pointer-events: none; }
+.map .pins button { position: absolute; left: -22px; top: -22px; pointer-events: auto; box-shadow: 0 2px 8px rgb(0 0 0 / 45%); }
+.map .pins button:is(.on, :hover) { z-index: 1; }
+.map-zoom { position: absolute; right: 10px; top: 10px; display: grid; overflow: hidden; border: 1px solid var(--line-3); border-radius: var(--r-md); background: var(--raised); }
+.map-zoom button { width: 40px; height: 40px; color: var(--text); font-size: 20px; line-height: 1; }
+.map-zoom button:hover { background: var(--overlay); }
+.map-zoom button + button { border-top: 1px solid var(--line-3); }
+.map-zoom button:disabled { color: var(--text-off); }
+.map-zoom button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.map-credit { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: var(--r-xs); background: var(--bg); color: var(--text-2); font-size: 11px; }
+.map-credit:hover { text-decoration: underline; }
+
+/* A cinema's round badge: the same on the map and in the list, so one explains the other.
+   A long wordmark can't be read this small, so it shows its first letter. */
+.badge {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 2px solid var(--m-halo, var(--line-2)); border-radius: 50%;
+  background: var(--ground, #fff); color: var(--ink, #14181c); font-size: var(--fs-body); font-weight: 700;
+}
+.badge.on { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus), 0 2px 8px rgb(0 0 0 / 45%) !important; }
+.badge .cin-logo { min-height: 0; padding: 0; background: none; box-shadow: none; }
+.badge .cin-logo::before { width: var(--pw); height: var(--ph); -webkit-mask-size: auto 100%; mask-size: auto 100%; }
+.map .badge { border-color: #fff; }
+.map .badge.on { border-color: var(--focus); }
+
+/* ---------- the cinemas ---------- */
+.cp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.cp-pick {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px;
+  border-radius: var(--r-lg); background: var(--raised); color: var(--text); text-align: left; transition: background var(--fast) var(--ease);
+}
+.cp-pick:hover { background: var(--hover); }
+.cp-pick[aria-pressed="true"] { background: var(--overlay); box-shadow: inset 0 0 0 1px var(--text-3); }
+.cp-pick b, .cp-pick small { display: block; line-height: 1.35; }
+.cp-pick b { font-size: var(--fs-body); font-weight: 600; }
+.cp-pick small { margin-top: 1px; font-size: var(--fs-meta); color: var(--text-2); }
+
+/* ---------- one cinema's programme ---------- */
+.cp-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin: 36px 0 14px; }
+.cp-title h2 { font-size: var(--fs-section); font-weight: 600; letter-spacing: -.018em; line-height: 1.27; }
+.cp-links { display: flex; gap: 18px; font-size: var(--fs-ui); color: var(--text-2); }
+.cp-links a { display: inline-flex; align-items: center; gap: 4px; }
+.cp-links a:hover { color: var(--text); text-decoration: underline; }
+.cp-links svg { width: 14px; height: 14px; }
+.cp-note { margin: 12px 0; font-size: var(--fs-meta); color: var(--text-2); }
+.cp-films { margin: 6px 0 0; padding: 0; list-style: none; }
+.cp-film { display: grid; grid-template-columns: 56px minmax(0, 20rem) minmax(0, 1fr) auto; gap: 8px 20px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.cp-film .rl-thumb { width: 56px; }
+.cp-film .cp-tx { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.cp-film .cp-name { font-size: var(--fs-body); font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
+.cp-film .cp-name:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+.cp-times { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cp-times li { display: flex; }
+.cp-times .nx-time { min-width: 4.5rem; min-height: 44px; }
+.cp-films.waiting { opacity: .5; }
+.cp-sk { height: 116px; border-bottom: 1px solid var(--line); background: linear-gradient(var(--raised), var(--raised)) 0 16px / 56px 84px no-repeat, linear-gradient(var(--raised), var(--raised)) 76px 20px / 180px 16px no-repeat, linear-gradient(var(--raised), var(--raised)) 416px 16px / 260px 44px no-repeat; }
+#cinemas-page :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
+#cinemas-page .badge:focus-visible { border-radius: 50%; }
+
+@media (width <= 760px) {
+  #cinemas-page { padding-top: 20px; }
+  .map { height: 240px; }
+  .cp-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cp-pick { gap: 10px; padding: 8px 10px; }
+  .cp-title { margin-top: 28px; }
+  .cp-links a, .cp-film .cp-name { min-height: 32px; }
+  .cp-film { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px 14px; }
+  .cp-film .cp-times { grid-column: 1 / -1; grid-row: 2; }
+  .cp-sk { background-size: 56px 84px, 160px 16px, 0 0; }
+}
