@@ -1884,7 +1884,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   }).join("");
   if (seatsOnly && patchTiles(el, groups)) return;
   const access = offerAccess
-    ? `<button type="button" class="btn btn-sm fd-chip" data-times-access="toggle" aria-pressed="${!!state.timesAccess}">${icon("captions")}Accessible screenings</button>`
+    ? `<button type="button" class="btn btn-sm fd-chip" data-times-access="toggle" aria-pressed="${!!state.timesAccess}" title="Subtitled, audio-described and relaxed showings">${icon("captions")}Accessible screenings</button>`
     : "";
   const always = common.size && !several()
     ? `<p class="fd-every"><span>Every showing:</span>${[...common]
@@ -1902,7 +1902,6 @@ function renderTimes(f, { seatsOnly = false } = {}) {
     ${missing?.includes("odeon") ? '<p class="fd-label" role="status">ODEON’s times couldn’t be loaded just now.</p>' : ""}
     ${failed ? `<p class="fd-label" role="status">ODEON’s times for ${esc(failed.length > 2 ? `${failed.length} dates` : failed.map(shortDay).join(" and "))} couldn’t be loaded just now.</p>` : ""}
     ${chosen && !mine.length ? '<p class="fd-label">Not at the cinemas you’ve chosen, so these are the others.</p>' : ""}
-    <p class="fd-label fd-note">The bar shows how full a showing is. Amber means ${several() ? "nearly full" : "fewer than 20 seats left"}.${offerAccess ? " Subtitled, audio-described and relaxed showings count as accessible." : ""}</p>
     ${more ? `<a class="fd-link" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON${icon("arrow")}</a>` : ""}
   </div>`;
   const strip = $(".fd-days", el);
