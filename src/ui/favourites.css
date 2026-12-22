@@ -1,4 +1,4 @@
-/* Favourites: the strip on Films (#rail) and the Favourites page (.fv-page in #timeline).
+/* Favourites: the cards on Films (#rail) and the Favourites page (.fv-page in #timeline).
    Layout only: buttons, segments, status and tags come from the shared primitives. */
 
 #rail,
@@ -60,28 +60,23 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 @keyframes nx-sk { to { background-position: -300% 0; } }
 .nx-none { margin: 0; min-height: 52px; display: flex; align-items: center; font-size: var(--fs-meta); color: var(--text-2); }
 
-/* ---------- home strip ---------- */
+/* ---------- favourites on Films: a grid, or one row to swipe on phones ---------- */
 #rail[hidden] { display: none; }
 #rail #starred:not([hidden]) {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr)); /* --columns: favouriteGrid() */
   gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  margin: 0 calc(var(--gutter) * -1);
-  padding: 2px var(--gutter) 4px;
-  scroll-padding-inline: var(--gutter);
+  margin: 0;
+  padding: 2px 0 4px;
   list-style: none;
 }
-#rail #starred::-webkit-scrollbar { display: none; }
 .rl-item {
-  flex: 0 0 min(21rem, 84vw);
+  container-type: inline-size;
   min-width: 0; /* a long title wraps inside the card instead of widening it */
   display: flex; flex-direction: column; gap: 10px;
   padding: 10px; border-radius: var(--r-lg); background: var(--raised);
-  scroll-snap-align: start;
 }
+.rl-item .nx-host { margin-top: auto; } /* times line up along a row, whatever the title's length */
 .rl-item.is-new { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sale) 45%, transparent); }
 .rl-film {
   display: flex; gap: 12px; align-items: center; width: 100%; min-height: 44px; padding: 0;
@@ -102,6 +97,12 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .rl-item .nx > li:has(.nx-more) { flex: none; }
 .rl-item .nx-time { width: 100%; min-width: 0; padding-inline: 9px; }
 .rl-item .nx-time small { overflow: hidden; text-overflow: ellipsis; }
+/* Two times with room for the cinema's name, rather than three cut short. */
+.nx > .nx-narrow { display: none; }
+@container (width < 19.5rem) {
+  .nx > li:has(.nx-time) ~ li:has(.nx-time) ~ li:has(.nx-time), .nx > .nx-rest:has(+ .nx-narrow) { display: none; }
+  .nx > .nx-narrow { display: flex; }
+}
 
 /* ---------- favourites page ---------- */
 .fv-page { color: var(--text); padding: 32px 0 80px; }
@@ -232,7 +233,13 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 /* ---------- phone ---------- */
 @media (max-width: 760px) {
   .fv-page { padding-top: 24px; }
-  .rl-item { padding: 8px 10px 10px; gap: 8px; }
+  #rail #starred:not([hidden]) {
+    display: flex; align-items: flex-start;
+    overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+    margin: 0 calc(var(--gutter) * -1); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter);
+  }
+  #rail #starred::-webkit-scrollbar { display: none; }
+  .rl-item { flex: 0 0 min(21rem, 84vw); padding: 8px 10px 10px; gap: 8px; scroll-snap-align: start; }
   .nx { gap: 6px; }
   .fv-page .fv-timeline { margin: 0 -16px; padding: 0 28px; overflow-x: auto; height: calc(176px + var(--levels) * 96px); }
   .fv-page .tl-in { width: 880px; }

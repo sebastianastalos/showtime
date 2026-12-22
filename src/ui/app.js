@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, atCinemas, calendarEvent, displayTitle, dueDate, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
+import { PAGES, atCinemas, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -503,7 +503,6 @@ function railStatus(f) {
 
 // ---------- next showings: one tap from a starred film to ODEON's seat picker ----------
 
-const NEXT_FILMS = 8; // starred films whose times the strip fetches
 function seatState(s) {
   if (s.soldOut || !s.bookUrl) return { text: "Sold out", off: true };
   const seat = s.seat;
@@ -539,9 +538,13 @@ function nextInner(f) {
         ? `<li data-sid="${esc(s.id)}"><span class="nx-time out" role="img" aria-label="${esc(label)}">${body}</span></li>`
         : `<li data-sid="${esc(s.id)}"><a class="nx-time${a.few ? " few" : ""}" href="${esc(s.bookUrl)}" target="_blank" rel="noopener" aria-label="${esc(label)}">${body}</a></li>`;
     }).join("")}
-    ${next.more ? `<li><button type="button" class="nx-more" data-open="${esc(f.key)}" aria-label="All times for ${esc(f.title)}">+${next.more}</button></li>` : ""}
+    ${moreTimes(f, next.more)}${shown.length > 2 ? moreTimes(f, next.more + 1, " nx-narrow") : ""}
   </ul>`;
 }
+
+// A narrow card shows two times instead of three, so its count of the rest is one higher.
+const moreTimes = (f, n, cls = "") =>
+  n ? `<li class="nx-rest${cls}"><button type="button" class="nx-more" data-open="${esc(f.key)}" aria-label="All times for ${esc(f.title)}">+${n}</button></li>` : "";
 
 function railItem(f) {
   const s = bookingState(f);
@@ -559,6 +562,19 @@ function railItem(f) {
 </li>`;
 }
 
+// Phones keep one row to swipe; wider screens get a grid of up to two rows.
+let railShape = "";
+function railGrid(count) {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  if (phone.matches) return { columns: 1, shown: count };
+  return favouriteGrid(count, ($("#rail").clientWidth || $("#main .wrap").clientWidth) / rem);
+}
+new ResizeObserver(() => {
+  if (!$("#rail").clientWidth) return;
+  const { columns, shown } = railGrid(favourites().filter((f) => !isPast(f)).length);
+  if (`${columns}/${shown}` !== railShape) renderRail();
+}).observe($("#rail"));
+
 function renderRail() {
   const favs = favourites().filter((f) => !isPast(f)); // finished runs live on the Favourites page only
   const newCount = favs.filter((f) => isNewSale(f)).length;
@@ -567,9 +583,15 @@ function renderRail() {
   const news = $("#starred-news");
   news.textContent = newCount ? `${newCount} just on sale` : "";
   news.hidden = !newCount;
-  const showing = favs.filter((f) => f.status === "bookable").slice(0, NEXT_FILMS);
-  $("#starred").innerHTML = [...showing, ...favs.filter((f) => !showing.includes(f))].map(railItem).join("");
-  settleBars($("#starred"));
+  // Films with times to book lead. Only the cards on show are drawn, so only their times are fetched.
+  const ordered = [...favs].sort((a, b) => (b.status === "bookable") - (a.status === "bookable"));
+  const { columns, shown } = railGrid(favs.length);
+  const list = $("#starred");
+  list.style.setProperty("--columns", columns);
+  list.innerHTML = ordered.slice(0, shown).map(railItem).join("");
+  railShape = `${columns}/${shown}`;
+  $("#starred-all").textContent = shown < favs.length ? `See all ${favs.length}` : "See all";
+  settleBars(list);
   $("#fav-count").textContent = favs.length || "";
   updateFades();
 }

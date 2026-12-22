@@ -169,3 +169,15 @@ export function nextShowings(days, now = Date.now(), limit = 3) {
   }
   return null;
 }
+
+/**
+ * How the favourites on Films fill the width: as many columns as fit, and at most two
+ * rows, split evenly. Sizes are in rem, so larger text gets fewer, wider cards.
+ */
+export function favouriteGrid(count, width, { min = 15.25, roomy = 21, gap = 0.75, rows = 2 } = {}) {
+  const fitting = (card) => Math.max(1, Math.floor((width + gap) / (card + gap)));
+  const most = fitting(min);
+  const wanted = count <= most ? count : Math.ceil(count / rows);
+  const columns = Math.min(most, Math.max(wanted, fitting(roomy)));
+  return { columns, shown: Math.min(count, columns * rows) };
+}

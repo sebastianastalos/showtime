@@ -121,8 +121,9 @@ When no local title matches a search, TMDB is searched once typing pauses.
 
 ## Favourites and booking state
 
-Keep the home strip compact and horizontally scrollable. Films that are
-showing lead, each with its next two or three times and seat meters, so one
+Favourites on Films are a compact grid: as many cards as fit the width, in at
+most two even rows, and "See all" gives the total when some are left out. Phones
+keep one row to swipe. Films that are showing lead, each with its next two or three times and seat meters, so one
 tap opens the cinema's booking page. The full page has booking filters (empty ones
 hidden), a highlight for newly available tickets, a ten-week timeline and
 grouped rows. Use colour, shape and text together.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { atCinemas, displayTitle, dueDate, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
+import { atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -103,4 +103,16 @@ test("a film is filed under its first showing, else its UK date", () => {
   assert.equal(dueDate({ status: "upcoming", releaseDate: "2027-02-05T00:00:00", firstDate: null }), "2027-02-05");
   assert.equal(dueDate({ status: "following", ukDate: "2027-03-01", distribution: { date: "2027-03-02" } }), "2027-03-02");
   assert.equal(dueDate({ status: "following" }), null);
+});
+
+test("favourites fill the width, in at most two even rows", () => {
+  const wide = 80; // a 1360px page, in rem
+  assert.deepEqual(favouriteGrid(4, wide), { columns: 4, shown: 4 });
+  assert.deepEqual(favouriteGrid(5, wide), { columns: 5, shown: 5 });
+  assert.deepEqual(favouriteGrid(6, wide), { columns: 3, shown: 6 });
+  assert.deepEqual(favouriteGrid(8, wide), { columns: 4, shown: 8 });
+  assert.deepEqual(favouriteGrid(14, wide), { columns: 5, shown: 10 });
+  assert.equal(favouriteGrid(1, wide).columns, 3, "one card doesn't stretch across the page");
+  assert.deepEqual(favouriteGrid(7, 48), { columns: 3, shown: 6 });
+  assert.deepEqual(favouriteGrid(3, 10), { columns: 1, shown: 2 });
 });
