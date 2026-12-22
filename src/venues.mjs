@@ -5,6 +5,7 @@
 //   boxoffice  the Boxoffice/Webedia platform several chains share (JSON)
 //   spektrix   a listing page with Spektrix booking buttons, plus the site's own seat counts
 //   jacro      a listing page made by the Jacro/TaPoS WordPress plugin
+//   showtimes  showtimes-api.com, a listings service, for a cinema whose own site can't be read
 //
 // None of this can affect alerts: they come from check.mjs, which only knows ODEON.
 
@@ -12,6 +13,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { businessDate, londonDate } from "./dates.mjs";
 import { plain, readCapped, titleKey } from "./sources.mjs";
+import { readJson, writeJson } from "./store.mjs";
 import { baseTitle, filmKey } from "./titles.mjs";
 
 const MINUTE = 60_000;
@@ -29,7 +31,7 @@ export const MAIN = "odeon";
 
 // ---------- configuration ----------
 
-const TYPES = new Set(["boxoffice", "spektrix", "jacro"]);
+const TYPES = new Set(["boxoffice", "spektrix", "jacro", "showtimes"]);
 const LOGO_TYPES = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp" };
 const slug = (name) => titleKey(name).replaceAll(" ", "-");
 const isHttp = (url) => {
@@ -42,8 +44,9 @@ const isHttp = (url) => {
 
 const isPlace = (at) => Array.isArray(at) && at.length === 2 && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 && at.every(Number.isFinite);
 
-// A logo's own two colours, [mark, ground]. They go into a stylesheet, so nothing but #rrggbb.
-const isColours = (list) => Array.isArray(list) && list.length === 2 && list.every((c) => /^#[0-9a-f]{6}$/i.test(c));
+// A logo's own colours: [mark, ground], or just [ground] when the file is drawn as it is.
+// They go into a stylesheet, so nothing but #rrggbb.
+const isColours = (list) => Array.isArray(list) && [1, 2].includes(list.length) && list.every((c) => /^#[0-9a-f]{6}$/i.test(c));
 
 /** Width / height of an SVG or PNG, so the page can size every logo to look equally large. */
 export function aspectOf(file, bytes) {
@@ -59,12 +62,13 @@ function readEntry(entry, i) {
   if (!TYPES.has(entry.type)) throw new Error(`${at} needs a type: ${[...TYPES].join(", ")}`);
   if (!isHttp(entry.url)) throw new Error(`${at} needs a url`);
   if (entry.type === "boxoffice" && !/^[A-Z0-9]+$/i.test(entry.site ?? "")) throw new Error(`${at} needs a site id`);
+  if (entry.type === "showtimes" && !/^\d+$/.test(entry.site ?? "")) throw new Error(`${at} needs its showtimes-api.com id as "site"`);
   if (entry.at !== undefined && !isPlace(entry.at)) throw new Error(`${at} needs "at" as [latitude, longitude]`);
   if (entry.colours !== undefined && !isColours(entry.colours)) throw new Error(`${at} needs "colours" as ["#rrggbb", "#rrggbb"]`);
   const patterns = (list) => (list ?? []).map((p) => new RegExp(p, "i"));
   return {
     id: slug(entry.name), name: entry.name, short: entry.short || entry.name, type: entry.type, url: entry.url,
-    site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark), initial: Number(entry.initial) || null, colours: entry.colours ?? null,
+    site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark), initial: Number(entry.initial) || null, colours: entry.colours ?? null, pin: entry.pin ?? null,
     at: entry.at ?? null, exclude: patterns(entry.exclude), events: patterns(entry.events),
   };
 }
@@ -84,21 +88,24 @@ export async function loadVenues(file) {
   const config = JSON.parse(raw);
   const venues = (config.cinemas ?? []).map(readEntry);
   if (!venues.length) return null;
-  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), initial: Number(config.odeon?.initial) || null, colours: config.odeon?.colours ?? null, at: config.odeon?.at ?? null };
+  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), initial: Number(config.odeon?.initial) || null, colours: config.odeon?.colours ?? null, pin: config.odeon?.pin ?? null, at: config.odeon?.at ?? null };
   if (main.at && !isPlace(main.at)) throw new Error('odeon in CINEMAS_FILE needs "at" as [latitude, longitude]');
   if (main.colours && !isColours(main.colours)) throw new Error('odeon in CINEMAS_FILE needs "colours" as ["#rrggbb", "#rrggbb"]');
   const ids = [MAIN, ...venues.map((v) => v.id)];
   if (new Set(ids).size !== ids.length) throw new Error("two cinemas in CINEMAS_FILE have the same name");
   const logos = new Map(); // file name -> {type, body}
-  for (const v of [main, ...venues]) {
-    if (!v.logo) continue;
-    const name = basename(v.logo);
+  const load = async (v, given) => {
+    const name = basename(given);
     const type = LOGO_TYPES[extname(name).toLowerCase()];
     if (!type) throw new Error(`the logo for "${v.name}" must be an SVG, PNG or WebP`);
     const body = await readFile(join(dirname(file), "logos", name));
     logos.set(name, { type, body });
-    v.logo = name;
-    v.aspect = Math.round(aspectOf(name, body) * 100) / 100;
+    return { name, aspect: Math.round(aspectOf(name, body) * 100) / 100 };
+  };
+  for (const v of [main, ...venues]) {
+    if (!v.logo) continue;
+    ({ name: v.logo, aspect: v.aspect } = await load(v, v.logo));
+    if (v.pin) v.pin = await load(v, v.pin);
   }
   // The map behind the pins, made by scripts/make-map.mjs. Optional, and private like the rest.
   const map = await readFile(join(dirname(file), "map.json")).catch((err) => {
@@ -111,14 +118,16 @@ export async function loadVenues(file) {
 /**
  * One class per logo. --w and --h give every logo the same area whatever its shape, so a
  * long wordmark and a square badge look equally important. --pw and --ph fit it in a round
- * map pin, where a wordmark too long to read shows only its first letter (`initial` of its width).
+ * map pin, where a wordmark too long to read shows only its first letter (`initial` of its width)
+ * or a drawing of its own (`pin`).
  * With `colours` it keeps its own, on a tile of its own ground so it reads in every theme.
  */
 export function logoCss(cinemas) {
+  const fitPin = (aspect) => [Math.min(32, 20 * aspect), Math.min(32 / aspect, 20)];
   return cinemas.filter((c) => c.logo).map((c) => {
     const w = Math.sqrt(c.aspect);
-    const pin = c.initial ? [18 * c.aspect * c.initial, 18] : [Math.min(32, 20 * c.aspect), Math.min(32 / c.aspect, 20)];
-    return `.cin-${c.id}{--logo:url("/logos/${encodeURIComponent(c.logo)}");--w:${w.toFixed(3)};--h:${(1 / w).toFixed(3)};--pw:${pin[0].toFixed(1)}px;--ph:${pin[1].toFixed(1)}px${c.colours ? `;--ink:${c.colours[0]};--ground:${c.colours[1]};--pad:9px;--edge:rgb(128 128 128 / 30%)` : ""}}\n`;
+    const pin = c.initial ? [18 * c.aspect * c.initial, 18] : fitPin(c.pin?.aspect ?? c.aspect);
+    return `.cin-${c.id}{--logo:url("/logos/${encodeURIComponent(c.logo)}");--w:${w.toFixed(3)};--h:${(1 / w).toFixed(3)};--pw:${pin[0].toFixed(1)}px;--ph:${pin[1].toFixed(1)}px${c.colours ? `;${c.colours[1] ? `--ink:${c.colours[0]}` : "--fill:var(--logo) 0 0 / 100% 100% no-repeat;--mask:none;--ink:#808080"};--ground:${c.colours.at(-1)};--pad:9px;--edge:rgb(128 128 128 / 30%)` : ""}}\n${c.pin ? `.badge .cin-${c.id}{--logo:url("/logos/${encodeURIComponent(c.pin.name)}")}\n` : ""}`;
   }).join("");
 }
 
@@ -432,15 +441,15 @@ export function mergeDays(days, showings) {
 
 // ---------- keeping them up to date ----------
 
-async function getText(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) });
+async function getText(url, headers) {
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT) });
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`HTTP ${res.status}`);
   }
   return readCapped(res, MAX_BYTES);
 }
-const getJson = async (url) => JSON.parse(await getText(url));
+const getJson = async (url, headers) => JSON.parse(await getText(url, headers));
 
 const MOVIE_BATCH = 50; // as many as the platform's own pages ask for at once
 async function readBoxoffice(venue, memory) {
@@ -465,7 +474,64 @@ async function readBoxoffice(venue, memory) {
   return parseBoxoffice(schedule, [...movies.values()]);
 }
 
+// The listings service's free plan allows 200 requests in any 7 days and one a second. It
+// reads the cinemas once a day itself, so two reads a day miss nothing; a longer programme
+// takes more pages and is read less often, to stay under WEEKLY.
+const LISTINGS = "https://api.showtimes-api.com/v5/";
+const WEEKLY = 180;
+const PAGE_GAP = 1_100;
+const MAX_PAGES = 40;
+const listingsEvery = (requests) => Math.max(12 * HOUR, (requests * 7 * 24 * HOUR) / WEEKLY);
+
+/** The listings service's films and showings for one cinema, as the other readers give them. */
+export function parseListings(films, showtimes) {
+  const byId = new Map(films.map((f) => [f.id, f]));
+  const out = new Map();
+  for (const s of showtimes) {
+    const billed = (s.film_ids ?? []).map((id) => byId.get(id)).filter(Boolean);
+    if (!billed.length || !isHttp(s.booking_link) || !Number.isFinite(Date.parse(s.starts_at))) continue;
+    const key = billed.map((f) => f.id).join("+");
+    if (!out.has(key)) out.set(key, {
+      title: billed.map((f) => plain(f.title)).join(" & "), url: null, certificate: null,
+      runtime: billed.reduce((sum, f) => sum + (f.runtime ?? 0), 0) || null, synopsis: "", showings: [],
+    });
+    const room = s.auditorium ? String(s.auditorium) : null;
+    out.get(key).showings.push({
+      ref: String(s.id), startsAt: s.starts_at, screen: /^\d+$/.test(room ?? "") ? `Screen ${room}` : room,
+      // The free plan leaves formats out, but a screen is often named after its own.
+      format: BOX_FORMATS.find(([re]) => re.test(room ?? ""))?.[1] ?? "Standard", kinds: [],
+      // English subtitles on an English film are there for access, not translation.
+      features: s.audio_languages?.includes("eng") && s.subtitle_languages?.includes("eng") ? ["subtitled"] : [],
+      soldOut: s.sold_out === true, bookUrl: s.booking_link, pct: null,
+    });
+  }
+  return [...out.values()];
+}
+
+async function readListings(venue, memory, { token, gap = PAGE_GAP }) {
+  if (!token) throw new Error("SHOWTIMES_API_TOKEN isn't set");
+  let requests = 0;
+  const all = async (path) => {
+    const items = [];
+    let cursor = null;
+    do {
+      if (requests >= MAX_PAGES) throw new Error("the programme is too long to read");
+      if (requests++) await new Promise((r) => setTimeout(r, gap));
+      const query = new URLSearchParams({ cinema_id: venue.site, per_page: "50", ...(cursor && { cursor }) });
+      const page = await getJson(new URL(`${path}?${query}`, LISTINGS), { authorization: `Bearer ${token}` });
+      items.push(...page.data);
+      cursor = page.meta?.next_cursor;
+    } while (cursor);
+    return items;
+  };
+  const films = await all("films");
+  const showtimes = await all("showtimes");
+  memory.requests = requests;
+  return parseListings(films, showtimes);
+}
+
 const READERS = {
+  showtimes: readListings,
   boxoffice: readBoxoffice,
   spektrix: async (venue) => parseSpektrix(await getText(venue.url), { url: venue.url, today: londonDate() }),
   jacro: async (venue) => parseJacro(await getText(venue.url), { url: venue.url, today: londonDate() }),
@@ -493,28 +559,55 @@ async function readSpektrixSeats(venue, showings, memory) {
 }
 
 /**
- * The other cinemas' programmes, kept in memory.
+ * The other cinemas' programmes, kept in memory. What the listings service said is also
+ * kept in `cacheFile`, so a restart doesn't spend its allowance.
  * @param {NonNullable<Awaited<ReturnType<typeof loadVenues>>>} config
- * @param {{log?: (message: string) => void, isEvent?: (title: string) => boolean}} [o]
+ * @param {{log?: (message: string) => void, isEvent?: (title: string) => boolean, token?: string, cacheFile?: string, gap?: number}} [o]
+ *   token: for showtimes-api.com
  */
-export function createVenues({ main, venues, logos, map = null }, { log = console.log, isEvent } = {}) {
+export function createVenues({ main, venues, logos, map = null }, { log = console.log, isEvent, token, cacheFile, gap } = {}) {
   const about = new Map(); // film key -> what TMDB says, for films ODEON doesn't have
   const sources = venues.map((venue) => ({ venue, films: [], checkedAt: 0, next: 0, stale: false, pending: null, memory: {} }));
+
+  const metered = (source) => source.venue.type === "showtimes";
+  const prepare = (venue, films) => films
+    .filter((f) => !venue.exclude.some((re) => re.test(f.title)))
+    .map((f) => ({ ...f, event: venue.events.some((re) => re.test(f.title)) }));
+
+  let restored = false;
+  /** Puts back what the last run read from the listings service. Returns the sources it filled. */
+  async function restore() {
+    if (restored || !cacheFile) return [];
+    restored = true;
+    const saved = await readJson(cacheFile, {}, log).catch((err) => { log(`other cinemas' saved copy: ${err.message}`); return {}; });
+    return sources.filter((source) => {
+      const hit = metered(source) && saved[source.venue.id];
+      if (!hit || hit.site !== source.venue.site || !Array.isArray(hit.films) || !(hit.at <= Date.now())) return false;
+      Object.assign(source, { raw: hit.films, films: prepare(source.venue, hit.films), checkedAt: hit.at, next: hit.at + listingsEvery(hit.requests) });
+      source.memory.requests = hit.requests;
+      return true;
+    });
+  }
+  const save = () => writeJson(cacheFile, Object.fromEntries(sources.filter((s) => metered(s) && s.raw)
+    .map((s) => [s.venue.id, { site: s.venue.site, at: s.checkedAt, requests: s.memory.requests, films: s.raw }])));
 
   function read(source) {
     return (source.pending ??= (async () => {
       const { venue } = source;
       try {
-        const films = (await READERS[venue.type](venue, source.memory))
-          .filter((f) => !venue.exclude.some((re) => re.test(f.title)))
-          .map((f) => ({ ...f, event: venue.events.some((re) => re.test(f.title)) }));
+        const raw = await READERS[venue.type](venue, source.memory, { token, gap });
+        const films = prepare(venue, raw);
         if (!films.length) throw new Error("no showings found");
-        Object.assign(source, { films, checkedAt: Date.now(), next: Date.now() + READ_EVERY, stale: false });
+        Object.assign(source, { films, checkedAt: Date.now(), next: Date.now() + (metered(source) ? listingsEvery(source.memory.requests) : READ_EVERY), stale: false });
+        if (metered(source) && cacheFile) {
+          source.raw = raw;
+          await save().catch((err) => log(`other cinemas' saved copy: ${err.message}`));
+        }
       } catch (err) {
         log(`${venue.name}: couldn't read the programme: ${err.message}`);
-        source.next = Date.now() + RETRY_AFTER;
+        source.next = Date.now() + (metered(source) ? 6 * HOUR : RETRY_AFTER);
         source.stale = true;
-        if (Date.now() - source.checkedAt > KEEP_FOR) source.films = [];
+        if (Date.now() - source.checkedAt > KEEP_FOR * (metered(source) ? 3 : 1)) source.films = [];
       } finally {
         source.pending = null;
       }
@@ -530,11 +623,14 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     /** For the page: every cinema in order, ODEON first. */
     list: (cinema) => [
       { ...main, full: cinema },
-      ...sources.map(({ venue: { id, name, short, logo, wordmark, initial, colours, aspect, url, at }, checkedAt, stale, films }) =>
-        ({ id, name, short, logo, wordmark, ...(initial && { initial }), ...(colours && { colours }), aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
+      ...sources.map(({ venue: { id, name, short, logo, wordmark, initial, colours, pin, aspect, url, at }, checkedAt, stale, films }) =>
+        ({ id, name, short, logo, wordmark, ...(initial && { initial }), ...(colours && { colours }), ...(pin && { pin }), aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
     ],
     /** Reads whichever programmes are due. Never throws. */
-    refresh: () => Promise.all(sources.filter((s) => Date.now() >= s.next).map(read)),
+    refresh: async () => {
+      const back = await restore();
+      return [...back, ...await Promise.all(sources.filter((s) => Date.now() >= s.next).map(read))];
+    },
     /** Asks TMDB about films ODEON doesn't have: posters, original years and languages. True while some may be left. */
     async identify(tmdb, local) {
       const films = merge(local ?? []).elsewhere.filter((f) => !f.event);
@@ -547,7 +643,7 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     async showings(key, local) {
       const find = () => merge(local).showings.get(key) ?? [];
       const at = new Set(find().map((s) => s.venue));
-      const old = sources.filter((s) => at.has(s.venue.id) && Date.now() - s.checkedAt > FRESH_FOR && (!s.stale || Date.now() >= s.next));
+      const old = sources.filter((s) => at.has(s.venue.id) && !metered(s) && Date.now() - s.checkedAt > FRESH_FOR && (!s.stale || Date.now() >= s.next));
       if (old.length) await Promise.race([Promise.all(old.map(read)), new Promise((r) => setTimeout(r, WAIT_FOR_FRESH).unref())]);
       const list = find();
       const counted = await Promise.all(sources.filter((s) => s.venue.type === "spektrix" && at.has(s.venue.id)).map(async ({ venue, memory }) => {

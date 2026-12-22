@@ -64,6 +64,8 @@ test("logos are sized to the same area whatever their shape", () => {
   assert.equal(logoCss([{ id: "a", logo: "a b.svg", aspect: 4 }, { id: "none" }]), '.cin-a{--logo:url("/logos/a%20b.svg");--w:2.000;--h:0.500;--pw:32.0px;--ph:8.0px}\n');
   assert.match(logoCss([{ id: "b", logo: "b.svg", aspect: 10, initial: 0.1 }]), /--pw:18.0px;--ph:18.0px/); // a map pin shows its first letter
   assert.match(logoCss([{ id: "c", logo: "c.svg", aspect: 1, colours: ["#ffffff", "#210b3b"] }]), /--ink:#ffffff;--ground:#210b3b/);
+  assert.match(logoCss([{ id: "d", logo: "d.svg", aspect: 1, colours: ["#000000"] }]), /--fill:var\(--logo\).*--mask:none.*--ground:#000000/); // drawn as it is
+  assert.match(logoCss([{ id: "e", logo: "e.svg", aspect: 4, pin: { name: "star.svg", aspect: 1 } }]), /--pw:20.0px;--ph:20.0px\}\n\.badge \.cin-e\{--logo:url\("\/logos\/star\.svg"\)\}/);
 });
 
 test("dates without a year take it from the weekday, and times follow British Summer Time", () => {
@@ -282,4 +284,53 @@ test("a cinema's own programme, one day at a time", async (t) => {
   assert.deepEqual([lost.failed, lost.films], [true, [{ key: "alpha", showtimes: null }]]);
   assert.deepEqual((await json(`/api/programme?cinema=odeon&date=${today}`)).days[0], { date: today, films: [] }, "unless it was asked for");
   assert.equal((await get("/api/programme?cinema=nowhere")).status, 404);
+});
+
+test("the listings service is read page by page, seldom, and its last answer survives a restart", async (t) => {
+  const file = await folder(t, { cinemas: [{ name: "Distant Chain", type: "showtimes", url: "https://distant.example", site: "7", exclude: ["quiz"] }] });
+  const cacheFile = join(file, "..", "cinemas-cache.json");
+  await assert.rejects(loadVenues(await folder(t, { cinemas: [{ name: "Distant", type: "showtimes", url: "https://distant.example", site: "X1" }] })), /showtimes-api\.com id/);
+  const show = (id, film_ids, time, more = {}) => ({ id, film_ids, starts_at: `2099-07-05T${time}:00+01:00`, sold_out: false, booking_link: `https://tickets.example/${id}`, auditorium: "4", audio_languages: ["eng"], subtitle_languages: [], ...more });
+  const pages = [
+    [show(1, [10], "19:00"), show(2, [10], "20:00", { auditorium: "IMAX", sold_out: true })],
+    [show(3, [10, 11], "12:00", { subtitle_languages: ["eng"] }), show(4, [11], "13:00", { booking_link: null }), show(5, [12], "13:00"), show(6, [99], "13:00")],
+  ];
+  const asked = [];
+  let status = 200;
+  t.mock.method(globalThis, "fetch", async (input, { headers }) => {
+    const url = new URL(input);
+    asked.push([url.pathname, url.searchParams.get("cursor"), headers.authorization]);
+    if (status !== 200) return new Response("", { status });
+    if (url.pathname === "/v5/films") return Response.json({ data: [{ id: 10, title: "Alpha", runtime: 100 }, { id: 11, title: "Beta", runtime: 90 }, { id: 12, title: "Film Quiz", runtime: null }], meta: { next_cursor: null } });
+    const second = url.searchParams.has("cursor");
+    return Response.json({ data: pages[second ? 1 : 0], meta: { next_cursor: second ? null : "next" } });
+  });
+  const start = async (token = "secret") => createVenues(await loadVenues(file), { log, token, cacheFile, gap: 0 });
+
+  const without = await start("");
+  await without.refresh();
+  assert.deepEqual([asked.length, without.list("")[1].missing], [0, true], "without a token it asks for nothing");
+
+  const venues = await start();
+  await venues.refresh();
+  assert.deepEqual(asked, [["/v5/films", null, "Bearer secret"], ["/v5/showtimes", null, "Bearer secret"], ["/v5/showtimes", "next", "Bearer secret"]]);
+  const { showings, elsewhere } = venues.merge([]);
+  assert.deepEqual(elsewhere.map((f) => f.title).sort(), ["Alpha", "Alpha & Beta"]);
+  assert.deepEqual(showings.get("alpha").map((s) => [s.screen, s.format, s.soldOut, s.bookUrl]), [["Screen 4", "Standard", false, "https://tickets.example/1"], ["IMAX", "IMAX", true, "https://tickets.example/2"]]);
+  await venues.showings("alpha", []);
+  await venues.refresh();
+  assert.equal(asked.length, 3, "opening a film or checking again doesn't spend the allowance");
+
+  const again = await start();
+  assert.equal((await again.refresh()).length, 1, "a restored programme still needs identifying");
+  assert.deepEqual([asked.length, [...again.merge([]).showings.keys()].length], [3, 2]);
+
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 13 * 3600_000);
+  status = 429;
+  await again.refresh();
+  await again.refresh();
+  assert.equal(asked.length, 4, "a refusal is left alone for hours");
+  assert.deepEqual([again.list("")[1].stale, again.list("")[1].missing], [true, undefined]);
+  assert.equal(JSON.stringify(await again.showings("alpha", [])).includes("secret"), false);
 });

@@ -20,6 +20,7 @@
 //   PORT                 watchlist web UI port in --loop mode (default 8080; 0 = off)
 //   TMDB_API_KEY         optional TMDB key or read token for re-releases, film search and UK dates
 //   TMDB_CACHE_FILE      lookup cache (default tmdb-cache.json beside STATE_FILE)
+//   SHOWTIMES_API_TOKEN  showtimes-api.com token, for cinemas of type "showtimes" in CINEMAS_FILE
 //   MDBLIST_API_KEY      optional MDBList key, for IMDb, Rotten Tomatoes and Letterboxd scores (needs TMDB)
 //   RATINGS_CACHE_FILE   score cache (default ratings-cache.json beside STATE_FILE)
 //   CINEMAS_FILE         other local cinemas to show beside ODEON (default cinemas.json beside STATE_FILE)
@@ -147,7 +148,7 @@ if (!args.has("--loop")) {
   const popularity = port && opts.tmdb.enabled && !dryRun ? createPopularity(opts.tmdb, { log: opts.log }) : null;
   const cinemas = port && !dryRun ? await loadVenues(env.CINEMAS_FILE || join(dirname(opts.stateFile), "cinemas.json")) : null;
   const ignored = opts.ignore.map((p) => new RegExp(p, "i"));
-  const venues = cinemas && createVenues(cinemas, { log: opts.log, isEvent: (title) => ignored.some((re) => re.test(title)) });
+  const venues = cinemas && createVenues(cinemas, { log: opts.log, token: env.SHOWTIMES_API_TOKEN, cacheFile: join(dirname(opts.stateFile), "cinemas-cache.json"), isEvent: (title) => ignored.some((re) => re.test(title)) });
   if (env.NEARBY_CINEMAS) opts.log("NEARBY_CINEMAS is no longer used; list other cinemas in CINEMAS_FILE instead");
   if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,

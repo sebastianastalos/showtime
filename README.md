@@ -127,18 +127,25 @@ List them in `cinemas.json` beside `state.json`:
   cinema's id, found in the page's own requests to `/api/gatsby-source-boxofficeapi/`.
 - `spektrix`: a what's-on page with Spektrix booking buttons and seat counts.
 - `jacro`: a listing page made by the Jacro WordPress plugin. It gives no seat counts.
+- `showtimes`: [showtimes-api.com](https://showtimes-api.com), for a cinema whose own site
+  can't be read. Needs a free `SHOWTIMES_API_TOKEN`, and the cinema's id there as `site`
+  (listed by `GET /v5/cinemas?country=GB`). It says when a showing is sold out, but not how full
+  one is. The free plan allows 200 requests a week, so it's read about twice a day and
+  kept in `cinemas-cache.json` across restarts. One such cinema fits the allowance; two may not.
 
 `short` is the name used on small labels. `exclude` leaves out listings whose title
 matches, and `events` files them with opera and theatre broadcasts. A `logo` is
 an SVG, PNG or WebP in a `logos` folder beside the file, with a transparent
 background. `colours` gives the logo's own two, the mark then the background it sits
-on; without them it's drawn in the page's text colour. Set `wordmark` when the logo
+on. Give only the background for a logo of several colours, which is then drawn as it
+is. Without `colours` it's drawn in the page's text colour. Set `wordmark` when the logo
 already spells the name. If it's too long to read on a round map pin, `initial` is the
 share of its width its first letter takes (say `0.1`), and the pin shows that letter.
+`pin` is a separate logo file for the pin instead.
 Logos aren't included: they belong to the cinemas. A mistake in the file stops Showtime at startup with a message saying what
 to fix.
 
-Each cinema is read every two hours, and again when you open one of its films if the
+Each cinema's own site is read every two hours, and again when you open one of its films if the
 times are over 15 minutes old. An outage keeps the last times for up to 24 hours,
 and Settings shows when each cinema was last read. Check a cinema's terms before
 adding it.
@@ -234,6 +241,7 @@ profile) to be safe.
 | `CURL_BIN` | `curl` (`curl_chrome150` in the image) | curl used to fetch ODEON's guest token. Point it at a [curl-impersonate](https://github.com/lexiforest/curl-impersonate) wrapper where Cloudflare blocks plain curl. |
 | `TMDB_API_KEY` | none | TMDB API key or read access token, for re-release detection. |
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |
+| `SHOWTIMES_API_TOKEN` | none | showtimes-api.com token, for cinemas of type `showtimes`. |
 | `MDBLIST_API_KEY` | none | MDBList key, for review scores. Needs `TMDB_API_KEY` too. |
 | `RATINGS_CACHE_FILE` | `ratings-cache.json` beside `STATE_FILE` | Review score cache. |
 | `CINEMAS_FILE` | `cinemas.json` beside `STATE_FILE` | Other local cinemas to show, described under [Other cinemas](#other-cinemas). Without the file, Showtime shows ODEON alone. |

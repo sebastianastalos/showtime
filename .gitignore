@@ -11,5 +11,6 @@ tmdb-cache.json
 ratings-cache.json
 releases.jsonl
 cinemas.json
+cinemas-cache.json
 map.json
 logos/

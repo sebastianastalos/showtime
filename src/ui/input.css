@@ -353,7 +353,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 }
 .cin-logo::before {
   content: ""; width: calc(var(--area) * var(--w)); height: calc(var(--area) * var(--h));
-  background: var(--ink, currentColor); -webkit-mask: var(--logo) 0 0 / 100% 100% no-repeat; mask: var(--logo) 0 0 / 100% 100% no-repeat;
+  background: var(--fill, var(--ink, currentColor)); -webkit-mask: var(--mask, var(--logo)) 0 0 / 100% 100% no-repeat; mask: var(--mask, var(--logo)) 0 0 / 100% 100% no-repeat;
 }
 .cin-name { font-size: var(--fs-ui); font-weight: 600; }
 .cin-pop {
@@ -575,7 +575,7 @@ img.poster.is-loading { opacity: 0; }
   .fd-meter, .fd-meter i, .seat-meter, .seat-meter i { forced-color-adjust: none; }
   .st > i { forced-color-adjust: none; }
   .cin-logo, .badge { forced-color-adjust: none; }
-  .cin-logo::before { background: var(--ink, CanvasText); }
+  .cin-logo::before { background: var(--fill, var(--ink, CanvasText)); }
 }
 @media (max-width: 350px) {
   .masthead { column-gap: 8px; }

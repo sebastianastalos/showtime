@@ -39,7 +39,7 @@
 }
 .badge.on { border-color: var(--focus); box-shadow: 0 0 0 2px var(--focus), 0 2px 8px rgb(0 0 0 / 45%) !important; }
 .badge .cin-logo { min-height: 0; padding: 0; background: none; box-shadow: none; }
-.badge .cin-logo::before { width: var(--pw); height: var(--ph); -webkit-mask-size: auto 100%; mask-size: auto 100%; }
+.badge .cin-logo::before { width: var(--pw); height: var(--ph); background-size: auto 100%; -webkit-mask-size: auto 100%; mask-size: auto 100%; }
 .map .badge { border-color: #fff; }
 .map .badge.on { border-color: var(--focus); }
 
