@@ -196,7 +196,8 @@ The same round badge marks a cinema on the map and in the list, so one explains 
 other. The map uses the theme's own muted colours (`--m-*` in `places.css`); only the
 badges are bright. The wheel scrolls the page and zooms the map only with Ctrl; a
 vertical swipe is always the page's. The list does everything the map does, so the
-pins stay out of the tab order. Day tabs are the film page's. Today counts only films
+pins stay out of the tab order. Pins that would cover each other move just far enough
+apart, and settle on their real spots as you zoom in. Day tabs are the film page's. Today counts only films
 still to start.
 
 On the film page each cinema is a row: logo and access icons on the left, times on

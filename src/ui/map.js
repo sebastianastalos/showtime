@@ -12,6 +12,29 @@ export function project(map, [lat, lon]) {
   return { x: ((lon - west) / (east - west)) * w, y: ((mercator(north) - mercator(lat)) / (mercator(north) - mercator(south))) * h };
 }
 
+/**
+ * Moves points nearer than `gap` apart just enough to clear each other, evenly and along the
+ * line between them, so two cinemas on neighbouring streets both show from far out.
+ * @param {{x: number, y: number}[]} points
+ */
+export function spread(points, gap) {
+  const out = points.map(({ x, y }) => ({ x, y }));
+  for (let round = 0, touching = true; touching && round < 50; round++) {
+    touching = false;
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      const [a, b] = [out[i], out[j]];
+      const far = Math.hypot(b.x - a.x, b.y - a.y);
+      if (far >= gap - 0.5) continue;
+      touching = true;
+      const push = (gap - far) / 2;
+      const [dx, dy] = far ? [((b.x - a.x) / far) * push, ((b.y - a.y) / far) * push] : [push, 0];
+      a.x -= dx; a.y -= dy;
+      b.x += dx; b.y += dy;
+    }
+  }
+  return out;
+}
+
 // Name, and its width in pixels from furthest out to closest in.
 const ROADS = [["secondary", 0.6, 2.6], ["primary", 1.1, 4], ["trunk", 1.5, 4.6], ["motorway", 2.2, 5.4]];
 // By importance: weight, size, and the most metres a pixel may cover before it's left out.
@@ -89,17 +112,19 @@ export function createMap(box, map, places) {
     for (const [name, px] of shown) line(name, px + (name === "motorway" ? 2 : 1.4), "case");
     for (const [name, px] of shown) line(name, px, name);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    write(left, top, k, mpp);
+    // Spread around the map's own corner, not the view's, so dragging never shuffles them.
+    const spots = spread(pins.map((p) => ({ x: p.x * k, y: p.y * k })), PIN + 2).map(({ x, y }) => ({ x: left + x, y: top + y }));
+    write(left, top, k, mpp, spots);
 
-    for (const p of pins) p.el.style.transform = `translate(${left + p.x * k}px, ${top + p.y * k}px)`;
+    pins.forEach((p, i) => { p.el.style.transform = `translate(${spots[i].x}px, ${spots[i].y}px)`; });
     box.querySelector('[data-zoom="in"]').disabled = k >= max;
     box.querySelector('[data-zoom="out"]').disabled = k <= least() * 1.001;
   }
 
   // Labels and road numbers, the most important first, each only where there's room.
-  function write(left, top, k, mpp) {
+  function write(left, top, k, mpp, spots) {
     const half = PIN / 2 + 2;
-    const taken = pins.map((p) => [left + p.x * k - half, top + p.y * k - half, left + p.x * k + half, top + p.y * k + half]);
+    const taken = spots.map(({ x, y }) => [x - half, y - half, x + half, y + half]);
     taken.push([w - 60, 0, w, 104], [w - 190, h - 28, w, h]); // the zoom buttons and the credit
     const free = (r) => r[0] > 4 && r[1] > 4 && r[2] < w - 4 && r[3] < h - 4 && !taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
     ctx.textAlign = "center";
