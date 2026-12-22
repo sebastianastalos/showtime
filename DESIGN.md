@@ -85,8 +85,8 @@ announced through a permanent live region.
 ## Navigation and browsing
 
 Desktop uses a sticky header with the configured cinema, primary navigation,
-search, last check and settings. At 760px and below use a one-row header
-(name, check status, search), expandable search and persistent bottom
+search, last check, a light and dark switch, and settings. At 760px and below use a one-row header
+(name, check status, theme, search), expandable search and persistent bottom
 navigation. On phones only the filter row stays pinned under the header; the
 modes scroll away. On short landscape screens only the header stays sticky. A film
 opens in a full-screen dialog with its own Back control and booking bar.
@@ -122,7 +122,9 @@ splat under 60%, so the state never rests on colour alone. Show whichever scores
 exist; with none, leave the line out. List view puts them in a column on the right.
 
 Posters load at the size the screen needs. ODEON's comes first; TMDB's replaces one
-missing or under 300px wide.
+missing or under 300px wide. With neither, use the cinema's own poster, or its wide
+still cropped to 2:3. Showtime serves those itself (`/art/`), so the page loads
+pictures only from known hosts.
 
 Don't separate text with middle dots. Facts that read as a phrase use words or a
 comma ("12 films, 3 on sale"); separate facts on one line get a wide gap

@@ -5,7 +5,9 @@ const HOUR = 3_600_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // a programme page is a few hundred KB
 
 /** The response body as text, refusing one larger than `max` bytes. */
-export async function readCapped(response, max = MAX_BODY_BYTES) {
+export const readCapped = async (response, max = MAX_BODY_BYTES) => (await readBytes(response, max)).toString("utf8");
+
+export async function readBytes(response, max) {
   if (Number(response.headers.get("content-length")) > max) {
     await response.body?.cancel();
     throw new Error(`response larger than ${max} bytes`);
@@ -17,7 +19,7 @@ export async function readCapped(response, max = MAX_BODY_BYTES) {
     if (size > max) throw new Error(`response larger than ${max} bytes`);
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 export function feed(url, parse, { log = console.log, interval = 12 * HOUR } = {}) {

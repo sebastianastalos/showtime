@@ -33,8 +33,8 @@ async function folder(t, config = CONFIG) {
 const boxShow = (startsAt, id, { tags = [], rate = null } = {}) => ({
   startsAt, tags, screen: { name: "3" }, occupancy: { rate }, data: { ticketing: [{ urls: [`https://tickets.example/startticketing/1-${id}/seats`] }] },
 });
-const spektrix = (days) => days.map(([id, films]) => `<div id="${id}">` + films.map(([slug, title, ref, time, cert = "15"]) =>
-  `<a class="x" href="https://picture.example/films/${slug}">\n ${title}</a><button @click="$event.stopPropagation(), $dispatch('booking', { eventID: 'E1', instanceID: ${ref}, event: '${title}', certificate: '${cert}' })">\n${time}</button><i x-data="availabilityBadge('${ref}ABC')"></i>`).join("") + "</div>").join("");
+const spektrix = (days) => days.map(([id, films]) => `<div id="${id}">` + films.map(([slug, title, ref, time, cert = "15", still]) =>
+  `${still ? `<img class="x" src="${still}">` : ""}<a class="x" href="https://picture.example/films/${slug}">\n ${title}</a><button @click="$event.stopPropagation(), $dispatch('booking', { eventID: 'E1', instanceID: ${ref}, event: '${title}', certificate: '${cert}' })">\n${time}</button><i x-data="availabilityBadge('${ref}ABC')"></i>`).join("") + "</div>").join("");
 const jacro = (href, title, buttons) => `<h3><a href="${href}">${title}</a></h3><p>About it...</p><span class="certificate">PG</span> 100 mins ${buttons}`;
 
 test("cinemas come from a private file, and a mistake in it is reported", async (t) => {
@@ -91,6 +91,19 @@ test("the Boxoffice platform's schedule becomes films with formats, access and f
   assert.equal(b.soldOut, true);
 });
 
+test("a cinema's own poster is read from its programme", () => {
+  const [box] = parseBoxoffice({ 7: { a: [boxShow("2027-01-05T19:00:00", 11)] } }, [{ id: 7, title: "One", poster: "https://pictures.example/a.jpg" }]);
+  assert.equal(box.poster, "https://pictures.example/a.jpg");
+  for (const poster of [undefined, "http://pictures.example/a.jpg", "https://127.0.0.1/a.jpg", "https://localhost/a.jpg", "file:///a.jpg"]) {
+    assert.equal(parseBoxoffice({ 7: { a: [boxShow("2027-01-05T19:00:00", 11)] } }, [{ id: 7, title: "One", poster }])[0].poster, null);
+  }
+  const page = parseSpektrix(spektrix([["today", [["one", "One", 101, "18:15", "15", "https://pictures.example/It&#039;s.webp"], ["two", "Two", 102, "20:00"]]]]), { url: "https://picture.example/whats-on/", today: "2027-01-01" });
+  assert.deepEqual(page.map((f) => f.still), ["https://pictures.example/It's.webp", null]);
+  const button = '<a class="perfbtn" href="https://road.example/book/5">20:00</a>';
+  const road = parseJacro(`<a href="/one"> <img id="p" src="https://pictures.example/1.jpg"> </a>${jacro("/one", "One", `Today: ${button}`)}${jacro("/two", "Two", `Today: ${button}`)}`, { url: "https://road.example/", today: "2027-01-01" });
+  assert.deepEqual(road.map((f) => f.poster), ["https://pictures.example/1.jpg", null]);
+});
+
 test("a Spektrix listing gives each showing its own booking link and seat id", () => {
   const films = parseSpektrix(spektrix([
     ["today", [["one", "One", 101, "18:15"]]],
@@ -106,7 +119,7 @@ test("a Spektrix listing gives each showing its own booking link and seat id", (
 test("listing pages are parsed in linear time on crafted markup", () => {
   const n = 40_000;
   const crafted = ["<a ".repeat(n), "<a href=\"".repeat(n), "dispatch('booking', {".repeat(n), "dispatch('booking', { event: '".repeat(n), "<h3><a href=\"".repeat(n),
-    "<h3>".repeat(n), "Today".repeat(n), "<a class=\"perfbtn".repeat(n), "<span class=\"perfbtn ".repeat(n), "<div id=\"".repeat(n), "Mon 1".repeat(n)];
+    "<h3>".repeat(n), "Today".repeat(n), "<a class=\"perfbtn".repeat(n), "<span class=\"perfbtn ".repeat(n), "<div id=\"".repeat(n), "Mon 1".repeat(n), "<img ".repeat(n), "<img src=\"https:".repeat(n), `<a href="x">${" ".repeat(n)}`.repeat(3), "<a href=\"x\"> <img ".repeat(n)];
   for (const html of crafted) {
     for (const parse of [parseSpektrix, parseJacro]) {
       const start = performance.now();
@@ -122,6 +135,7 @@ test("titles match however a cinema writes them", () => {
   assert.equal(key("Baby Club: Big Film"), key("BIG FILM"));
   assert.equal(readTitle("Toddler Club: Big Film").kind, "Toddler club");
   assert.equal(readTitle("Big Film Pyjama Party").kind, "Pyjama party");
+  assert.deepEqual([readTitle("Throwback: Big Film").kind, key("Throwback: Big Film")], ["Throwback", key("Big Film")]);
   assert.equal(key("Big Film (4K Restoration)"), key("Big Film"));
   assert.equal(key("It's a Big Film"), key("Its A Big Film"));
   assert.equal(key("A Band Live Viewing"), key("A Band Live"));
@@ -148,6 +162,62 @@ test("each film appears once however many cinemas show it", () => {
   assert.deepEqual([little.title, little.releaseDate, little.synopsis, little.elsewhere], ["Little Film", "2027-01-04", "About it.", true]);
   assert.equal(remake.runtime, 85); // half an hour shorter: a different film with the same name
   assert.equal(local[0].elsewhere, undefined);
+});
+
+test("a film with a live show is the film, and two names for one film elsewhere join up", () => {
+  const local = [{ key: "the band + live show", title: "The Band + Live Show", runtime: 150 }];
+  const at = (ref) => [showing("2027-01-03T19:00:00+00:00", ref)];
+  const { elsewhere, showings } = mergeProgrammes(local, [
+    { id: "grand", films: [listing("The Band", at("g1"), { runtime: 105 }), listing("Old Film", at("g2"), { runtime: 100, still: "https://pictures.example/wide.jpg" })] },
+    { id: "road", films: [listing("Mr X's Old Film", at("r1"), { runtime: 101, poster: "https://pictures.example/tall.jpg" })] },
+  ], { now, about: new Map([["old film", { tmdbId: 5 }], ["mr x's old film", { tmdbId: 5 }]]) });
+  assert.deepEqual(showings.get(local[0].key).map((s) => s.id), ["grand:g1"]);
+  assert.deepEqual(elsewhere.map((f) => [f.title, f.art, "still" in f]), [["Old Film", "https://pictures.example/tall.jpg", false]]); // a poster beats a still
+  assert.equal(showings.get("old film").length, 2);
+});
+
+test("a film nobody else has a poster for shows the cinema's own, through this server", async (t) => {
+  const file = await folder(t, { cinemas: [CONFIG.cinemas[0]] });
+  const lines = [];
+  const venues = createVenues(await loadVenues(file), { log: (m) => lines.push(m) });
+  const realFetch = globalThis.fetch;
+  const year = new Date().getUTCFullYear() + 1;
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40)]);
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input);
+    if (url.hostname === "127.0.0.1") return realFetch(input, options);
+    if (url.hostname === "pictures.example") {
+      asked.push(url.pathname);
+      assert.equal(options.redirect, "error");
+      return new Response(url.pathname === "/page.jpg" ? "<script>alert(1)</script>" : jpeg, { headers: { "content-type": "text/html" } });
+    }
+    const day = (id) => ({ a: [boxShow(`${year}-06-05T19:00:00`, id)] });
+    if (url.pathname.endsWith("/schedule")) return Response.json({ X1: { schedule: { 7: day(11), 8: day(12), 9: day(13) } } });
+    return Response.json([{ id: 7, title: "Alpha", poster: "https://pictures.example/alpha.jpg" }, { id: 8, title: "Beta", poster: "https://pictures.example/beta.jpg" }, { id: 9, title: "Gamma", poster: "https://pictures.example/page.jpg" }]);
+  });
+  await venues.refresh();
+  const tmdb = { annotate: async (films) => { for (const f of films) Object.assign(f, f.title === "Beta" && { tmdbPoster: "/b.jpg", tmdbId: 2 }); return { lookups: 0 }; } };
+  await venues.identify(tmdb, []);
+  await venues.identify(tmdb, [{ key: "beta two", title: "Beta Two", tmdbId: 2 }]);
+  assert.equal(venues.merge([{ key: "beta two", title: "Beta Two", tmdbId: 2 }]).elsewhere.length, 2, "a film joined through TMDB stays joined");
+  const server = startServer({ port: 0, settingsFile: join(file, "..", "settings.json"), status: () => ({ snapshot: { films: [], dates: new Map() } }), log, venues });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const get = (path) => realFetch(`http://127.0.0.1:${server.address().port}${path}`);
+  const { films } = await (await get("/api/films")).json();
+  const art = Object.fromEntries(films.map((f) => [f.title, f.art]));
+  assert.match(art.Alpha, /^\/art\/[0-9a-f]{20}$/);
+  assert.equal(art.Beta, undefined); // TMDB has one
+  assert.equal(JSON.stringify(films).includes("pictures.example"), false);
+  for (let i = 0; i < 2; i++) {
+    const res = await get(art.Alpha);
+    assert.deepEqual([res.status, res.headers.get("content-type"), (await res.arrayBuffer()).byteLength], [200, "image/jpeg", jpeg.length]);
+  }
+  assert.equal((await get(art.Gamma)).status, 404); // not a picture, whatever its name says
+  assert.equal((await get("/art/0123456789abcdef0123")).status, 404);
+  assert.deepEqual(asked, ["/alpha.jpg", "/page.jpg"]);
+  assert.deepEqual(lines, ["a cinema's poster couldn't be read: not a picture"]);
 });
 
 test("showings join ODEON's days, and a night showing stays on the evening it belongs to", () => {

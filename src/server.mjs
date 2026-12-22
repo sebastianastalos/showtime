@@ -262,6 +262,13 @@ export function startServer({
         return send(200, logo.body, logo.type, "no-cache", { etag: true });
       }
 
+      // A cinema's own poster, for a film nobody else has one for. The address names the picture.
+      if (req.method === "GET" && pathname.startsWith("/art/")) {
+        const picture = await venues?.art(pathname.slice(5));
+        if (!picture) return send(404, { error: "Not found" });
+        return send(200, picture.body, picture.type, "public, max-age=604800");
+      }
+
       if (req.method === "GET" && pathname === "/map.json") {
         if (!venues?.map) return send(404, { error: "Not found" });
         return send(200, venues.map, "application/json; charset=utf-8", "no-cache", { etag: true });

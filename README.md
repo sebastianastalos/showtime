@@ -87,13 +87,13 @@ star and every other alert stay. Marks are saved in `settings.json` with the
 watchlist. Starred films whose run ended a week or more ago move to a
 collapsed Past group on Favourites by themselves, and come back with a new run.
 
-Settings saves theme, motion, poster size, opening period and layout on this
-device. Alert preferences and the watchlist stay on the server. You can
+The button at the top right switches between light and dark. Settings saves theme,
+motion, poster size, opening period and layout on this device. Alert preferences and the watchlist stay on the server. You can
 download a JSON copy of your favourites from Settings.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
-came out, and can filter to just those. It also fills in posters ODEON lacks. Lookups are cached in `tmdb-cache.json`
+came out, and can filter to just those. It also fills in posters ODEON lacks; a film with neither uses the poster of a cinema showing it. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key, local listings, stars and booking alerts still work.
 
 ### Other cinemas

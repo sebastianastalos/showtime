@@ -81,10 +81,10 @@ test("next showings skip started ones and move to the next listed day", () => {
 
 test("posters are asked for at the size the screen needs", () => {
   const f = { poster: "https://odeon.example/P/1?width=300", tmdbPoster: "/a.jpg" };
-  assert.deepEqual(posterUrls(f, 200, 1), { odeon: "https://odeon.example/P/1?width=300", tmdb: "https://image.tmdb.org/t/p/w342/a.jpg" });
-  assert.deepEqual(posterUrls(f, 200, 2), { odeon: "https://odeon.example/P/1?width=500", tmdb: "https://image.tmdb.org/t/p/w500/a.jpg" });
-  assert.deepEqual(posterUrls(f, 300, 4), { odeon: "https://odeon.example/P/1?width=1000", tmdb: "https://image.tmdb.org/t/p/w780/a.jpg" });
-  assert.deepEqual(posterUrls({}, 200, 1), { odeon: null, tmdb: null });
+  assert.deepEqual(posterUrls(f, 200, 1), { odeon: "https://odeon.example/P/1?width=300", tmdb: "https://image.tmdb.org/t/p/w342/a.jpg", own: null });
+  assert.deepEqual(posterUrls(f, 200, 2), { odeon: "https://odeon.example/P/1?width=500", tmdb: "https://image.tmdb.org/t/p/w500/a.jpg", own: null });
+  assert.deepEqual(posterUrls(f, 300, 4), { odeon: "https://odeon.example/P/1?width=1000", tmdb: "https://image.tmdb.org/t/p/w780/a.jpg", own: null });
+  assert.deepEqual(posterUrls({ art: "/art/1" }, 200, 1), { odeon: null, tmdb: null, own: "/art/1" });
 });
 
 test("choosing cinemas narrows a film to where and when it is on there", () => {

@@ -37,7 +37,9 @@ const searchChanged = (title) => searchText(baseTitle(title)) !== searchText(tit
 
 // Other cinemas give no year either, and they show far more old films than ODEON does.
 // These settle which of several films with one name is meant.
+const ELSEWHERE_VERSION = 2; // raise it when the rules below change, to look those films up again
 const FAMOUS_VOTES = 1000;
+const KNOWN_VOTES = 100; // enough when the running time agrees too
 const unheardOf = (r) => r.votes < 10 && r.popularity < 2;
 
 export class Tmdb {
@@ -84,8 +86,27 @@ export class Tmdb {
       .map((r) => ({ id: r.id, year: Number(r.release_date.slice(0, 4)), popularity: r.popularity ?? 0, votes: r.vote_count ?? 0, poster: r.poster_path ?? null, language: r.original_language ?? null }));
   }
 
-  /** @param {{elsewhere?: boolean}} [o]  elsewhere: another cinema's listing, so perhaps an old film */
-  async lookup(title, odeonYear, { elsewhere = false } = {}) {
+  /**
+   * The older film a cinema means, when the new one with its name is nothing like as long.
+   * Two versions of the same length are told apart by the cinema's certificate.
+   */
+  async byRuntime(current, older, runtime, certificate) {
+    const about = async (r) => {
+      const d = await this.get(`movie/${r.id}`, { append_to_response: "release_dates" });
+      const uk = d.release_dates?.results?.find((c) => c.iso_3166_1 === "GB")?.release_dates ?? [];
+      return { ...r, runtime: d.runtime, certificates: uk.map((c) => c.certification).filter(Boolean) };
+    };
+    const now = await about(current);
+    if (!now.runtime || Math.abs(now.runtime - runtime) <= 20) return null;
+    const fits = (await Promise.all(older.slice(0, 4).map(about))).filter((r) => r.runtime && Math.abs(r.runtime - runtime) <= 10);
+    return fits.find((r) => certificate && r.certificates.includes(certificate)) ?? fits[0] ?? null;
+  }
+
+  /**
+   * @param {{elsewhere?: boolean, runtime?: number|null, certificate?: string|null}} [o]
+   *   elsewhere: another cinema's listing, so perhaps an old film
+   */
+  async lookup(title, odeonYear, { elsewhere = false, runtime = null, certificate = null } = {}) {
     const { search, anniversary } = parseTitle(title);
     let exact = await this.named(search, elsewhere ? odeonYear : null);
     if (!exact.length && elsewhere) {
@@ -114,11 +135,13 @@ export class Tmdb {
     }
     // A same-titled film released around ODEON's date is the new film itself (or a remake).
     const current = exact.find((r) => r.year === odeonYear) ?? exact.find((r) => Math.abs(r.year - odeonYear) === 1);
-    const famous = elsewhere && current && unheardOf(current) && exact.find((r) => r.year <= odeonYear - RE_RELEASE_YEARS && r.votes >= FAMOUS_VOTES);
+    const older = exact.filter((r) => r.year <= odeonYear - RE_RELEASE_YEARS && r.votes >= KNOWN_VOTES);
+    const famous = elsewhere && current && unheardOf(current) && older.length &&
+      (older.find((r) => r.votes >= FAMOUS_VOTES) ?? (runtime && await this.byRuntime(current, older, runtime, certificate)));
     if (famous) return { originalYear: famous.year, poster: famous.poster, tmdbId: famous.id, language: famous.language };
     if (current) return { originalYear: odeonYear, poster: current.poster, tmdbId: current.id, language: current.language };
-    const older = exact.find((r) => r.year <= odeonYear - 2);
-    return { originalYear: older?.year ?? null, poster: older?.poster ?? null, tmdbId: older?.id ?? null, language: older?.language ?? null };
+    const last = exact.find((r) => r.year <= odeonYear - 2);
+    return { originalYear: last?.year ?? null, poster: last?.poster ?? null, tmdbId: last?.id ?? null, language: last?.language ?? null };
   }
 
   /**
@@ -141,12 +164,13 @@ export class Tmdb {
       let hit = cache[id];
       const stale =
         (hit && hit.tmdbId == null && Date.now() - Date.parse(hit.at) > RETRY_MISSES_AFTER_DAYS * 864e5) ||
-        (hit && !("language" in hit)); // cached before posters, ids and languages were kept
+        (hit && !("language" in hit)) || // cached before posters, ids and languages were kept
+        (hit && f.elsewhere && hit.v !== ELSEWHERE_VERSION); // the old answer stands until it's looked up again
 
       if (this.enabled && !failed && (!hit || stale) && lookups < budget) {
         try {
           lookups++;
-          hit = { ...(await this.lookup(f.title, odeonYear, { elsewhere: Boolean(f.elsewhere) })), at: new Date().toISOString() };
+          hit = { ...(await this.lookup(f.title, odeonYear, { elsewhere: Boolean(f.elsewhere), runtime: f.runtime, certificate: f.certificate })), at: new Date().toISOString(), ...(f.elsewhere && { v: ELSEWHERE_VERSION }) };
           if (!dryRun) {
             cache[id] = hit;
             dirty = true;

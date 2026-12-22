@@ -9,10 +9,11 @@
 //
 // None of this can affect alerts: they come from check.mjs, which only knows ODEON.
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { businessDate, londonDate } from "./dates.mjs";
-import { plain, readCapped, titleKey } from "./sources.mjs";
+import { plain, readBytes, readCapped, titleKey } from "./sources.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { baseTitle, filmKey } from "./titles.mjs";
 
@@ -39,6 +40,16 @@ const isHttp = (url) => {
     return ["http:", "https:"].includes(new URL(url).protocol);
   } catch {
     return false;
+  }
+};
+
+// A picture's address on a cinema's page: https, at a named host.
+const picture = (url) => {
+  try {
+    const { protocol, hostname, href } = new URL(url);
+    return protocol === "https:" && /\.[a-z]{2,}$/i.test(hostname) ? href : null;
+  } catch {
+    return null;
   }
 };
 
@@ -165,7 +176,8 @@ export function londonTime(local) {
 // ---------- reading each kind of site ----------
 // Every parser returns [{title, url, certificate, runtime, synopsis, showings}], where a showing
 // is {ref, startsAt, screen, format, kinds, features, soldOut, bookUrl, pct?}. `ref` is the
-// cinema's own id for it. pct is how full it is, null when the cinema doesn't say.
+// cinema's own id for it. pct is how full it is, null when the cinema doesn't say. A film may
+// also have a `poster`, or a wide `still` where the cinema has no posters.
 
 const BOX_FORMATS = [
   [/imax/i, "IMAX"], [/dolbycinema/i, "Dolby Cinema"], [/infinityvision/i, "Infinity Vision"], [/screenx/i, "ScreenX"],
@@ -197,7 +209,7 @@ export function parseBoxoffice(schedule, movies) {
     return showings.length ? [{
       title: plain(movie.title), url: null, certificate: movie.certificate || null,
       runtime: movie.runtime ? Math.round(movie.runtime / 60) : null, // the feed gives seconds
-      synopsis: movie.synopsis ? plain(movie.synopsis) : "", showings,
+      synopsis: movie.synopsis ? plain(movie.synopsis) : "", poster: picture(movie.poster), showings,
     }] : [];
   });
 }
@@ -207,19 +219,26 @@ const film = (films, title, extra) => {
   return films.get(title);
 };
 
-// One left-to-right pass: a date heading, a film's link, then its booking buttons and, after
+// One left-to-right pass: a date heading, a film's picture and link, then its booking buttons and, after
 // each button, the id its seat count goes by. Every repeated class stops at the next < or {.
-const SPEKTRIX = /<div id="(today|tomorrow|[a-z]{3}-\d{1,2}-[a-z]{3})"|<a\b[^<>]*href="([^"<>]+)"[^<>]*>\s*[^<\s]|dispatch\('booking',\s*\{([^{}]*)\}\)">\s*(\d{1,2}:\d\d)|availabilityBadge\('(\w+)'\)/g;
+const SPEKTRIX = /<div id="(today|tomorrow|[a-z]{3}-\d{1,2}-[a-z]{3})"|<a\b[^<>]*href="([^"<>]+)"[^<>]*>\s*[^<\s]|dispatch\('booking',\s*\{([^{}]*)\}\)">\s*(\d{1,2}:\d\d)|availabilityBadge\('(\w+)'\)|<img\b[^<>]*?\ssrc="(https:[^"<>]+)"/g;
 export function parseSpektrix(html, { url, today }) {
   const films = new Map();
   let date = null;
   let link = null;
   let last = null;
-  for (const [, heading, href, booking, time, badge] of html.matchAll(SPEKTRIX)) {
+  let image = null;
+  let still = null;
+  for (const [, heading, href, booking, time, badge, src] of html.matchAll(SPEKTRIX)) {
     if (heading) {
       date = heading === "today" ? today : heading === "tomorrow" ? nextDay(today) : dateFor(.../** @type {[string,string,string]} */ (heading.split("-")), today);
     } else if (href) {
-      if (!href.startsWith("#")) link = href;
+      if (href.startsWith("#")) continue;
+      link = href;
+      still = image && picture(plain(image));
+      image = null;
+    } else if (src) {
+      image = src;
     } else if (booking) {
       last = null;
       const ref = booking.match(/instanceID:\s*(\d+)/)?.[1];
@@ -232,15 +251,17 @@ export function parseSpektrix(html, { url, today }) {
       if (page) page.hash = ref; // the site opens that showing's booking panel from the hash
       const cert = booking.match(/certificate:\s*'([^'\\]*)'/)?.[1];
       last = { ref, startsAt, screen: null, format: "Standard", kinds: [], features: [], soldOut: false, bookUrl: (page ?? new URL(url)).href, pct: null };
-      film(films, title, { url: page ? page.href.replace(/#.*$/, "") : null, certificate: cert || null }).showings.push(last);
+      film(films, title, { url: page ? page.href.replace(/#.*$/, "") : null, certificate: cert || null, still }).showings.push(last);
     } else if (badge && last && badge.startsWith(last.ref)) last.seatRef = badge;
   }
   return [...films.values()];
 }
 
 const JACRO = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s(\d{1,2})<sup>[a-z]{2}<\/sup>\s([A-Z][a-z]{2})|\b(Today|Tomorrow)\b[^<>]{0,20}:|<a class="perfbtn[^"<>]*"[^<>]*href="([^"<>]+)"[^<>]*>\s*(\d{1,2}:\d\d)|<span class="perfbtn[^"<>]*soldout[^"<>]*">\s*(\d{1,2}:\d\d)/g;
+const POSTER_LINK = /<a\b[^<>]*href="([^"<>]+)"[^<>]*>\s*<img\b[^<>]*?\ssrc="(https:[^"<>]+)"/g;
 export function parseJacro(html, { url, today }) {
   const films = new Map();
+  const posters = new Map([...html.matchAll(POSTER_LINK)].map(([, href, src]) => [href, src])); // each links to its film
   for (const block of html.split(/<h3\b/i).slice(1)) {
     const head = block.match(/^[^<>]*>\s*<a\b[^<>]*href="([^"<>]+)"[^<>]*>([^<]+)/i);
     const title = head && plain(head[2]);
@@ -265,6 +286,7 @@ export function parseJacro(html, { url, today }) {
       certificate: plain(block.match(/class="certificate">([^<]{1,12})</)?.[1] ?? "") || null,
       runtime: Number(block.match(/(\d{2,3}) mins\b/)?.[1]) || null,
       synopsis: plain(block.match(/<\/h3>\s*<p>([^<]*)/)?.[1] ?? "").replace(/\s*\.{3}$/, "…"),
+      poster: picture(plain(posters.get(head[1]) ?? "")),
     });
     for (const s of showings) if (!entry.showings.some((x) => x.ref === s.ref)) entry.showings.push(s);
   }
@@ -285,6 +307,7 @@ const EVENT = /^(?:andré rieu|bolshoi|.*\bin concert\b)|\b(?:live viewing|maast
 const CLUBS = [
   [/^(toddler club|baby club|kids'? club|silver screen|parent (?:and|&) baby)\s*:\s*/i, (m) => m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()],
   [/^members['’]? ?previews?\s*:\s*/i, () => "Members’ preview"],
+  [/^throwback\s*:\s*/i, () => "Throwback"],
   [/\s+pyjama party$/i, () => "Pyjama party"],
   [/\s*[-–:]\s*(?:sensory friendly|relaxed|autism friendly)(?: screenings?)?$/i, () => "Relaxed"],
 ];
@@ -311,6 +334,9 @@ export function readTitle(raw) {
 }
 
 const runtimeClash = (a, b) => Boolean(a && b && Math.abs(a - b) > RUNTIME_GUARD_MIN);
+// "Film + Live Show" runs longer than another cinema's plain "Film", and is still that film.
+const withExtras = (a, b) => /\s\+\s/.test(a.title) && a.runtime > b.runtime;
+const sameLength = (a, b) => !runtimeClash(a.runtime, b.runtime) || withExtras(a, b) || withExtras(b, a);
 
 /**
  * Puts every cinema's programme together. Each ODEON film takes the matching showings
@@ -339,7 +365,7 @@ export function mergeProgrammes(local, programmes, { now = Date.now(), about = n
       if (!key) continue;
       const coming = entry.showings.filter((s) => Date.parse(s.startsAt) > now);
       if (!coming.length) continue;
-      const fits = (f) => event || !runtimeClash(f.runtime, entry.runtime);
+      const fits = (f) => event || sameLength(f, entry);
       const same = byKey.get(key) ?? [];
       // The plain listing first, not an "Early Access" or subtitled copy of it.
       let home = same.find((f) => f.key === filmKey(title) && fits(f)) ?? same.find(fits);
@@ -350,7 +376,7 @@ export function mergeProgrammes(local, programmes, { now = Date.now(), about = n
         id = home?.key ?? filmKey(title) + (same.length + named.length ? ` #${same.length + named.length + 1}` : ""); // a remake, say
         const info = about.get(id);
         if (!home && info?.tmdbId && byTmdb.has(info.tmdbId) && fits(byTmdb.get(info.tmdbId))) {
-          home = byTmdb.get(info.tmdbId); // ODEON has it under another name
+          home = byTmdb.get(info.tmdbId); // ODEON or another cinema has it under another name
           id = home.key;
         }
       }
@@ -362,9 +388,12 @@ export function mergeProgrammes(local, programmes, { now = Date.now(), about = n
         };
         elsewhere.set(id, home);
         sameElsewhere(key).push(home);
+        if (home.tmdbId && !byTmdb.has(home.tmdbId)) byTmdb.set(home.tmdbId, home);
       }
       if (home.elsewhere) {
         for (const k of ["runtime", "certificate", "url"]) home[k] ??= entry[k];
+        home.art ??= entry.poster;
+        home.still ??= entry.still;
         if (!home.event && entry.event) home.event = true;
         if ((entry.synopsis?.length ?? 0) > home.synopsis.length) home.synopsis = entry.synopsis;
       }
@@ -373,7 +402,11 @@ export function mergeProgrammes(local, programmes, { now = Date.now(), about = n
     }
   }
   for (const list of showings.values()) list.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-  for (const [key, f] of elsewhere) f.releaseDate = showings.get(key)[0].startsAt.slice(0, 10); // no UK release here: its first showing
+  for (const [key, { still, ...f }] of elsewhere) {
+    f.releaseDate = showings.get(key)[0].startsAt.slice(0, 10); // no UK release here: its first showing
+    f.art ??= still;
+    elsewhere.set(key, f);
+  }
   return { elsewhere: [...elsewhere.values()], showings };
 }
 const known = (info) => (info ? { reRelease: info.reRelease, originalYear: info.originalYear, tmdbPoster: info.tmdbPoster, tmdbId: info.tmdbId, language: info.language } : {});
@@ -451,6 +484,27 @@ async function getText(url, headers) {
 }
 const getJson = async (url, headers) => JSON.parse(await getText(url, headers));
 
+const PICTURE_BYTES = 2 * 1024 * 1024;
+const MAX_PICTURES = 40; // held in memory
+const pictureId = (url) => createHash("sha1").update(url).digest("hex").slice(0, 20);
+/** What the file really is, whatever its server calls it. */
+function pictureType(b) {
+  if (b.readUIntBE(0, 3) === 0xffd8ff) return "image/jpeg";
+  if (b.toString("latin1", 1, 4) === "PNG") return "image/png";
+  if (b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  throw new Error("not a picture");
+}
+async function readPicture(url) {
+  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(TIMEOUT) });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const body = await readBytes(res, PICTURE_BYTES);
+  if (body.length < 12) throw new Error("not a picture");
+  return { type: pictureType(body), body };
+}
+
 const MOVIE_BATCH = 50; // as many as the platform's own pages ask for at once
 async function readBoxoffice(venue, memory) {
   const from = londonDate();
@@ -467,7 +521,7 @@ async function readBoxoffice(venue, memory) {
   for (let i = 0; i < missing.length; i += MOVIE_BATCH) {
     const params = new URLSearchParams([["basic", "false"], ["castingLimit", "3"], ...missing.slice(i, i + MOVIE_BATCH).map((id) => ["ids", id])]);
     for (const m of await getJson(new URL(`movies?${params}`, api))) {
-      movies.set(String(m.id), { id: m.id, title: m.title, certificate: m.certificate, runtime: m.runtime, synopsis: m.synopsis });
+      movies.set(String(m.id), { id: m.id, title: m.title, certificate: m.certificate, runtime: m.runtime, synopsis: m.synopsis, poster: m.poster });
     }
   }
   for (const id of movies.keys()) if (!ids.includes(id)) movies.delete(id);
@@ -614,12 +668,50 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     })());
   }
 
-  const merge = (local) => mergeProgrammes(local, sources.map((s) => ({ id: s.venue.id, films: s.films })), { about, isEvent });
+  const combine = (local, known) => mergeProgrammes(local, sources.map((s) => ({ id: s.venue.id, films: s.films })), { about: known, isEvent });
+
+  // A film neither ODEON nor TMDB has a poster for uses the cinema's own. The page asks this
+  // server for it, so only addresses found in a programme are ever fetched, each once.
+  const pictures = new Map(); // id -> its address
+  const held = new Map(); // id -> {until, read}, least recently used first
+  function merge(local) {
+    const merged = combine(local, about);
+    for (const f of merged.elsewhere) {
+      const from = f.tmdbPoster ? null : f.art;
+      delete f.art;
+      if (!from) continue;
+      const id = pictureId(from);
+      pictures.delete(id);
+      pictures.set(id, from);
+      if (pictures.size > 500) pictures.delete(pictures.keys().next().value);
+      f.art = `/art/${id}`;
+    }
+    return merged;
+  }
+  /** One of those pictures as {type, body}, or null. */
+  async function art(id) {
+    const url = pictures.get(id);
+    if (!url) return null;
+    let hit = held.get(id);
+    if (!hit || Date.now() > hit.until) {
+      hit = { until: Infinity, read: null };
+      hit.read = readPicture(url).catch((err) => {
+        log(`a cinema's poster couldn't be read: ${err.message}`);
+        hit.until = Date.now() + RETRY_AFTER;
+        return null;
+      });
+    }
+    held.delete(id);
+    held.set(id, hit);
+    if (held.size > MAX_PICTURES) held.delete(held.keys().next().value);
+    return hit.read;
+  }
 
   return {
     logos,
     map,
     merge,
+    art,
     /** For the page: every cinema in order, ODEON first. */
     list: (cinema) => [
       { ...main, full: cinema },
@@ -633,7 +725,8 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     },
     /** Asks TMDB about films ODEON doesn't have: posters, original years and languages. True while some may be left. */
     async identify(tmdb, local) {
-      const films = merge(local ?? []).elsewhere.filter((f) => !f.event);
+      // Before anything is joined by what TMDB said last time, or the next look would forget it.
+      const films = combine(local ?? [], new Map()).elsewhere.filter((f) => !f.event);
       const { lookups, failed } = await tmdb.annotate(films);
       about.clear();
       for (const f of films) about.set(f.key, known(f));

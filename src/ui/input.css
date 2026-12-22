@@ -326,6 +326,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 #sync.stale::before { background: var(--warn); }
 .icon-control:not(.hidden) { display: grid; place-items: center; width: 40px; height: 40px; flex: none; position: relative; border-radius: var(--r-md); color: var(--text-2); }
 .icon-control:hover, .icon-control[aria-current] { background: var(--hover); }
+#flip-theme + .icon-control { margin-left: calc(4px - clamp(14px, 2vw, 28px)); } /* a pair, closer than the rest */
 #health-dot { position: absolute; right: 0; top: 0; }
 .cinema-btn:hover, .site-nav button:hover, .icon-control:hover { color: var(--text); }
 @media (width > 760px) {
@@ -339,6 +340,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 }
 @media (width > 760px) and (width < 880px) {
   .masthead { gap: 12px; }
+  #flip-theme + .icon-control { margin-left: -8px; }
   .site-nav { gap: 12px; }
   #search-box { width: 150px; }
 }
@@ -511,12 +513,13 @@ img.poster.is-loading { opacity: 0; }
   body { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: 84px; }
   .wide, #slash-hint, #fav-count, #toggle-search[aria-expanded="false"] + #search-box { display: none !important; }
-  /* One row: name, check status, search. Search opens a second row. */
-  .masthead { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; gap: 0 12px; min-height: 60px; padding-block: 8px; }
+  /* One row: name, check status, theme, search. Search opens a second row. */
+  .masthead { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px 44px; gap: 0 4px; min-height: 60px; padding-block: 8px; }
   .wordmark { min-height: 44px; text-align: left; }
   #sync { grid-area: 1 / 2; justify-self: stretch; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
   #sync:not(:empty)::before { display: inline-block; margin-right: 6px; vertical-align: middle; }
-  #toggle-search { grid-area: 1 / 3; height: 44px; width: 44px; }
+  #flip-theme { grid-area: 1 / 3; width: 44px; height: 44px; }
+  #toggle-search { grid-area: 1 / 4; height: 44px; width: 44px; }
   #search-box { grid-column: 1 / -1; width: 100%; margin-top: 8px; }
   #q { min-height: 44px; font-size: 1rem; }
   #clear-q { width: 44px; height: 44px; }
@@ -578,7 +581,7 @@ img.poster.is-loading { opacity: 0; }
   .cin-logo::before { background: var(--fill, var(--ink, CanvasText)); }
 }
 @media (max-width: 350px) {
-  .masthead { column-gap: 8px; }
+  #sync:not(.stale) { display: none; } /* no room for the time */
   .wordmark { gap: 6px; }
   .wordmark img { width: 24px; height: 24px; }
 }

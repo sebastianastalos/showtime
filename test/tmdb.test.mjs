@@ -54,6 +54,31 @@ test("another cinema's old film isn't mistaken for an unknown new one with its n
   assert.equal(coast.tmdbId, 4);
 });
 
+test("the running time and certificate say which old film another cinema means", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  const details = { 1: [137, "12A"], 2: [135, "U"], 3: [9, null], 4: [90, "U"] };
+  let asked = 0;
+  tmdb.get = async (path) => {
+    if (path === "search/movie") return { results: [
+      { id: 1, title: "King Bran", release_date: "1989-06-01", vote_count: 436 }, { id: 2, title: "King Bran", release_date: "1944-06-01", vote_count: 142 },
+      { id: 4, title: "King Bran", release_date: "1979-06-01", vote_count: 120 }, { id: 3, title: "King Bran", release_date: "2026-11-09", vote_count: 0, popularity: 0.2 },
+    ] };
+    asked++;
+    const [runtime, certification] = details[path.split("/")[1]];
+    return { runtime, release_dates: { results: [{ iso_3166_1: "GB", release_dates: [{ certification }] }] } };
+  };
+  const listed = (runtime, certificate) => ({ key: `king bran ${runtime} ${certificate}`, title: "King Bran", releaseDate: "2027-01-20", elsewhere: true, runtime, certificate });
+  const films = [listed(137, "U"), listed(137, null), listed(10, "U"), listed(null, "U")];
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => f.tmdbId), [2, 1, 3, 3]);
+  // An answer kept from before this was checked is looked up again, once.
+  asked = 0;
+  for (const hit of Object.values(tmdb.cache)) delete hit.v;
+  await tmdb.annotate([listed(137, "U")]);
+  await tmdb.annotate([listed(137, "U")]);
+  assert.equal(asked, 4);
+});
+
 test("another cinema's way of writing a title is tried when the usual search finds nothing", async (t) => {
   const tmdb = await tmdbWith(t, []);
   const asked = [];

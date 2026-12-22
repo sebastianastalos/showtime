@@ -328,8 +328,8 @@ const SMALL_POSTER = 300;
 const smallPosters = new Set(); // ODEON poster addresses, without the query
 const posterId = (url) => url.split("?")[0];
 function posterSources(f, css) {
-  const { odeon, tmdb } = posterUrls(f, css, window.devicePixelRatio || 1);
-  const [src, fallback] = odeon && tmdb && smallPosters.has(posterId(odeon)) ? [tmdb, odeon] : [odeon ?? tmdb, odeon && tmdb];
+  const { odeon, tmdb, own } = posterUrls(f, css, window.devicePixelRatio || 1);
+  const [src, fallback] = odeon && tmdb && smallPosters.has(posterId(odeon)) ? [tmdb, odeon] : [odeon ?? tmdb ?? own, odeon && tmdb];
   return { src, backup: fallback ? ` data-fallback="${esc(fallback)}"` : "" };
 }
 const LARGE_ART = new Set(["rounded-field"]); // cards; everything else is a thumbnail
@@ -1332,7 +1332,7 @@ function filmArt(f) {
   if (!src) return `<span class="fd-art fd-art-none" aria-hidden="true"><span>No artwork yet</span><b>${esc(displayTitle(f.title))}</b></span>`;
   return `<img class="poster fd-art" src="${esc(src)}" alt="" decoding="async" data-initial="${esc(initial(f))}"${backup}>`;
 }
-const artSrc = (f) => f.poster || (f.tmdbPoster && `https://image.tmdb.org/t/p/w342${f.tmdbPoster}`) || "";
+const artSrc = (f) => f.poster || (f.tmdbPoster && `https://image.tmdb.org/t/p/w342${f.tmdbPoster}`) || f.art || "";
 
 function calendarButton(showing = false) {
   const label = showing ? "Add to calendar" : "Add release date to calendar";
@@ -2254,6 +2254,10 @@ function applyPreferences() {
   root.classList.toggle("black", theme === "black");
   root.classList.toggle("reduce", reduce);
   root.dataset.density = density;
+  const other = `Use ${light ? "dark" : "light"} theme`;
+  $("#flip-theme").setAttribute("aria-label", other);
+  $("#flip-theme").title = other;
+  $("#flip-theme use").setAttribute("href", light ? "#i-moon" : "#i-sun");
   // Two theme-color tags follow the system; a chosen theme sets both.
   for (const meta of $$('meta[name="theme-color"]')) {
     const system = meta.media.includes("light") ? BAR.light : BAR.dark;
@@ -2279,6 +2283,19 @@ for (const key of Object.keys(preferences)) {
 }
 try { state.popular = localStorage.getItem("showtime.popular") === "true"; } catch {}
 systemLight.addEventListener("change", applyPreferences);
+// The button at the top goes between light and whichever dark theme was last in use.
+let darkTheme = "dark";
+try { if (localStorage.getItem("showtime.dark") === "black") darkTheme = "black"; } catch {}
+if (preferences.theme === "black") darkTheme = "black";
+$("#flip-theme").addEventListener("click", () => {
+  const light = document.documentElement.dataset.theme === "guide-light";
+  if (!light) {
+    darkTheme = preferences.theme === "black" ? "black" : "dark";
+    try { localStorage.setItem("showtime.dark", darkTheme); } catch {}
+  }
+  $("#theme").value = light ? darkTheme : "light";
+  savePreference("theme", $("#theme").value);
+});
 applyPreferences();
 
 $("#export").addEventListener("click", () => {
