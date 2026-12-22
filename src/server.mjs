@@ -253,7 +253,7 @@ export function startServer({
 
       // Each logo's shape, as classes, because the CSP allows no inline styles.
       if (req.method === "GET" && pathname === "/cinemas.css") {
-        return send(200, venues ? logoCss(venues.list("")) : "", "text/css; charset=utf-8", "no-cache", { etag: true });
+        return send(200, venues ? logoCss([...venues.list(""), ...venues.imax]) : "", "text/css; charset=utf-8", "no-cache", { etag: true });
       }
       // Logos live in the private data folder, so only names CINEMAS_FILE lists are served.
       if (req.method === "GET" && pathname.startsWith("/logos/")) {
@@ -363,6 +363,7 @@ export function startServer({
         const match = scheduleMatcher(scheduleRows);
         const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
         const all = everywhere();
+        const imax = venues?.imaxShowings([...all.films, ...following.map((f) => ({ ...f, key: f.key ?? `tmdb:${f.tmdbId}` }))]);
         await ratings?.load().catch(() => {});
         const films = all.films
           .map((f) => {
@@ -381,6 +382,7 @@ export function startServer({
               ...(popularity && { popularity: popularity.get(tmdbId), backdrop: popularity.backdrop(tmdbId) }),
               scores: ratings?.brief(tmdbId),
               ...(venues && { at }), // cinema id -> [first date, last date]
+              ...(imax?.has(f.key) && { imax: true }),
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
@@ -395,7 +397,7 @@ export function startServer({
         void ratings?.refresh([...films, ...following]); // for the next look; this one never waits
         return send(200, {
           cinema: snapshot.cinema,
-          cinemas: venues?.list(snapshot.cinema),
+          cinemas: venues?.several ? venues.list(snapshot.cinema) : undefined,
           map: venues?.map ? true : undefined,
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,
@@ -411,7 +413,7 @@ export function startServer({
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
               const key = f.key ?? `tmdb:${f.tmdbId}`;
-              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId), backdrop: popularity.backdrop(f.tmdbId) }), scores: ratings?.brief(f.tmdbId) };
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId), backdrop: popularity.backdrop(f.tmdbId) }), scores: ratings?.brief(f.tmdbId), ...(imax?.has(key) && { imax: true }) };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),
@@ -447,6 +449,14 @@ export function startServer({
         } catch (err) {
           return send(502, { error: err.message });
         }
+      }
+
+      // One film's times at the IMAX 70mm cinemas. They're in memory, so this asks nobody.
+      if (req.method === "GET" && pathname === "/api/imax") {
+        const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
+        const { following = [] } = await readJson(settingsFile, {});
+        const film = everywhere().films.find((f) => f.key === key) ?? following.find((f) => (f.key ?? `tmdb:${f.tmdbId}`) === key);
+        return send(200, { cinemas: film && venues ? venues.imaxFor({ ...film, key }) : [] });
       }
 
       if (req.method === "GET" && pathname === "/api/showtimes") {

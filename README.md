@@ -132,7 +132,8 @@ List them in `cinemas.json` beside `state.json`:
   can't be read. Needs a free `SHOWTIMES_API_TOKEN`, and the cinema's id there as `site`
   (listed by `GET /v5/cinemas?country=GB`). It says when a showing is sold out, but not how full
   one is. The free plan allows 200 requests a week, so it's read about twice a day and
-  kept in `cinemas-cache.json` across restarts. One such cinema fits the allowance; two may not.
+  kept in `cinemas-cache.json` across restarts. Several such cinemas share the allowance: each is
+  read once a day at most, and the ones with the longest programmes every few days.
 
 `short` is the name used on small labels. `exclude` leaves out listings whose title
 matches, and `events` files them with opera and theatre broadcasts. A `logo` is
@@ -150,6 +151,21 @@ Each cinema's own site is read every two hours, and again when you open one of i
 times are over 15 minutes old. An outage keeps the last times for up to 24 hours,
 and Settings shows when each cinema was last read. Check a cinema's terms before
 adding it.
+
+To see where a film is on in IMAX 70mm, list the cinemas that can project it under `imax`,
+however far away they are:
+
+```json
+"imax": [
+  { "name": "Far Screen", "place": "Farville", "type": "showtimes", "url": "https://far.example", "site": "123", "screen": "^imax" }
+]
+```
+
+A film's page then has an **IMAX 70mm** section with their times and booking links, leaving
+out what's sold out. They add no films to the listings, aren't on the map or in the cinema
+filter, and never trigger an alert. Only `showtimes` cinemas can be listed. `screen`
+matches the name of the one screen to show, and `place` is a line under the cinema's name.
+The free plan doesn't say which showings are on film, so check when you book.
 
 For the map, give each cinema its `at`, as latitude and longitude, and make the
 background once from OpenStreetMap for the area around them:

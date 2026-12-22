@@ -326,6 +326,16 @@
 #details .fd-cin-i svg { width: 16px; height: 16px; }
 #details .fd-cin-t { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 #details .fd-cin-t .fd-fmt + .fd-fmt { margin-top: 0; padding-top: 0; border-top: 0; }
+/* IMAX 70mm: a day to a line, its times beside it. */
+#details .fd-section + .fd-section { padding-top: 28px; border-top: 1px solid var(--line); }
+#details .fd-imax .fd-h2 { display: flex; align-items: baseline; gap: .4em; margin-bottom: 6px; }
+#details .fd-imax .fd-h2 svg { width: auto; height: .68em; fill: currentColor; }
+#details .fd-imax-days { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+#details .fd-imax-days > li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; }
+#details .fd-imax-day { line-height: 44px; font-size: var(--fs-meta); font-weight: 500; color: var(--text-2); }
+#details .fd-imax .fd-cin-h { flex-direction: column; align-items: flex-start; gap: 4px; }
+#details .fd-imax .nx-time { align-items: center; }
+#details .fd-imax .fd-chip { align-self: flex-start; }
 #details .fd-fmt-h { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 22px; }
 #details .fd-f { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text); }
 #details .fd-mark { width: auto; flex: none; fill: currentColor; color: var(--text); }

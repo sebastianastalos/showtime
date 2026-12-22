@@ -7,6 +7,9 @@
 //   jacro      a listing page made by the Jacro/TaPoS WordPress plugin
 //   showtimes  showtimes-api.com, a listings service, for a cinema whose own site can't be read
 //
+// The file's `imax` list holds cinemas further away that can project IMAX 70mm film. A film's
+// page shows their times on their own; they add no films and appear nowhere else.
+//
 // None of this can affect alerts: they come from check.mjs, which only knows ODEON.
 
 import { createHash } from "node:crypto";
@@ -67,8 +70,8 @@ export function aspectOf(file, bytes) {
 }
 
 /** Checks one entry, so a typo stops the app at startup rather than hiding a cinema. */
-function readEntry(entry, i) {
-  const at = `cinema ${i + 1}${entry?.name ? ` ("${entry.name}")` : ""} in CINEMAS_FILE`;
+function readEntry(entry, i, imax = false) {
+  const at = `${imax ? "imax" : "cinema"} ${i + 1}${entry?.name ? ` ("${entry.name}")` : ""} in CINEMAS_FILE`;
   if (typeof entry?.name !== "string" || !slug(entry.name)) throw new Error(`${at} needs a name`);
   if (!TYPES.has(entry.type)) throw new Error(`${at} needs a type: ${[...TYPES].join(", ")}`);
   if (!isHttp(entry.url)) throw new Error(`${at} needs a url`);
@@ -76,8 +79,10 @@ function readEntry(entry, i) {
   if (entry.type === "showtimes" && !/^\d+$/.test(entry.site ?? "")) throw new Error(`${at} needs its showtimes-api.com id as "site"`);
   if (entry.at !== undefined && !isPlace(entry.at)) throw new Error(`${at} needs "at" as [latitude, longitude]`);
   if (entry.colours !== undefined && !isColours(entry.colours)) throw new Error(`${at} needs "colours" as ["#rrggbb", "#rrggbb"]`);
+  if (imax && entry.type !== "showtimes") throw new Error(`${at} needs the type showtimes`);
   const patterns = (list) => (list ?? []).map((p) => new RegExp(p, "i"));
   return {
+    ...(imax && { imax, screen: entry.screen ? new RegExp(entry.screen, "i") : null, place: entry.place ?? null }),
     id: slug(entry.name), name: entry.name, short: entry.short || entry.name, type: entry.type, url: entry.url,
     site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark), initial: Number(entry.initial) || null, colours: entry.colours ?? null, pin: entry.pin ?? null,
     at: entry.at ?? null, exclude: patterns(entry.exclude), events: patterns(entry.events),
@@ -97,12 +102,13 @@ export async function loadVenues(file) {
     throw err;
   }
   const config = JSON.parse(raw);
-  const venues = (config.cinemas ?? []).map(readEntry);
-  if (!venues.length) return null;
+  const venues = (config.cinemas ?? []).map((entry, i) => readEntry(entry, i));
+  const imax = (config.imax ?? []).map((entry, i) => readEntry(entry, i, true));
+  if (!venues.length && !imax.length) return null;
   const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), initial: Number(config.odeon?.initial) || null, colours: config.odeon?.colours ?? null, pin: config.odeon?.pin ?? null, at: config.odeon?.at ?? null };
   if (main.at && !isPlace(main.at)) throw new Error('odeon in CINEMAS_FILE needs "at" as [latitude, longitude]');
   if (main.colours && !isColours(main.colours)) throw new Error('odeon in CINEMAS_FILE needs "colours" as ["#rrggbb", "#rrggbb"]');
-  const ids = [MAIN, ...venues.map((v) => v.id)];
+  const ids = [MAIN, ...venues.map((v) => v.id), ...imax.map((v) => v.id)];
   if (new Set(ids).size !== ids.length) throw new Error("two cinemas in CINEMAS_FILE have the same name");
   const logos = new Map(); // file name -> {type, body}
   const load = async (v, given) => {
@@ -113,7 +119,7 @@ export async function loadVenues(file) {
     logos.set(name, { type, body });
     return { name, aspect: Math.round(aspectOf(name, body) * 100) / 100 };
   };
-  for (const v of [main, ...venues]) {
+  for (const v of [main, ...venues, ...imax]) {
     if (!v.logo) continue;
     ({ name: v.logo, aspect: v.aspect } = await load(v, v.logo));
     if (v.pin) v.pin = await load(v, v.pin);
@@ -123,7 +129,7 @@ export async function loadVenues(file) {
     if (err.code === "ENOENT") return null;
     throw err;
   });
-  return { main, venues, logos, map };
+  return { main, venues, imax, logos, map };
 }
 
 /**
@@ -530,12 +536,30 @@ async function readBoxoffice(venue, memory) {
 
 // The listings service's free plan allows 200 requests in any 7 days and one a second. It
 // reads the cinemas once a day itself, so two reads a day miss nothing; a longer programme
-// takes more pages and is read less often, to stay under WEEKLY.
+// takes more pages and is read less often, to stay under WEEKLY. Several cinemas are read
+// once a day at most, and share the week between them.
 const LISTINGS = "https://api.showtimes-api.com/v5/";
 const WEEKLY = 180;
 const PAGE_GAP = 1_100;
 const MAX_PAGES = 40;
-const listingsEvery = (requests) => Math.max(12 * HOUR, (requests * 7 * 24 * HOUR) / WEEKLY);
+const WEEK = 7 * 24 * HOUR;
+/**
+ * How long to leave between reads of each cinema, from how many requests a read takes.
+ * Short programmes take what they need; the long ones split what's left evenly.
+ * @param {number[]} requests
+ */
+export function listingsEvery(requests) {
+  const least = (requests.length > 1 ? 24 : 12) * HOUR;
+  const every = requests.map(() => least);
+  let left = WEEKLY;
+  let sharing = requests.length;
+  for (const i of requests.map((_, n) => n).sort((a, b) => requests[a] - requests[b])) {
+    const spend = Math.min((requests[i] * WEEK) / least, left / sharing--);
+    if (requests[i]) every[i] = (requests[i] * WEEK) / spend;
+    left -= spend;
+  }
+  return every;
+}
 
 /** The listings service's films and showings for one cinema, as the other readers give them. */
 export function parseListings(films, showtimes) {
@@ -564,13 +588,14 @@ export function parseListings(films, showtimes) {
 
 async function readListings(venue, memory, { token, gap = PAGE_GAP }) {
   if (!token) throw new Error("SHOWTIMES_API_TOKEN isn't set");
-  let requests = 0;
+  let requests = memory.requests = 0;
   const all = async (path) => {
     const items = [];
     let cursor = null;
     do {
       if (requests >= MAX_PAGES) throw new Error("the programme is too long to read");
       if (requests++) await new Promise((r) => setTimeout(r, gap));
+      memory.requests = requests;
       const query = new URLSearchParams({ cinema_id: venue.site, per_page: "50", ...(cursor && { cursor }) });
       const page = await getJson(new URL(`${path}?${query}`, LISTINGS), { authorization: `Bearer ${token}` });
       items.push(...page.data);
@@ -580,8 +605,7 @@ async function readListings(venue, memory, { token, gap = PAGE_GAP }) {
   };
   const films = await all("films");
   const showtimes = await all("showtimes");
-  memory.requests = requests;
-  return parseListings(films, showtimes);
+  return parseListings(films, venue.screen ? showtimes.filter((s) => venue.screen.test(s.auditorium ?? "")) : showtimes);
 }
 
 const READERS = {
@@ -619,11 +643,25 @@ async function readSpektrixSeats(venue, showings, memory) {
  * @param {{log?: (message: string) => void, isEvent?: (title: string) => boolean, token?: string, cacheFile?: string, gap?: number}} [o]
  *   token: for showtimes-api.com
  */
-export function createVenues({ main, venues, logos, map = null }, { log = console.log, isEvent, token, cacheFile, gap } = {}) {
+export function createVenues({ main, venues, imax = [], logos, map = null }, { log = console.log, isEvent, token, cacheFile, gap } = {}) {
   const about = new Map(); // film key -> what TMDB says, for films ODEON doesn't have
-  const sources = venues.map((venue) => ({ venue, films: [], checkedAt: 0, next: 0, stale: false, pending: null, memory: {} }));
+  const source = (venue) => ({ venue, films: [], checkedAt: 0, next: 0, stale: false, pending: null, memory: {} });
+  const near = venues.map(source);
+  const far = imax.map(source);
+  const sources = [...near, ...far];
 
   const metered = (source) => source.venue.type === "showtimes";
+  const sharers = sources.filter(metered);
+  // Worked out afresh each time: another cinema's first read changes everyone's share.
+  const listingEvery = (source) => listingsEvery(sharers.map((s) => s.memory.requests ?? 0))[sharers.indexOf(source)];
+  const dueAt = (source) => (metered(source) && source.checkedAt && !source.stale ? source.checkedAt + listingEvery(source) : source.next);
+  // The listings service takes one request a second, so its cinemas are read one after another.
+  let line = Promise.resolve();
+  const inLine = (job) => {
+    const turn = line.then(job);
+    line = turn.catch(() => {}).then(() => new Promise((r) => setTimeout(r, gap ?? PAGE_GAP)));
+    return turn;
+  };
   const prepare = (venue, films) => films
     .filter((f) => !venue.exclude.some((re) => re.test(f.title)))
     .map((f) => ({ ...f, event: venue.events.some((re) => re.test(f.title)) }));
@@ -637,7 +675,7 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     return sources.filter((source) => {
       const hit = metered(source) && saved[source.venue.id];
       if (!hit || hit.site !== source.venue.site || !Array.isArray(hit.films) || !(hit.at <= Date.now())) return false;
-      Object.assign(source, { raw: hit.films, films: prepare(source.venue, hit.films), checkedAt: hit.at, next: hit.at + listingsEvery(hit.requests) });
+      Object.assign(source, { raw: hit.films, films: prepare(source.venue, hit.films), checkedAt: hit.at });
       source.memory.requests = hit.requests;
       return true;
     });
@@ -649,17 +687,18 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     return (source.pending ??= (async () => {
       const { venue } = source;
       try {
-        const raw = await READERS[venue.type](venue, source.memory, { token, gap });
+        const readIt = () => READERS[venue.type](venue, source.memory, { token, gap });
+        const raw = await (metered(source) ? inLine(readIt) : readIt());
         const films = prepare(venue, raw);
-        if (!films.length) throw new Error("no showings found");
-        Object.assign(source, { films, checkedAt: Date.now(), next: Date.now() + (metered(source) ? listingsEvery(source.memory.requests) : READ_EVERY), stale: false });
+        if (!films.length && !venue.screen) throw new Error("no showings found");
+        Object.assign(source, { films, checkedAt: Date.now(), next: Date.now() + READ_EVERY, stale: false });
         if (metered(source) && cacheFile) {
           source.raw = raw;
           await save().catch((err) => log(`other cinemas' saved copy: ${err.message}`));
         }
       } catch (err) {
         log(`${venue.name}: couldn't read the programme: ${err.message}`);
-        source.next = Date.now() + (metered(source) ? 6 * HOUR : RETRY_AFTER);
+        source.next = Date.now() + (metered(source) ? Math.max(6 * HOUR, listingEvery(source) / 2) : RETRY_AFTER);
         source.stale = true;
         if (Date.now() - source.checkedAt > KEEP_FOR * (metered(source) ? 3 : 1)) source.films = [];
       } finally {
@@ -668,7 +707,7 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     })());
   }
 
-  const combine = (local, known) => mergeProgrammes(local, sources.map((s) => ({ id: s.venue.id, films: s.films })), { about: known, isEvent });
+  const combine = (local, known) => mergeProgrammes(local, near.map((s) => ({ id: s.venue.id, films: s.films })), { about: known, isEvent });
 
   // A film neither ODEON nor TMDB has a poster for uses the cinema's own. The page asks this
   // server for it, so only addresses found in a programme are ever fetched, each once.
@@ -708,6 +747,7 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
   }
 
   return {
+    several: near.length > 0,
     logos,
     map,
     merge,
@@ -715,13 +755,30 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     /** For the page: every cinema in order, ODEON first. */
     list: (cinema) => [
       { ...main, full: cinema },
-      ...sources.map(({ venue: { id, name, short, logo, wordmark, initial, colours, pin, aspect, url, at }, checkedAt, stale, films }) =>
+      ...near.map(({ venue: { id, name, short, logo, wordmark, initial, colours, pin, aspect, url, at }, checkedAt, stale, films }) =>
         ({ id, name, short, logo, wordmark, ...(initial && { initial }), ...(colours && { colours }), ...(pin && { pin }), aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
     ],
+    /** The cinemas with IMAX 70mm, which are kept apart from the others. */
+    imax: far.map((s) => s.venue),
+    /**
+     * Their showings of the given films: film key -> showings, soonest first.
+     * @param {any[]} films
+     */
+    imaxShowings: (films) => (far.length
+      ? mergeProgrammes(films.map(({ elsewhere, ...f }) => f), far.map((s) => ({ id: s.venue.id, films: s.films })), {}).showings
+      : new Map()),
+    /** One film's showings there, by cinema, for its page. */
+    imaxFor(film) {
+      const showings = this.imaxShowings([film]).get(film.key) ?? [];
+      return far.map(({ venue: { id, name, short, logo, wordmark, place, url }, checkedAt }) => ({
+        id, name, short, logo, wordmark, place, url, checkedAt,
+        showtimes: showings.filter((s) => s.venue === id).map(({ id: key, startsAt, soldOut, bookUrl, kinds }) => ({ id: key, startsAt, soldOut, bookUrl, kinds })),
+      })).filter((c) => c.showtimes.length);
+    },
     /** Reads whichever programmes are due. Never throws. */
     refresh: async () => {
       const back = await restore();
-      return [...back, ...await Promise.all(sources.filter((s) => Date.now() >= s.next).map(read))];
+      return [...back, ...await Promise.all(sources.filter((s) => Date.now() >= dueAt(s)).map(read))];
     },
     /** Asks TMDB about films ODEON doesn't have: posters, original years and languages. True while some may be left. */
     async identify(tmdb, local) {
@@ -736,10 +793,10 @@ export function createVenues({ main, venues, logos, map = null }, { log = consol
     async showings(key, local) {
       const find = () => merge(local).showings.get(key) ?? [];
       const at = new Set(find().map((s) => s.venue));
-      const old = sources.filter((s) => at.has(s.venue.id) && !metered(s) && Date.now() - s.checkedAt > FRESH_FOR && (!s.stale || Date.now() >= s.next));
+      const old = near.filter((s) => at.has(s.venue.id) && !metered(s) && Date.now() - s.checkedAt > FRESH_FOR && (!s.stale || Date.now() >= s.next));
       if (old.length) await Promise.race([Promise.all(old.map(read)), new Promise((r) => setTimeout(r, WAIT_FOR_FRESH).unref())]);
       const list = find();
-      const counted = await Promise.all(sources.filter((s) => s.venue.type === "spektrix" && at.has(s.venue.id)).map(async ({ venue, memory }) => {
+      const counted = await Promise.all(near.filter((s) => s.venue.type === "spektrix" && at.has(s.venue.id)).map(async ({ venue, memory }) => {
         const own = list.filter((s) => s.venue === venue.id);
         return readSpektrixSeats(venue, own, memory).catch((err) => {
           log(`${venue.name}: couldn't read seats: ${err.message}`);

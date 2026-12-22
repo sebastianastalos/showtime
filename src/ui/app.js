@@ -1409,6 +1409,12 @@ function renderDetails() {
     </div></section>`;
   }
 
+  if (f.imax) section += `<section class="fd-section fd-imax" aria-labelledby="d-imax-h">
+      <div><h2 id="d-imax-h" class="fd-h2" aria-label="IMAX 70mm"><svg viewBox="0 0 979 190" aria-hidden="true"><use href="#f-imax"/></svg>70mm</h2>
+      <p class="fd-label">Cinemas that can project IMAX on film. Not every showing is on film, so check when you book.</p></div>
+      <div id="d-imax"></div>
+    </section>`;
+
   const about = f.synopsis || facts.length
     ? `<div class="fd-about">
           ${f.synopsis ? `<div class="fd-syn-wrap"><p id="d-syn" class="fd-syn" data-key="${esc(f.key)}" data-open="${synOpen}">${esc(f.synopsis)}</p><button type="button" class="fd-more" data-more aria-controls="d-syn" aria-expanded="${synOpen}" hidden>${synOpen ? "Less" : "More"}</button></div>` : ""}
@@ -1448,6 +1454,7 @@ function renderDetails() {
   clampSynopsis();
   renderCinemaFilter();
   if (bookable) renderTimes(f);
+  if (f.imax) renderImax(f);
   renderScores(f);
 }
 
@@ -1460,6 +1467,65 @@ function clampSynopsis() {
   if (!syn || !more) return;
   if (syn.dataset.open === "true") return void (more.hidden = false);
   more.hidden = syn.scrollHeight <= syn.clientHeight + 1;
+}
+
+// ---------- IMAX 70mm (details sheet) ----------
+// Cinemas further away that can project it. Their times come from memory, so they're kept
+// apart from the local ones: a few days each, and only showings that still have seats.
+
+const IMAX_TTL_MS = 10 * 60_000;
+const IMAX_DAYS = 4;
+const imaxTimes = new Map(); // film key -> {cinemas|error|loading, at}
+const imaxOpen = new Set(); // "film key|cinema id" with every day showing
+
+async function loadImax(f) {
+  const hit = imaxTimes.get(f.key);
+  if (hit && (hit.loading || Date.now() - hit.at < (hit.error ? 30_000 : IMAX_TTL_MS))) return;
+  imaxTimes.set(f.key, { ...hit, loading: true });
+  let next;
+  try {
+    const r = await fetch(`/api/imax?key=${encodeURIComponent(f.key)}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    next = { cinemas: (await r.json()).cinemas };
+  } catch {
+    next = { cinemas: hit?.cinemas, error: true };
+  }
+  imaxTimes.set(f.key, { ...next, at: Date.now() });
+  if ($("#details").open && state.detailsKey === f.key) renderImax(f);
+}
+
+function imaxCinema(f, c) {
+  const coming = c.showtimes.filter((s) => Date.parse(s.startsAt) > Date.now());
+  if (!coming.length) return "";
+  const open = coming.filter((s) => !s.soldOut && s.bookUrl);
+  const days = [...Map.groupBy(open, (s) => londonDay(Date.parse(s.startsAt)))];
+  const id = `${f.key}|${c.id}`;
+  const checked = londonDay(c.checkedAt);
+  const all = imaxOpen.has(id) || days.length <= IMAX_DAYS + 1;
+  const gone = coming.length - open.length;
+  const soldOut = !gone ? "" : open.length ? `${plural(gone, "other showing")} ${gone === 1 ? "is" : "are"} sold out.`
+    : coming.length === 1 ? "Its one showing is sold out." : `All ${coming.length} showings are sold out.`;
+  return `<section class="fd-cin" aria-label="${esc(c.name)}">
+      <div class="fd-cin-h"><h3>${cinemaMark(c)}</h3><span class="fd-label">${c.place ? `${esc(c.place)}<br>` : ""}Checked ${checked === londonDay(Date.now()) ? "today" : esc(shortDay(checked))}</span></div>
+      <div class="fd-cin-t">
+        ${days.length ? `<ul class="fd-imax-days">${(all ? days : days.slice(0, IMAX_DAYS)).map(([date, list]) => `<li><span class="fd-imax-day">${esc(relDay(date))}</span>${cinemaTimes(list.map((s) => ({ ...s, format: "Standard" })), longDay(date))}</li>`).join("")}</ul>` : ""}
+        ${all ? "" : `<button type="button" class="btn btn-sm fd-chip" data-imax-all="${esc(c.id)}">Show ${days.length - IMAX_DAYS} more days</button>`}
+        ${soldOut ? `<p class="fd-label">${soldOut}</p>` : ""}
+      </div>
+    </section>`;
+}
+
+function renderImax(f) {
+  const el = $("#d-imax");
+  if (!el) return;
+  const hit = imaxTimes.get(f.key);
+  loadImax(f);
+  if (!hit?.cinemas) {
+    el.innerHTML = hit?.error ? '<p class="fd-label" role="status">These times couldn’t be loaded just now.</p>' : '<div class="fd-sk fd-sk-row"></div>';
+    return;
+  }
+  const html = hit.cinemas.map((c) => imaxCinema(f, c)).join("") || '<p class="fd-label">No more showings listed.</p>';
+  if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
 }
 
 // ---------- review scores (details sheet) ----------
@@ -1914,6 +1980,16 @@ function renderTimes(f, { seatsOnly = false } = {}) {
 
 // The film page's own controls. Day and showtime clicks go through the document handler.
 $("#details").addEventListener("click", (e) => {
+  const rest = e.target.closest("[data-imax-all]");
+  if (rest) {
+    const f = film(state.detailsKey);
+    const place = rest.closest(".fd-cin").getAttribute("aria-label");
+    imaxOpen.add(`${f.key}|${rest.dataset.imaxAll}`);
+    renderImax(f);
+    // The button is gone: carry on from the first time it revealed.
+    $(`#d-imax [aria-label="${CSS.escape(place)}"] .fd-imax-days > li:nth-child(${IMAX_DAYS + 1}) a`)?.focus({ preventScroll: true });
+    return;
+  }
   const more = e.target.closest("[data-more]");
   if (more) {
     const syn = $("#d-syn");

@@ -198,6 +198,10 @@ On the film page each cinema is a row: logo and access icons on the left, times 
 the right, stacked on phones. ODEON comes first. The booking bar names the cinema,
 "Book at Example". Formats keep their own groups inside a cinema's row.
 
+IMAX 70mm cinemas further away have a section of their own under the showtimes: a day to a
+line, four days at first, plain time buttons that open the booking page. Sold-out showings are
+counted in one sentence, not drawn. They never appear on cards, the map or the filter.
+
 The cinema filter is one button beside Popular. It applies everywhere and shows
 the choice on its face. If a film isn't at the chosen cinemas, its page shows
 the others and says so. Alerts follow ODEON only: say so wherever a star is offered

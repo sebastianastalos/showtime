@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { startServer } from "../src/server.mjs";
 import { createShowtimes } from "../src/showtimes.mjs";
-import { aspectOf, createVenues, dateFor, loadVenues, logoCss, londonTime, mergeDays, mergeProgrammes, parseBoxoffice, parseJacro, parseSpektrix, readTitle, whereShowing } from "../src/venues.mjs";
+import { aspectOf, createVenues, dateFor, listingsEvery, loadVenues, logoCss, londonTime, mergeDays, mergeProgrammes, parseBoxoffice, parseJacro, parseSpektrix, readTitle, whereShowing } from "../src/venues.mjs";
 
 const log = () => {};
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 10"><path d="M0 0h90v10z"/></svg>';
@@ -403,4 +403,57 @@ test("the listings service is read page by page, seldom, and its last answer sur
   assert.equal(asked.length, 4, "a refusal is left alone for hours");
   assert.deepEqual([again.list("")[1].stale, again.list("")[1].missing], [true, undefined]);
   assert.equal(JSON.stringify(await again.showings("alpha", [])).includes("secret"), false);
+});
+
+test("several cinemas share the listings service's week", () => {
+  const spent = (requests) => listingsEvery(requests).reduce((sum, every, i) => sum + (requests[i] * 7 * 24 * 3600_000) / every, 0);
+  const hours = (requests) => listingsEvery(requests).map((every) => Math.round(every / 3600_000));
+  assert.deepEqual(hours([10]), [12], "one short programme is read twice a day");
+  assert.deepEqual(hours([10, 22, 4]), [24, 45, 24], "the longest waits; the others don't");
+  assert.deepEqual(hours([0, 0]), [24, 24], "nothing is known before the first read");
+  for (const requests of [[30], [10, 22, 4], [22, 22, 22], [40, 40]]) assert.ok(spent(requests) <= 180.001, `${requests} stays inside the allowance`);
+});
+
+test("IMAX 70mm cinemas give a film their times and nothing else", async (t) => {
+  const imax = [
+    { name: "Far Screen", place: "Farville", type: "showtimes", url: "https://far.example", site: "8", screen: "^imax" },
+    { name: "Big Screen", type: "showtimes", url: "https://big.example", site: "9" },
+  ];
+  await assert.rejects(loadVenues(await folder(t, { imax: [{ ...imax[0], type: "jacro" }] })), /imax 1.*type showtimes/);
+  const file = await folder(t, { imax });
+  const show = (id, film_ids, auditorium, more = {}) => ({ id, film_ids, starts_at: `2099-07-0${id}T19:00:00+01:00`, sold_out: false, booking_link: `https://tickets.example/${id}`, auditorium, ...more });
+  const fetchReal = globalThis.fetch;
+  let busy = 0;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(++busy, 1, "one request at a time");
+    await new Promise((r) => setTimeout(r, 1));
+    busy--;
+    const url = new URL(input);
+    if (url.pathname === "/v5/films") return Response.json({ data: [{ id: 10, title: "Alpha", runtime: 100 }, { id: 11, title: "Only There", runtime: 90 }], meta: {} });
+    return Response.json({ data: url.searchParams.get("cinema_id") === "8"
+      ? [show(1, [10], "Screen 4"), show(2, [10], "IMAX 1")]
+      : [show(3, [10], null, { sold_out: true }), show(4, [11], null)], meta: {} });
+  });
+  const venues = createVenues(await loadVenues(file), { log, token: "secret", gap: 0 });
+  await venues.refresh();
+  const alpha = { key: "alpha", title: "Alpha", runtime: 100 };
+  assert.deepEqual([venues.merge([alpha]).elsewhere, venues.merge([alpha]).showings.size, venues.list("").length], [[], 0, 1], "they aren't among the other cinemas");
+  assert.deepEqual([...venues.imaxShowings([alpha]).keys()].includes("alpha"), true);
+  assert.deepEqual(venues.imaxFor(alpha).map((c) => [c.name, c.place, c.showtimes.map((s) => [s.id, s.soldOut])]), [
+    ["Far Screen", "Farville", [["far-screen:2", false]]], // its other screens are left out
+    ["Big Screen", null, [["big-screen:3", true]]],
+  ]);
+
+  const settingsFile = join(file, "..", "settings.json");
+  await writeFile(settingsFile, JSON.stringify({ following: [{ tmdbId: 5, title: "Only There", releaseDate: "2099-07-01" }] }));
+  const snapshot = { cinema: "ODEON Example", checkedAt: "x", films: [{ ...alpha, releaseDate: "2099-07-01" }, { key: "beta", title: "Beta", releaseDate: "2099-07-01" }], dates: new Map() };
+  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, venues });
+  t.after(() => server.close());
+  await new Promise((r) => server.once("listening", r));
+  const json = async (path) => (await fetchReal(`http://localhost:${server.address().port}${path}`)).json();
+  const page = await json("/api/films");
+  assert.deepEqual(page.films.map((f) => [f.key, f.imax, f.status]), [["alpha", true, "upcoming"], ["beta", undefined, "upcoming"]], "nor do they make a film count as on sale");
+  assert.deepEqual([page.cinemas, page.following[0].imax], [undefined, true]);
+  assert.equal((await json("/api/imax?key=tmdb:5")).cinemas[0].showtimes.length, 1);
+  assert.deepEqual(await json("/api/imax?key=nothing"), { cinemas: [] });
 });
