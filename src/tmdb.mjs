@@ -93,9 +93,14 @@ export class Tmdb {
       const whole = baseTitle(title).replace(/\([^)]*\)/g, " ").replace(/^\S+(?: \S+)?['’]s (?=(?:the|a) )/i, "").trim();
       if (titleKey(whole) !== titleKey(search)) exact = await this.named(whole);
     }
+    const explicitYear = Number(title.match(/\(((?:19|20)\d\d)\)/)?.[1]);
+    if (!exact.length && (explicitYear || anniversary) && search.includes(":")) {
+      // TMDB may know "Film: The First One" as just "Film". Only a famous film from the very year will do.
+      const year = explicitYear || odeonYear - anniversary;
+      exact = (await this.named(search.split(":")[0].trim())).filter((r) => r.year === year && r.votes >= FAMOUS_VOTES);
+    }
     if (!exact.length) return { originalYear: null, poster: null, tmdbId: null, language: null };
     exact.sort((a, b) => b.votes - a.votes || b.popularity - a.popularity);
-    const explicitYear = Number(title.match(/\(((?:19|20)\d\d)\)/)?.[1]);
     if (explicitYear || anniversary) {
       const year = explicitYear || odeonYear - anniversary;
       let match = exact.find((r) => r.year === year);

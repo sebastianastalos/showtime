@@ -18,6 +18,7 @@ const state = {
   fetchedAt: 0,
   q: "",
   filter: "all", // "all" | "rere"
+  popular: false, // most popular first, instead of by date
   saving: new Set(), // film keys with a watch POST in flight
   marking: new Set(), // film keys with a mark POST in flight
   detailsKey: null,
@@ -256,9 +257,11 @@ function datedFilms() {
   const today = todayIso();
   const known = new Set([...films, ...following].map((f) => f.tmdbId).filter(Boolean));
   const titles = new Map(films.map((f) => [f._n, f]));
-  // "Film: The Subtitle" is the "Film" a cinema lists, when they open around the same day.
+  const unlabelled = new Map(films.map((f) => [norm(f.title.replace(/\([^)]*\)/g, " ")).trim(), f]));
+  // "Film: The Subtitle" is the "Film" a cinema lists, and "Film" its "Film (50th Anniversary)",
+  // when they open around the same day.
   const shortened = (f) => {
-    const listed = /[:–]/.test(f.title) && titles.get(norm(f.title.split(/[:–]/)[0]));
+    const listed = unlabelled.get(norm(f.title).trim()) ?? (/[:–]/.test(f.title) && titles.get(norm(f.title.split(/[:–]/)[0])));
     return listed && Math.abs(Date.parse(dueDate(f)) - Date.parse(listed.releaseDate.slice(0, 10))) <= 14 * 864e5;
   };
   const found = [...(state.horizon?.returns ?? []), ...(state.horizon?.films ?? [])].filter((f) => {
@@ -442,8 +445,15 @@ function renderCinemaFilter() {
   }
 }
 
+// TMDB's score ranks the lists. Until it has been read there's nothing to rank by.
+const canRank = () => state.data.films.some((f) => f.popularity != null);
+const ranked = () => state.popular && !state.q.trim() && canRank();
+const popularFirst = (a, b) => (b.popularity ?? -1) - (a.popularity ?? -1);
+
 function renderFilter() {
   renderCinemaFilter();
+  $("#popular").classList.toggle("hidden", !canRank());
+  $("#popular").setAttribute("aria-pressed", String(state.popular));
   const has = state.data.films.some((f) => f.reRelease);
   const show = has || state.data.reReleases !== "off";
   $("#filter").classList.toggle("hidden", !show);
@@ -882,7 +892,7 @@ function listed() {
 
   const monthStart = today.slice(0, 7) + "-01";
   const byDate = (a, b) => dueDate(a).localeCompare(dueDate(b)) || a.title.localeCompare(b.title);
-  if (rere) return shown.filter((f) => dueDate(f) >= monthStart || f.status === "bookable").sort(byDate);
+  if (rere) return shown.filter((f) => dueDate(f) >= monthStart || f.status === "bookable").sort(ranked() ? popularFirst : byDate);
 
   const periods = new Map();
   const now = shown.filter(isShowing).sort(leavingFirst);
@@ -897,7 +907,8 @@ function listed() {
   }
   if (!periods.has(state.period)) state.period = periods.has("upcoming") ? "upcoming" : periods.keys().next().value;
   renderPeriods(periods);
-  return periods.get(state.period);
+  const list = periods.get(state.period);
+  return ranked() ? [...list].sort(popularFirst) : list; // ones without a score keep their order, last
 }
 
 function filmRow(f) {
@@ -1046,14 +1057,16 @@ function renderTimeline() {
   }
   const now = !filtered && state.period === "now";
   // Re-releases mix both modes: what's showing leads, then the rest by month.
-  const showing = filtered && !search ? films.filter(isShowing).sort(leavingFirst) : [];
-  const groups = now || search ? new Map([["results", films]])
+  const popular = ranked(); // one list in order, not split by month or by where it's showing
+  const showing = filtered && !search && !popular ? films.filter(isShowing).sort(leavingFirst) : [];
+  const groups = now || search || popular ? new Map([["results", films]])
     : new Map([...(showing.length ? [["now", showing]] : []), ...releaseGroups(films.filter((f) => !showing.includes(f)))]);
   const listings = [...groups].map(([ym, list]) => {
-    const title = search ? `Results for “${esc(state.q.trim())}”` : now || ym === "now" ? "Showing now" : monthTitle(ym);
+    const title = search ? `Results for “${esc(state.q.trim())}”` : now || ym === "now" ? "Showing now"
+      : !popular ? monthTitle(ym) : filtered ? "Popular re-releases" : state.period === "upcoming" ? "Popular upcoming films" : `Popular in ${monthTitle(state.period)}`;
     const sale = list.filter((f) => bookingState(f) === "sale").length;
     // Films at your cinemas come first; the ones with only a UK date follow under their own line.
-    const soon = search ? [] : list.filter((f) => bookingState(f) === "track");
+    const soon = search || popular ? [] : list.filter((f) => bookingState(f) === "track");
     const here = list.filter((f) => !soon.includes(f));
     return `<section class="month-group" aria-labelledby="m-${esc(ym)}">
       <div class="month-head${now ? " sr-only" : ""}"><h2 id="m-${esc(ym)}">${title}</h2>
@@ -2077,6 +2090,7 @@ for (const key of Object.keys(preferences)) {
   }
   input.addEventListener("change", () => savePreference(key, input.type === "checkbox" ? input.checked : input.value));
 }
+try { state.popular = localStorage.getItem("showtime.popular") === "true"; } catch {}
 systemLight.addEventListener("change", applyPreferences);
 applyPreferences();
 
@@ -2305,6 +2319,13 @@ document.addEventListener("click", (e) => {
   if (t.dataset.step) {
     const bar = $("#months");
     return bar.scrollBy({ left: Number(t.dataset.step) * bar.clientWidth * .8 });
+  }
+  if (t.id === "popular") {
+    state.popular = !state.popular;
+    try { localStorage.setItem("showtime.popular", String(state.popular)); } catch {}
+    renderFilter();
+    renderTimeline();
+    return scrollListingsIntoView();
   }
   if (t.dataset.filter) {
     state.filter = state.filter === t.dataset.filter ? "all" : t.dataset.filter; // pressing it again clears it

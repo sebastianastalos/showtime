@@ -68,3 +68,16 @@ test("another cinema's way of writing a title is tried when the usual search fin
   assert.deepEqual(films.map((f) => f.tmdbId), [1, 2, 3, 4]);
   assert.deepEqual(asked, ["Sun", "Sun & Moon", "Jo Director's The Storm", "The Storm", "The Secret World of Arlo", "Year One"]);
 });
+
+test("an anniversary listing finds the film TMDB knows without its subtitle", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  const library = [
+    { id: 1, title: "Moon Saga", release_date: "1977-05-25", vote_count: 20000 },
+    { id: 2, title: "Moon Saga", release_date: "1977-01-01", vote_count: 3 },
+  ];
+  tmdb.get = async (path, { query }) => ({ results: library.filter((r) => r.title === query) });
+  const film = (title) => ({ key: title.toLowerCase(), title, releaseDate: "2027-02-19" });
+  const films = [film("Moon Saga: The First One (50th Anniversary)"), film("Moon Saga: The First One (40th Anniversary)"), film("Moon Saga: Another")];
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => f.tmdbId), [1, null, null]);
+});

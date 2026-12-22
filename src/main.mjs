@@ -37,6 +37,7 @@ import { healthReport, startServer } from "./server.mjs";
 import { intEnv, listEnv } from "./env.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
+import { createPopularity } from "./popularity.mjs";
 import { nextDelay, parseWindow } from "./releases.mjs";
 import { Tmdb } from "./tmdb.mjs";
 import { effectiveWatch } from "./watchlist.mjs";
@@ -143,13 +144,14 @@ if (!args.has("--loop")) {
   const seats = createSeats(() => cache.odeon ?? null);
   const ratings = new Ratings({ key: opts.tmdb.enabled ? env.MDBLIST_API_KEY : "", cacheFile: env.RATINGS_CACHE_FILE || join(dirname(opts.stateFile), "ratings-cache.json"), log: opts.log });
   const schedule = port && opts.tmdb.enabled && !dryRun ? feed(FDA, parseSchedule, { log: opts.log }) : null;
+  const popularity = port && opts.tmdb.enabled && !dryRun ? createPopularity(opts.tmdb, { log: opts.log }) : null;
   const cinemas = port && !dryRun ? await loadVenues(env.CINEMAS_FILE || join(dirname(opts.stateFile), "cinemas.json")) : null;
   const ignored = opts.ignore.map((p) => new RegExp(p, "i"));
   const venues = cinemas && createVenues(cinemas, { log: opts.log, isEvent: (title) => ignored.some((re) => re.test(title)) });
   if (env.NEARBY_CINEMAS) opts.log("NEARBY_CINEMAS is no longer used; list other cinemas in CINEMAS_FILE instead");
   if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
-    ratings, tmdb: opts.tmdb, schedule, venues, log: opts.log,
+    ratings, tmdb: opts.tmdb, schedule, venues, popularity, log: opts.log,
     allowedHosts: listEnv("ALLOWED_HOSTS"),
     health: () => healthReport({ startedAt, lastSuccessAt, staleAfterMs }),
   });
@@ -164,6 +166,11 @@ if (!args.has("--loop")) {
     } catch (err) {
       opts.log(`other cinemas: ${err.message}`);
     }
+  };
+  const readPopularity = async () => {
+    const local = latest.snapshot?.films ?? [];
+    const { following = [] } = await readJson(opts.settingsFile, {});
+    await popularity.refresh([...local, ...(venues?.merge(local).elsewhere ?? []), ...following].map((f) => f.tmdbId));
   };
   for (;;) {
     // Refresh optional sources independently of booking checks and web requests.
@@ -189,6 +196,7 @@ if (!args.has("--loop")) {
       reading = readVenues().finally(() => { reading = null; });
       await Promise.race([reading, new Promise((r) => setTimeout(r, 15_000))]);
     }
+    if (popularity) void readPopularity().catch((err) => opts.log(`popularity: ${err.message}`));
     const delay = nextDelay(Date.now(), every, fast, fastWindow);
     latest.nextCheckAt = new Date(Date.now() + delay).toISOString();
     await new Promise((r) => setTimeout(r, delay));

@@ -396,25 +396,25 @@ body:not([data-page="films"]) #rail, .filtered #rail { display: none; }
 /* On wide screens the re-release filter sits by the layout toggle and the months get their
    own row. Phones keep both in one scrolling row (below). */
 #subbar { display: contents; }
-#subbar > .cin-btn, #filter { order: 1; }
+#subbar > .cin-btn, #popular, #filter { order: 1; }
 #views { order: 2; }
 #months-row { order: 3; display: flex; align-items: center; flex: 1 1 100%; min-width: 0; padding-bottom: 10px; }
 #months { display: flex; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 #months::-webkit-scrollbar { display: none; }
 /* Months and the re-release filter share the segmented control's selected look. */
-#months button, #filter, .cin-btn {
+#months button, #popular, #filter, .cin-btn {
   flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
   border-radius: var(--r-sm); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500;
   transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 #months button .n { font-size: var(--fs-meta); font-weight: 400; }
-#filter, .cin-btn { background: var(--hover); }
-#filter.hidden, .cin-btn[hidden] { display: none; }
+#popular, #filter, .cin-btn { background: var(--hover); }
+#popular.hidden, #filter.hidden, .cin-btn[hidden] { display: none; }
 .cin-btn svg { width: 14px; height: 14px; color: var(--text-3); transition: transform var(--fast) var(--ease); }
 .cin-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
-#filter[aria-pressed="true"]::after { content: "\00d7"; color: var(--text-2); font-size: 1.15em; line-height: 1; } /* press again to clear */
-#months button:hover, #filter:hover, .cin-btn:hover { color: var(--text); background: var(--hover); }
-#months button[aria-pressed="true"], #filter[aria-pressed="true"], .cin-btn:is(.on, [aria-expanded="true"]) { color: var(--text); background: var(--overlay); box-shadow: inset 0 0 0 1px var(--text-3); }
+#popular[aria-pressed="true"]::after, #filter[aria-pressed="true"]::after { content: "\00d7"; color: var(--text-2); font-size: 1.15em; line-height: 1; } /* press again to clear */
+#months button:hover, #popular:hover, #filter:hover, .cin-btn:hover { color: var(--text); background: var(--hover); }
+#months button[aria-pressed="true"], #popular[aria-pressed="true"], #filter[aria-pressed="true"], .cin-btn:is(.on, [aria-expanded="true"]) { color: var(--text); background: var(--overlay); box-shadow: inset 0 0 0 1px var(--text-3); }
 #months button:focus-visible { outline-offset: -2px; }
 .month-more { width: 40px; min-height: 36px; display: grid; place-items: center; flex: none; color: var(--text-2); }
 .month-more[data-step="-1"] { transform: rotate(180deg); }
@@ -486,7 +486,7 @@ img.poster.is-loading { opacity: 0; }
 
 /* Coarse pointers get 44px targets whatever the width. */
 @media (pointer: coarse) {
-  .btn, .btn-sm, .seg button, #months button, #filter, .cin-btn, .cin-pop label, .month-more, .strip-head button, .cinema-btn, .wordmark { min-height: 44px; }
+  .btn, .btn-sm, .seg button, #months button, #popular, #filter, .cin-btn, .cin-pop label, .month-more, .strip-head button, .cinema-btn, .wordmark { min-height: 44px; }
   .btn-icon, .seg-icon button { min-width: 44px; }
   .star, .icon-control:not(.hidden) { width: 44px; height: 44px; }
   #q { min-height: 44px; }
@@ -530,7 +530,7 @@ img.poster.is-loading { opacity: 0; }
     flex-basis: calc(100% + var(--gutter) * 2); overflow-x: auto; scrollbar-width: none;
   }
   #subbar::-webkit-scrollbar { display: none; }
-  #subbar > .cin-btn, #filter, #months-row { order: 0; flex: none; padding-bottom: 0; }
+  #subbar > .cin-btn, #popular, #filter, #months-row { order: 0; flex: none; padding-bottom: 0; }
   #months { overflow: visible; }
   .month-more { display: none; }
   #result-count { padding-block: 10px; }

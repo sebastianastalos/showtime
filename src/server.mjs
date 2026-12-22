@@ -127,12 +127,13 @@ const CSP =
  * @param {import("./tmdb.mjs").Tmdb} [o.tmdb]
  * @param {ReturnType<typeof import("./sources.mjs").feed>} [o.schedule]
  * @param {ReturnType<typeof import("./venues.mjs").createVenues>|null} [o.venues]  other cinemas, when CINEMAS_FILE lists any
+ * @param {ReturnType<typeof import("./popularity.mjs").createPopularity>|null} [o.popularity]  TMDB's score, for the Popular button
  * @param {string[]} [o.allowedHosts]  Host names (optionally with a port) the page answers to; unset allows any
  * @param {() => [number, object]} [o.health]  the /healthz status and body
  * @param {(message: string) => void} [o.log]
  */
 export function startServer({
-  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, venues,
+  port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, venues, popularity,
   allowedHosts, health, log = console.log,
 }) {
   const allowHost = hostAllowed(allowedHosts);
@@ -322,6 +323,7 @@ export function startServer({
               mark: markOf({ ...f, tmdbId }), // Booked: {key, state, at}
               // The last date of a run that has ended, so the page can file it under Past.
               lastShown: d.length ? null : snapshot.lastShown?.get(f.key) ?? null,
+              ...(popularity && { popularity: popularity.get(tmdbId) }),
               ...(venues && { at }), // cinema id -> [first date, last date]
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
@@ -351,7 +353,7 @@ export function startServer({
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
               const key = f.key ?? `tmdb:${f.tmdbId}`;
-              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId] };
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId) }) };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),

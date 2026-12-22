@@ -1,11 +1,14 @@
 import { profile } from "./horizon.mjs";
 import { titleKey } from "./sources.mjs";
 
+// Enough to rank a film by, even when it isn't certain enough to star.
+const score = (movie) => (movie.popularity == null ? {} : { popularity: movie.popularity });
+
 function artworkOnly(options) {
   const [best, next] = options.sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0));
   if (!best?.poster_path) return null;
   if (next && (best.vote_count ?? 0) < Math.max(100, 10 * (next.vote_count ?? 0))) return null;
-  return { tmdbPoster: best.poster_path };
+  return { tmdbPoster: best.poster_path, ...score(best) };
 }
 
 // A year from an anniversary is stronger evidence than a title alone. For
@@ -17,14 +20,14 @@ export function programmeMatch(results, title, year) {
   const exact = candidates.filter((m) => titleKey(m.title) === key || titleKey(m.original_title ?? "") === key);
   if (year) {
     const dated = exact.filter((m) => Number(m.release_date?.slice(0, 4)) === year);
-    if (dated.length === 1) return profile(dated[0]);
+    if (dated.length === 1) return { ...profile(dated[0]), ...score(dated[0]) };
     if (dated.length > 1) return artworkOnly(dated);
     const adjacent = exact.filter((m) => Math.abs(Number(m.release_date?.slice(0, 4)) - year) === 1);
     if (adjacent.length) return artworkOnly(adjacent);
     // Regional titles can add a subtitle. Use this only for artwork.
     const base = title.includes(":") && titleKey(title.split(":")[0]);
     const aliases = candidates.filter((m) => base && titleKey(m.title) === base && Number(m.release_date?.slice(0, 4)) === year);
-    return aliases.length === 1 && aliases[0].poster_path ? { tmdbPoster: aliases[0].poster_path } : null;
+    return aliases.length === 1 && aliases[0].poster_path ? { tmdbPoster: aliases[0].poster_path, ...score(aliases[0]) } : null;
   }
   return artworkOnly(exact);
 }

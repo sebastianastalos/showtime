@@ -58,7 +58,9 @@ message but Showtime loses the response or stops before saving the result.
 
 In `--loop` mode the web app runs on port 8080. **Films** is a cinema
 listings guide: upcoming films from ODEON's catalogue, grouped by month and
-opening date, with posters. Star the ones you care about. A starred film gets its
+opening date, with posters. **Popular** puts the films people are looking up most
+first, in Showing now, Upcoming or any month (it needs `TMDB_API_KEY`, and the
+scores are read once a day). Star the ones you care about. A starred film gets its
 own ⭐ Discord message when it first gets screenings. Starring a film that is
 already bookable offers a Book now link instead. Settings on the page turn on
 alerts for every other new film too, show opera and theatre events, hide
