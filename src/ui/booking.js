@@ -73,7 +73,7 @@ export function calendarEvent(film, showing, cinema) {
 // "#cinemas/<cinema id>".
 // A film key is one encoded segment, so it may hold any character.
 export const PAGES = ["films", "cinemas", "favourites", "settings"];
-const PERIOD = /^(now|upcoming|\d{4}-(0[1-9]|1[0-2]))$/;
+const PERIOD = /^(now|upcoming|rereleases|\d{4}-(0[1-9]|1[0-2]))$/;
 
 export function parseRoute(hash) {
   const raw = String(hash ?? "").replace(/^#/, "");
@@ -125,6 +125,23 @@ export function atCinemas(f, chosen) {
   return chosen.has("odeon") && !f.elsewhere && f.status !== "following" && !f.at?.odeon
     ? { ...f, at: {}, status: "upcoming", firstDate: null, lastDate: null } : null;
 }
+
+/**
+ * Films shared out between the page's lists, each in one only. What you can see now stays
+ * together, old and new; after that, re-releases are apart from new films.
+ */
+export function sortFilms(films, isShowing, monthStart) {
+  const lists = { now: [], upcoming: [], rereleases: [] };
+  for (const f of films) {
+    if (isShowing(f)) lists.now.push(f);
+    else if (f.reRelease && (f.status === "bookable" || dueDate(f) >= monthStart)) lists.rereleases.push(f);
+    else if (!f.reRelease && dueDate(f) >= monthStart) lists.upcoming.push(f);
+  }
+  return lists;
+}
+
+/** "50" for a 50th anniversary, from the distributors' schedule or the title itself. */
+export const anniversaryOf = (f) => f.distribution?.age || Number(f.title.match(/\b(\d{2,3})(?:st|nd|rd|th) anniversary\b/i)?.[1]) || null;
 
 /** The date a film is filed under: its UK date, its first showing once bookable, else its release. */
 export function dueDate(f) {

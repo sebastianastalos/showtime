@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls } from "../src/ui/booking.js";
+import { anniversaryOf, atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -9,6 +9,17 @@ test("routes read pages, periods, searches and film pages from the hash", () => 
   assert.deepEqual(parseRoute("#films?q=dune%20part"), { page: "films", period: null, q: "dune part", film: null });
   assert.deepEqual(parseRoute("#horizon/film/tmdb%3A42"), { page: "films", period: "upcoming", q: "", film: "tmdb:42" });
   assert.deepEqual(parseRoute("#film/a%2Fb%3F%23c"), { page: "films", period: null, q: "", film: "a/b?#c" });
+});
+
+test("every film is in one list: showing now, upcoming or re-releases", () => {
+  const f = (title, extra) => ({ title, status: "upcoming", releaseDate: "2027-02-05", ...extra });
+  const films = [
+    f("New"), f("Old, here", { reRelease: true, status: "bookable", firstDate: "2027-01-20" }), f("Old, on now", { reRelease: true, status: "bookable", firstDate: "2027-01-02", showing: true }),
+    f("Old, dated", { reRelease: true, status: "following", distribution: { date: "2027-06-01", age: 40 } }), f("Gone", { releaseDate: "2026-11-01" }), f("Old, gone", { reRelease: true, releaseDate: "2026-11-01" }),
+  ];
+  const lists = sortFilms(films, (x) => Boolean(x.showing), "2027-01-01");
+  assert.deepEqual(Object.values(lists).map((list) => list.map((x) => x.title)), [["Old, on now"], ["New"], ["Old, here", "Old, dated"]]);
+  assert.deepEqual([anniversaryOf(films[3]), anniversaryOf(f("Moon Saga (50th Anniversary)")), anniversaryOf(films[1])], [40, 50, null]);
 });
 
 test("routes ignore what they can't use", () => {
@@ -21,6 +32,7 @@ test("routes ignore what they can't use", () => {
 test("routes round-trip through the hash", () => {
   const routes = [
     { page: "films", period: "now", q: "", film: null },
+    { page: "films", period: "rereleases", q: "", film: null },
     { page: "films", period: null, q: "a & b?", film: null },
     { page: "films", period: "upcoming", q: "", film: "the key: part 2" },
     { page: "favourites", period: null, q: "", film: "x/y" },

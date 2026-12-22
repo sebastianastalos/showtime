@@ -58,8 +58,8 @@ message but Showtime loses the response or stops before saving the result.
 
 In `--loop` mode the web app runs on port 8080. **Films** is a cinema
 listings guide: upcoming films from ODEON's catalogue, grouped by month and
-opening date, with posters. **Popular** puts the films people are looking up most
-first, in Showing now, Upcoming or any month (it needs `TMDB_API_KEY`, and the
+opening date, with posters. Old films coming back have their own **Re-releases** list. **Popular** puts the films people are looking up most
+first, in Showing now, Upcoming, Re-releases or any month (it needs `TMDB_API_KEY`, and the
 scores are read once a day). A film's page opens on its backdrop, also from TMDB. Star the ones you care about. A starred film gets its
 own ⭐ Discord message when it first gets screenings. Starring a film that is
 already bookable offers a Book now link instead. Settings on the page turn on
@@ -93,7 +93,8 @@ download a JSON copy of your favourites from Settings.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
 re-releases, such as an old film back for an anniversary, with the year it first
-came out, and can filter to just those. It also fills in posters ODEON lacks; a film with neither uses the poster of a cinema showing it. Lookups are cached in `tmdb-cache.json`
+came out, and lists them under **Re-releases**: the ones on sale, then the anniversaries
+still to come. One that's showing now stays in **Showing now**. It also fills in posters ODEON lacks; a film with neither uses the poster of a cinema showing it. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key, local listings, stars and booking alerts still work.
 
 ### Other cinemas
@@ -184,7 +185,7 @@ screening near you.
 The web app also checks the [Film Distributors’ Association schedule](https://filmdistributorsassociation.com/release-schedule/all-future-releases/)
 every 12 hours. UK and Ireland listings with matching titles and edition years
 or cinema dates appear on the relevant film. Other dated re-releases join
-**Upcoming** too.
+**Re-releases**.
 An outage keeps the last schedule for up to 24 hours. Settings shows whether
 the schedule is current, cached or unavailable.
 

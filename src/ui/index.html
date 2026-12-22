@@ -97,7 +97,7 @@
       <nav id="periods" aria-label="Browse releases" hidden>
         <div id="modes"></div>
       </nav>
-      <span id="result-count" aria-live="polite" hidden></span>
+      <span id="result-count" class="sr-only" aria-live="polite" hidden></span>
       <div id="views" class="seg seg-icon" role="group" aria-label="Film layout">
         <button type="button" data-view="grid" aria-label="Poster grid" title="Poster grid" aria-pressed="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
@@ -109,7 +109,6 @@
       <div id="subbar" data-scroller>
         <button type="button" class="cin-btn" data-cinemas="cin-pop" aria-haspopup="true" aria-expanded="false" aria-controls="cin-pop" hidden><span class="l"></span><svg class="i-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
         <button type="button" id="popular" class="hidden" aria-label="Popular first" aria-pressed="false">Popular</button>
-        <button type="button" id="filter" class="hidden" data-filter="rere" aria-label="Re-releases only" aria-pressed="false">Re-releases</button>
         <div id="months-row" role="group" aria-label="Upcoming months" hidden>
           <div id="months" data-scroller></div>
           <button type="button" class="month-more" data-step="1" aria-label="More months"><svg class="size-4 -rotate-90" aria-hidden="true"><use href="#i-chevron"/></svg></button>
@@ -173,7 +172,7 @@
       <label>Theme<select id="theme" class="select"><option value="dark">Dark</option><option value="black">Black (OLED)</option><option value="light">Light</option><option value="system">Match system</option></select></label>
       <label>Poster size<select id="density" class="select"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
       <label>Reduce motion<input id="reduce" type="checkbox" class="toggle"></label>
-      <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option></select></label>
+      <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option><option value="rereleases">Re-releases</option></select></label>
       <label>Film layout<select id="view" class="select"><option value="grid">Poster grid</option><option value="list">Compact list</option></select></label>
     </div>
     <h2>Data and checks</h2>

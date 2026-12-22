@@ -104,16 +104,17 @@ use a minimum 178px poster width, 22px between columns and 40px between
 rows. Phones keep two columns. Use a 2:3 poster area, a typeset fallback
 and a two-line title.
 
-Showing now and Upcoming are the two primary modes, set as a pair of headings
-with counts: the current one bright and semibold, the other dimmed, with no
-underline. Under Upcoming, a quieter row of months narrows the list. Month
+Showing now, Upcoming and Re-releases are the primary modes, set as headings
+with counts: the current one bright and semibold, the others dimmed, with no
+underline. A film is in one of them only: anything showing stays in Showing now,
+and after that old films go to Re-releases, on sale first, then those still to come. Under Upcoming, a quieter row of months narrows the list. Month
 counts are subsets of Upcoming, and a month uses the same words as its heading.
-Popular and Re-releases are on/off buttons beside the layout toggle. Popular
+Popular is an on/off button beside the layout toggle. It
 re-orders the list being browsed by TMDB's daily popularity score, as one list
 under one heading; films without a score come last. It never adds a second row
-of the same posters. Months, Popular, Re-releases
-and `.seg` share one selected look: a fill plus a hairline ring. Search and the
-re-release filter span months.
+of the same posters. Months, Popular
+and `.seg` share one selected look: a fill plus a hairline ring. Search spans
+every mode.
 Horizontal strips fade at whichever edge has more to scroll.
 
 Under a film's title: the critics' mark and score, then Letterboxd's ("77%", "4.2/5").
@@ -197,7 +198,7 @@ On the film page each cinema is a row: logo and access icons on the left, times 
 the right, stacked on phones. ODEON comes first. The booking bar names the cinema,
 "Book at Example". Formats keep their own groups inside a cinema's row.
 
-The cinema filter is one button beside Re-releases. It applies everywhere and shows
+The cinema filter is one button beside Popular. It applies everywhere and shows
 the choice on its face. If a film isn't at the chosen cinemas, its page shows
 the others and says so. Alerts follow ODEON only: say so wherever a star is offered
 for a film on elsewhere.

@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
+import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms, withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -17,7 +17,6 @@ const state = {
   loadError: null,
   fetchedAt: 0,
   q: "",
-  filter: "all", // "all" | "rere"
   popular: false, // most popular first, instead of by date
   saving: new Set(), // film keys with a watch POST in flight
   marking: new Set(), // film keys with a mark POST in flight
@@ -32,7 +31,7 @@ const state = {
   page: "films",
   period: "upcoming",
   cinemas: null, // ids of the cinemas chosen in the filter, or null for all
-  horizon: null, // films with a UK date, for Upcoming
+  horizon: null, // films with a UK date, for Upcoming and Re-releases
   search: null,
   cinema: null, // the one open on the Cinemas page
   cinemaDay: null,
@@ -342,7 +341,8 @@ function poster(f, cls) {
 
 function reTag(f) {
   if (!f.reRelease) return "";
-  const label = f.distribution?.age ? `${ordinal(f.distribution.age)} anniversary` : "Re-release";
+  const age = anniversaryOf(f);
+  const label = age ? `${ordinal(age)} anniversary` : "Re-release";
   return `<span class="release-label">${label}${f.originalYear ? `, ${esc(f.originalYear)}` : ""}</span>`;
 }
 
@@ -459,11 +459,6 @@ function renderFilter() {
   renderCinemaFilter();
   $("#popular").classList.toggle("hidden", !canRank());
   $("#popular").setAttribute("aria-pressed", String(state.popular));
-  const has = state.data.films.some((f) => f.reRelease);
-  const show = has || state.data.reReleases !== "off";
-  $("#filter").classList.toggle("hidden", !show);
-  if (!show) state.filter = "all";
-  $("#filter").setAttribute("aria-pressed", String(state.filter === "rere"));
 }
 
 // ---------- favourites ----------
@@ -829,7 +824,7 @@ document.addEventListener("click", (e) => {
   $(`[data-fav-filter="${CSS.escape(favFilter)}"]`)?.focus({ preventScroll: true });
 });
 
-// Search and re-releases span dates. Browsing offers a rolling list plus complete calendar months.
+// Upcoming is a rolling list plus complete calendar months.
 function releaseGroups(films) {
   const months = new Map();
   for (const film of films) {
@@ -840,18 +835,26 @@ function releaseGroups(films) {
   return months;
 }
 
+// Re-releases: the ones you can book, then the ones still to get tickets.
+function oldFilmGroups(films) {
+  const groups = Object.entries({ sale: films.filter((f) => f.status === "bookable"), later: films.filter((f) => f.status !== "bookable") });
+  return new Map(groups.filter(([, list]) => list.length));
+}
+const oldFilmTitle = (id, list) => (id === "sale" ? "On sale near you" : list.every(anniversaryOf) ? "Anniversaries to come" : "Still to come");
+
 // "December" this year, "January 2027" otherwise: the same words on the tab and the heading.
 function monthTitle(ym) {
   return fmt(`${ym}-01`, { month: "long", ...(ym.slice(0, 4) !== todayIso().slice(0, 4) && { year: "numeric" }) });
 }
 
-// Two primary modes, then the months of Upcoming as a quieter strip. A month tab holds
+const MODES = { now: "Showing now", upcoming: "Upcoming", rereleases: "Re-releases" };
+
+// The primary modes, then the months of Upcoming as a quieter strip. A month tab holds
 // exactly the films its Upcoming heading counts.
 function renderPeriods(periods) {
   const previous = document.activeElement?.dataset.period;
-  const mode = state.period === "now" ? "now" : "upcoming";
-  const modes = ["now", "upcoming"].filter((key) => periods.has(key)).map((key) => {
-    const name = key === "now" ? "Showing now" : "Upcoming";
+  const mode = MODES[state.period] ? state.period : "upcoming";
+  const modes = Object.entries(MODES).filter(([key]) => periods.has(key)).map(([key, name]) => {
     const count = periods.get(key).length;
     return `<button type="button" data-period="${key}" aria-label="${name}, ${plural(count, "film")}" aria-pressed="${mode === key}">${name}<span>${count}</span></button>`;
   }).join("");
@@ -884,27 +887,24 @@ function listed() {
   const { films } = state.data;
   const today = todayIso();
   const words = norm(state.q).split(" ").filter(Boolean);
-  const rere = state.filter === "rere";
-  const browsing = !state.q.trim() && !rere;
+  const browsing = !state.q.trim();
   $("#periods").hidden = !browsing;
   if (!browsing) $("#months-row").hidden = true;
   // A search looks at every cinema; browsing keeps to the chosen ones.
   const chosen = chosenCinemas();
   const dated = words.length || chosen ? [] : datedFilms();
   const shown = [...(words.length ? films : films.map((f) => atCinemas(f, chosen)).filter(Boolean)), ...dated]
-    .filter((f) => (words.length || !isHidden(f)) && (!rere || f.reRelease));
-  if (state.q.trim()) return words.length ? shown.filter((f) => words.every((word) => f._n.includes(word))) : [];
+    .filter((f) => words.length || !isHidden(f));
+  if (!browsing) return words.length ? shown.filter((f) => words.every((word) => f._n.includes(word))) : [];
 
   const monthStart = today.slice(0, 7) + "-01";
   const byDate = (a, b) => dueDate(a).localeCompare(dueDate(b)) || a.title.localeCompare(b.title);
-  if (rere) return shown.filter((f) => dueDate(f) >= monthStart || f.status === "bookable").sort(ranked() ? popularFirst : byDate);
 
   const periods = new Map();
-  const now = shown.filter(isShowing).sort(leavingFirst);
-  // Upcoming is everything dated this month or later that isn't already showing.
-  const upcoming = shown.filter((f) => dueDate(f) >= monthStart && !isShowing(f)).sort(byDate);
-  if (now.length) periods.set("now", now);
-  if (upcoming.length) periods.set("upcoming", upcoming);
+  const { now, upcoming, rereleases } = sortFilms(shown, isShowing, monthStart);
+  if (now.length) periods.set("now", now.sort(leavingFirst));
+  if (upcoming.length) periods.set("upcoming", upcoming.sort(byDate));
+  if (rereleases.length) periods.set("rereleases", rereleases.sort(byDate));
   for (const [ym, list] of releaseGroups(upcoming)) periods.set(ym, list);
   if (!periods.size) {
     $("#periods").hidden = true;
@@ -1007,7 +1007,7 @@ const hzRelease = (f) => f.distribution?.date ?? f.ukDate;
 // Nothing here matches the title, so TMDB is asked without a press once typing pauses.
 const SEARCH_PAUSE_MS = 600;
 let searchTimer = null;
-const autoSearches = (local) => !local && !state.search && state.filter === "all" && Boolean(state.data.discovery) && state.q.trim().length > 1;
+const autoSearches = (local) => !local && !state.search && Boolean(state.data.discovery) && state.q.trim().length > 1;
 function queueSearch(local) {
   clearTimeout(searchTimer);
   if (!autoSearches(local)) return;
@@ -1041,9 +1041,8 @@ function renderTimeline() {
   }
   const home = state.page === "films";
   const search = Boolean(state.q.trim());
-  const filtered = search || state.filter === "rere";
   document.body.dataset.page = state.page;
-  document.body.classList.toggle("filtered", filtered);
+  document.body.classList.toggle("searching", search);
   $("#browse").hidden = !home;
   $("#settings").hidden = state.page !== "settings";
   $("#cinemas-page").hidden = state.page !== "cinemas";
@@ -1063,11 +1062,10 @@ function renderTimeline() {
   const films = listed();
   queueSearch(search ? films.length : 1);
   const result = $("#result-count");
-  // A search says its count in the heading; the live region still announces it.
-  result.hidden = !filtered;
-  result.classList.toggle("sr-only", search);
-  result.textContent = filtered ? search ? `${plural(films.length, "film")} at ${several() ? "your cinemas" : state.data.cinema}` : plural(films.length, "re-release") : "";
-  const extra = search && state.filter === "all" ? discoveryResults(films.length) : "";
+  // A search says its count in the heading; this only announces it.
+  result.hidden = !search;
+  result.textContent = search ? `${plural(films.length, "film")} at ${several() ? "your cinemas" : state.data.cinema}` : "";
+  const extra = search ? discoveryResults(films.length) : "";
   if (!films.length && search) {
     el.innerHTML = `<p class="search-none">Nothing at ${esc(atYours())} matches “${esc(state.q.trim())}” yet.</p>` + extra;
     return;
@@ -1075,28 +1073,24 @@ function renderTimeline() {
   if (!films.length) {
     const msg = chosenCinemas()
       ? "Nothing at the cinemas you’ve chosen."
-      : state.filter === "rere"
-        ? "No re-releases announced right now. They usually appear a few weeks before they open."
-        : "Nothing announced yet. ODEON adds films a few weeks to months ahead.";
-    el.innerHTML = `<div class="empty-list"><p>${msg}</p>${chosenCinemas() ? '<button class="btn" data-all-cinemas>Show all cinemas</button>' : filtered ? '<button class="btn" data-page="films">Clear search and filters</button>' : ""}</div>` + extra;
+      : "Nothing announced yet. ODEON adds films a few weeks to months ahead.";
+    el.innerHTML = `<div class="empty-list"><p>${msg}</p>${chosenCinemas() ? '<button class="btn" data-all-cinemas>Show all cinemas</button>' : ""}</div>` + extra;
     return;
   }
-  const now = !filtered && state.period === "now";
-  // Re-releases mix both modes: what's showing leads, then the rest by month.
+  const now = !search && state.period === "now";
+  const old = !search && state.period === "rereleases";
   const popular = ranked(); // one list in order, not split by month or by where it's showing
-  const showing = filtered && !search && !popular ? films.filter(isShowing).sort(leavingFirst) : [];
-  const groups = now || search || popular ? new Map([["results", films]])
-    : new Map([...(showing.length ? [["now", showing]] : []), ...releaseGroups(films.filter((f) => !showing.includes(f)))]);
+  const groups = now || search || popular ? new Map([["results", films]]) : old ? oldFilmGroups(films) : releaseGroups(films);
   const listings = [...groups].map(([ym, list]) => {
-    const title = search ? `Results for “${esc(state.q.trim())}”` : now || ym === "now" ? "Showing now"
-      : !popular ? monthTitle(ym) : filtered ? "Popular re-releases" : state.period === "upcoming" ? "Popular upcoming films" : `Popular in ${monthTitle(state.period)}`;
+    const title = search ? `Results for “${esc(state.q.trim())}”` : now ? "Showing now"
+      : old && !popular ? oldFilmTitle(ym, list) : !popular ? monthTitle(ym) : old ? "Popular re-releases" : state.period === "upcoming" ? "Popular upcoming films" : `Popular in ${monthTitle(state.period)}`;
     const sale = list.filter((f) => bookingState(f) === "sale").length;
     // Films at your cinemas come first; the ones with only a UK date follow under their own line.
-    const soon = search || popular ? [] : list.filter((f) => bookingState(f) === "track");
+    const soon = search || popular || old ? [] : list.filter((f) => bookingState(f) === "track");
     const here = list.filter((f) => !soon.includes(f));
     return `<section class="month-group" aria-labelledby="m-${esc(ym)}">
       <div class="month-head${now ? " sr-only" : ""}"><h2 id="m-${esc(ym)}">${title}</h2>
-        <span>${plural(list.length, "film")}${sale ? `, ${sale} on sale` : ""}</span>
+        <span>${plural(list.length, "film")}${sale && ym !== "sale" ? `, ${sale} on sale` : ""}</span>
       </div>
       ${here.length ? `<ol class="catalogue">${here.map(filmRow).join("")}</ol>` : ""}
       ${soon.length ? `<h3 class="soon-h">${STATE_LABEL.track}<span>${plural(soon.length, "film")} with a UK date</span></h3><ol class="catalogue">${soon.map(filmRow).join("")}</ol>` : ""}
@@ -1353,7 +1347,7 @@ function renderDetails() {
   const year = f.reRelease && f.originalYear ? ` <span class="fd-year">${esc(f.originalYear)}</span>` : "";
   const metaLine = meta(f, 22, [f.event && "Event"]);
   const kicker = several() || following ? "" : `<p class="fd-where">${esc(data.cinema)}</p>`;
-  const reKick = f.reRelease ? `<p class="fd-kick">${f.distribution?.age ? ordinal(f.distribution.age) + " anniversary" : "Re-release"}</p>` : "";
+  const reKick = f.reRelease ? `<p class="fd-kick">${anniversaryOf(f) ? ordinal(anniversaryOf(f)) + " anniversary" : "Re-release"}</p>` : "";
   const synOpen = $("#d-syn")?.dataset.open === "true" && $("#d-syn")?.dataset.key === f.key;
 
   // Starring is the one alert control the backend has; it's the main next step until a film is bookable.
@@ -2360,7 +2354,7 @@ function currentRoute(filmKey = state.detailsKey) {
   const films = state.page === "films";
   return {
     page: state.page,
-    period: films && !state.q.trim() && state.filter === "all" ? state.period : null,
+    period: films && !state.q.trim() ? state.period : null,
     q: films ? state.q.trim() : "",
     film: filmKey ?? null,
     cinema: state.cinema,
@@ -2379,7 +2373,6 @@ function goPage(page, push = true) {
   if (!PAGES.includes(page)) return;
   const changed = state.page !== page;
   state.page = page;
-  state.filter = "all";
   state.search = null;
   state.q = $("#q").value = "";
   $("#clear-q").classList.add("hidden");
@@ -2437,7 +2430,6 @@ function setQuery(q, write = true) {
   if (state.page !== "films" && q) {
     moved = true;
     state.page = "films";
-    state.filter = "all";
     if (state.data) renderFilter();
   }
   if (state.q !== q) state.search = null;
@@ -2549,13 +2541,6 @@ document.addEventListener("click", (e) => {
     renderTimeline();
     return scrollListingsIntoView();
   }
-  if (t.dataset.filter) {
-    state.filter = state.filter === t.dataset.filter ? "all" : t.dataset.filter; // pressing it again clears it
-    writeRoute("replace", null);
-    renderFilter();
-    renderTimeline();
-    return scrollListingsIntoView();
-  }
   if (t.dataset.action === "retry") return load();
   if (t.dataset.timesDay || t.dataset.showtime) {
     if (t.getAttribute("aria-disabled") === "true") return;
@@ -2577,7 +2562,7 @@ document.addEventListener("click", (e) => {
 
 $("#q").addEventListener("input", (e) => setQuery(e.target.value));
 $("#q").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && state.filter === "all" && !state.search?.loading) explore("search");
+  if (e.key === "Enter" && !state.search?.loading) explore("search");
   if (e.key === "Escape" && e.target.value) {
     e.target.value = "";
     setQuery("");
