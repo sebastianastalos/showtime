@@ -117,6 +117,11 @@ and `.seg` share one selected look: a fill plus a hairline ring. Search spans
 every mode.
 Horizontal strips fade at whichever edge has more to scroll.
 
+A poster card says three things under the poster: the title, the scores, and one line for
+when you can see it ("Until Thu 7 Jan", "Fri 1 Jan, on sale"). A re-release adds its year
+after the title, or its anniversary above it. New, New dates and Booked sit on the poster's
+corner. Certificate, running time and cinemas are for the list view and the film's page.
+
 Under a film's title: the critics' mark and score, then Letterboxd's ("77%", "4.2/5").
 The critics' mark is a tomato, a gold-sealed tomato when certified fresh, or a green
 splat under 60%, so the state never rests on colour alone. Show whichever scores
@@ -131,7 +136,7 @@ Don't separate text with middle dots. Facts that read as a phrase use words or a
 comma ("12 films, 3 on sale"); separate facts on one line get a wide gap
 (`GAP`), as in "1h 40m  Tomorrow". Discord messages follow the same rule.
 
-Showing now lists what leaves soonest first. A showing film's card gives the
+Showing now lists what leaves soonest first. In the list a showing film gives the
 next day you can see it and "Showing until", never its old release date.
 When no local title matches a search, TMDB is searched once typing pauses.
 

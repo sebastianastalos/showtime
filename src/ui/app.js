@@ -339,11 +339,13 @@ function poster(f, cls) {
   return `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-title="${esc(f.title)}" data-initial="${esc(initial(f))}"${backup}>`;
 }
 
+// A poster card names an anniversary, unless the title does; other re-releases get their year.
+const namesAnniversary = (f) => Boolean(anniversaryOf(f)) && !/anniversary/i.test(f.title);
 function reTag(f) {
   if (!f.reRelease) return "";
   const age = anniversaryOf(f);
   const label = age ? `${ordinal(age)} anniversary` : "Re-release";
-  return `<span class="release-label">${label}${f.originalYear ? `, ${esc(f.originalYear)}` : ""}</span>`;
+  return `<span class="release-label${namesAnniversary(f) ? "" : " for-list"}">${label}${f.originalYear ? `, ${esc(f.originalYear)}` : ""}</span>`;
 }
 
 const STATE_LABEL = { now: "Showing now", sale: "Tickets on sale", await: "Awaiting tickets", track: "Not at your cinema yet" };
@@ -930,6 +932,17 @@ function scoreLine({ scores }) {
     letterboxd == null ? "" : item("s-lb", letterboxd.toFixed(1), "/5", `Letterboxd ${letterboxd.toFixed(1)} out of 5. `)}</span>`;
 }
 
+// A poster card's one line under the scores: when you can see it, and whether you can book.
+function cardLine(f, { showing, last, date }) {
+  if (last) return last;
+  const state = bookingState(f);
+  const text = showing ? f.firstDate === f.lastDate ? `${nextDay(f.firstDate)} only` : `Until ${shortDay(f.lastDate)}`
+    : state === "sale" ? `${date}, on sale` : date;
+  return `<span class="st st-${state}"><i aria-hidden="true"></i><span>${state === "sale" ? "" : `<span class="sr-only">${STATE_LABEL[state]}. </span>`}${esc(text)}</span></span>`;
+}
+
+// Both views come from the same markup: a poster card shows the title, scores and one line,
+// and the list, which has the width, says the rest. "for-grid" and "for-list" pick between them.
 function filmRow(f) {
   const day = dueDate(f);
   const showing = isShowing(f);
@@ -941,13 +954,15 @@ function filmRow(f) {
   const label = external && !day && !f.watched ? "" : bookingLabel(f, showing && !last && f.lastDate ? f.firstDate === f.lastDate ? "One day only" : `Showing until ${shortDay(f.lastDate)}` : undefined);
   const where = whereLine(f);
   const badge = isNewSale(f) ? tagNew() : hasFresh(f) ? tagNew("New dates") : "";
+  const corner = tagMark(f) || badge;
   return `<li class="film-entry">
   <button type="button" class="film-row listing-row" data-open="${esc(f.key)}">
-    <span class="cover">${poster(f, "rounded-field")}<span class="action-hint" aria-hidden="true">${action}</span></span>
+    <span class="cover">${poster(f, "rounded-field")}${corner ? `<span class="film-corner for-grid">${corner}</span>` : ""}<span class="action-hint" aria-hidden="true">${action}</span></span>
     <span class="film-copy">
       ${reTag(f)}
-      <span class="clamp-2 film-title">${titleHtml(f)}</span>
+      <span class="clamp-2 film-title">${titleHtml(f)}${f.reRelease && f.originalYear && !namesAnniversary(f) ? ` <span class="film-year for-grid">${esc(f.originalYear)}</span>` : ""}</span>
       ${scoreLine(f)}
+      <span class="film-line for-grid">${cardLine(f, { showing, last, date: String(date) })}</span>
       <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event"])}</span>
       ${label || badge || last || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${last}${badge}</span>` : ""}
       ${where ? `<span class="film-where"><span class="sr-only">At </span>${esc(where)}</span>` : ""}

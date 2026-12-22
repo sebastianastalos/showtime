@@ -463,6 +463,11 @@ img.poster.is-loading { opacity: 0; }
 .release-label { font-weight: 500; }
 [data-view="list"] .listing-row:hover .film-title { text-decoration: underline; }
 [data-view="grid"] .catalogue { display: grid; grid-template-columns: repeat(auto-fill,minmax(var(--poster-min),1fr)); gap: 40px 22px; }
+[data-view="grid"] :is(.film-meta, .film-state, .film-where, .for-list), [data-view="list"] .for-grid { display: none; }
+.film-year { color: var(--text-2); font-weight: 400; }
+.film-line .st { white-space: normal; }
+.film-corner { position: absolute; left: 8px; top: 8px; display: flex; }
+.film-corner > * { background: rgb(14 17 20 / 82%); color: #fff; }
 [data-view="grid"] .film-entry { display: block; border: none; }
 [data-view="grid"] .listing-row { flex-direction: column; width: 100%; align-items: stretch; padding: 0; gap: 12px; }
 [data-view="grid"] .cover { width: 100%; transition: transform var(--med) var(--ease); }
@@ -478,6 +483,7 @@ img.poster.is-loading { opacity: 0; }
 @media (hover: hover) and (pointer: fine) and (width > 760px) {
   [data-view="grid"] .film-entry:is(:hover,:focus-within) .cover { transform: translateY(-3px); box-shadow: var(--shadow-lift); border-radius: var(--r-sm); }
   [data-view="grid"] .film-entry:is(:hover,:focus-within) > .star { opacity: 1; }
+  [data-view="grid"] .film-entry:is(:hover,:focus-within) .film-corner { display: none; } /* the action takes its place */
   [data-view="grid"] .film-entry:is(:hover,:focus-within) .action-hint {
     display: block; position: absolute; top: 10px; left: 8px; padding: 6px 8px;
     background: rgb(14 17 20 / 85%); color: white; border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: 500;
