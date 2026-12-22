@@ -178,9 +178,11 @@ screenings trigger the booking alert. Matching depends on ODEON's title and
 release year, so ambiguous remakes and unusual listing names can still be missed.
 
 With an [MDBList](https://mdblist.com/preferences/#api) key as well (free, 1,000
-requests a day), a film's sheet shows its IMDb, Rotten Tomatoes (critics and
-audience) and Letterboxd scores. A film is looked up only when its sheet is opened,
-and scores are cached for three days in `ratings-cache.json`.
+requests a day), each film in the lists shows its Rotten Tomatoes critics' score and
+its Letterboxd score, and a film's sheet adds IMDb and the Rotten Tomatoes audience.
+Opening the page is what refreshes them: one request covers every film that's due
+(daily for new releases, every three days for the rest and weekly for re-releases),
+and they are cached in `ratings-cache.json` for up to a week.
 
 BBFC symbols come from ODEON's CDN. The Dolby and IMAX marks are public-domain
 vectors from Wikimedia Commons. The IMDb, Rotten Tomatoes and Letterboxd marks come

@@ -443,6 +443,14 @@ img.poster.is-loading { opacity: 0; }
 .film-copy { display: flex; flex-direction: column; align-items: start; gap: 6px; min-width: 0; }
 .film-title { font-size: var(--fs-body); line-height: 1.3; font-weight: 500; letter-spacing: -.006em; overflow-wrap: anywhere; }
 .film-meta { line-height: 1.45; }
+.film-scores { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
+.film-score { display: inline-flex; align-items: center; gap: 5px; }
+.film-score svg { width: 16px; height: 16px; flex: none; }
+/* A list row has room beside the text, so the scores line up in a column there. */
+@media (width > 760px) {
+  [data-view="list"] .film-copy { flex: 1; position: relative; padding-right: 12rem; }
+  [data-view="list"] .film-scores { position: absolute; right: 0; top: 50%; translate: 0 -50%; display: grid; grid-template-columns: repeat(2, 4.5rem); width: 10rem; }
+}
 .film-state { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .film-state .st { white-space: normal; min-width: 0; }
 .film-where { font-size: var(--fs-meta); line-height: 1.4; color: var(--text-2); }

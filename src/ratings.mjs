@@ -1,92 +1,181 @@
-// Review scores for the details sheet: IMDb, Rotten Tomatoes (critics and audience) and
-// Letterboxd, all via MDBList (https://mdblist.com) by TMDB id. Looked up only when a
-// film's sheet opens, and cached on disk (MDBList allows up to 7 days for personal use).
+// Review scores: IMDb, Rotten Tomatoes (critics and audience) and Letterboxd, all via MDBList
+// (https://mdblist.com) by TMDB id. One request covers up to 200 films, so the lists show the
+// critics' and Letterboxd scores and a film's page shows all four from the same cache.
+//
+// MDBList asks for data to be fetched when it's needed rather than on a timer, and kept no
+// longer than 7 days. So opening the page is what refreshes the films that are due.
 
 import { readJson, writeJson } from "./store.mjs";
 
-const API = "https://api.mdblist.com/";
-const FOUND_TTL_MS = 3 * 864e5;
-const EMPTY_TTL_MS = 864e5; // films not out yet gain scores later
+const API = "https://api.mdblist.com/tmdb/movie/";
+const DAY = 864e5;
+const KEEP_MS = 7 * DAY;
+const BATCH = 200;
+const BATCH_GAP_MS = 10 * 60_000;
+const RETRY_MS = 3600_000;
+const FORMAT = 2; // entries saved in another shape are read again
 
-// MDBList source -> what the page shows. Values are kept on the provider's own scale.
+// MDBList source -> what the page shows. MDBList gives Letterboxd out of 10; the page uses its own 5.
 const SOURCES = {
   imdb: { id: "imdb", max: 10 },
-  tomatoes: { id: "tomatoes", max: 100 },
-  popcorn: { id: "popcorn", max: 100 },
-  tomatoesaudience: { id: "popcorn", max: 100 },
-  letterboxd: { id: "letterboxd", max: 5 },
+  tomatoes: { id: "tomatoes", max: 100, zero: true },
+  popcorn: { id: "popcorn", max: 100, zero: true },
+  tomatoesaudience: { id: "popcorn", max: 100, zero: true },
+  letterboxd: { id: "letterboxd", max: 10, scale: 0.5 },
 };
 
+/** One film from an MDBList reply, as [{id, value, votes, url, certified?}]. */
+export function parseRatings(item, tmdbId) {
+  const imdbId = item.ids?.imdb ?? item.imdbid ?? item.imdb_id ?? null;
+  const certified = (item.keywords ?? []).some((k) => (k?.name ?? k) === "certified-fresh");
+  const out = [];
+  for (const r of Array.isArray(item.ratings) ? item.ratings : []) {
+    const src = SOURCES[r?.source];
+    const value = Number(r?.value);
+    if (!src || r.value == null || !Number.isFinite(value) || value < 0 || value > src.max) continue;
+    if (value === 0 && !(src.zero && r.votes > 0)) continue; // 0% happens; a bare 0 means no score yet
+    if (out.some((o) => o.id === src.id)) continue;
+    out.push({
+      id: src.id,
+      value: value * (src.scale ?? 1),
+      votes: Number(r.votes) || null,
+      url: src.id === "imdb" && imdbId ? `https://www.imdb.com/title/${imdbId}/` : src.id === "letterboxd" ? `https://letterboxd.com/tmdb/${tmdbId}/` : null,
+      ...(src.id === "tomatoes" && certified && value >= 60 && { certified: true }),
+    });
+  }
+  return out;
+}
+
+/** How long a film's scores stay current: a new release's move daily, an old film's hardly ever. */
+export function ratingsTtl(film, now = Date.now()) {
+  const opens = Date.parse(film?.firstDate ?? film?.releaseDate ?? film?.ukDate ?? "");
+  if (film?.reRelease) return KEEP_MS;
+  return opens > now - 30 * DAY && opens < now + 14 * DAY ? DAY : 3 * DAY;
+}
+
 export class Ratings {
-  constructor({ key, cacheFile, log = console.log }) {
+  constructor({ key, cacheFile, log = console.log, now = Date.now }) {
     this.key = key?.trim();
     this.cacheFile = cacheFile;
     this.log = log;
+    this.now = now;
     this.cache = null;
+    this.loading = null;
+    this.wanted = new Map(); // TMDB id -> film, waiting for the next batch
+    this.batch = null;
+    this.nextBatch = 0;
+    this.pausedUntil = 0; // after a refusal, nothing is asked until then
     this.inflight = new Map();
     this.saving = Promise.resolve(); // writes go one at a time: they share a .tmp file
-  }
-
-  save() {
-    this.saving = this.saving
-      .then(() => writeJson(this.cacheFile, this.cache))
-      .catch((err) => this.log(`ratings: couldn't save the cache: ${err.message}`));
-    return this.saving;
   }
 
   get enabled() {
     return Boolean(this.key);
   }
 
-  async fetch(tmdbId) {
-    const url = new URL(`tmdb/movie/${encodeURIComponent(tmdbId)}/`, API);
-    url.searchParams.set("apikey", this.key);
-    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
-    if (res.status === 404) return [];
-    if (res.status === 401 || res.status === 403) throw new Error(`MDBList rejected the key (${res.status})`);
-    if (res.status === 429) throw new Error("MDBList's daily limit is used up");
-    if (!res.ok) throw new Error(`MDBList -> HTTP ${res.status}`);
-    const data = /** @type {any} */ (await res.json());
-    const imdbId = data.imdbid ?? data.imdb_id ?? data.ids?.imdb ?? null;
-    const out = [];
-    for (const r of Array.isArray(data.ratings) ? data.ratings : []) {
-      const src = SOURCES[r?.source];
-      const value = Number(r?.value);
-      if (!src || r.value == null || !Number.isFinite(value) || value <= 0 || value > src.max) continue;
-      if (out.some((o) => o.id === src.id)) continue;
-      out.push({
-        id: src.id,
-        value,
-        votes: Number(r.votes) || null,
-        url: src.id === "imdb" && imdbId ? `https://www.imdb.com/title/${imdbId}/` : src.id === "letterboxd" ? `https://letterboxd.com/tmdb/${tmdbId}/` : null,
-      });
-    }
-    return out;
+  load() {
+    return (this.loading ??= readJson(this.cacheFile, {}).then((saved) => {
+      this.cache = Object.fromEntries(Object.entries(saved).filter(([, e]) => e?.v === FORMAT && this.now() - e.at < KEEP_MS));
+    }));
   }
 
-  /** @returns {Promise<{id:string,value:number,votes:number|null,url:string|null}[]>} */
-  async forFilm(tmdbId) {
+  save() {
+    this.saving = this.saving
+      .then(() => {
+        for (const [id, e] of Object.entries(this.cache)) if (this.now() - e.at >= KEEP_MS) delete this.cache[id];
+        return writeJson(this.cacheFile, this.cache);
+      })
+      .catch((err) => this.log(`ratings: couldn't save the cache: ${err.message}`));
+    return this.saving;
+  }
+
+  /** What's known, unless it's older than MDBList allows. */
+  held(tmdbId) {
+    const hit = this.cache?.[tmdbId];
+    return hit && this.now() - hit.at < KEEP_MS ? hit : null;
+  }
+
+  due(tmdbId, film) {
+    const hit = this.held(tmdbId);
+    return !hit || this.now() - hit.at >= (hit.ratings.length ? ratingsTtl(film, this.now()) : Math.min(DAY, ratingsTtl(film, this.now())));
+  }
+
+  async fetch(ids) {
+    if (this.now() < this.pausedUntil) throw new Error("MDBList isn't being asked for now");
+    const url = new URL(API);
+    url.searchParams.set("apikey", this.key);
+    let res;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: ids.map(Number), append_to_response: ["keyword"] }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (err) {
+      this.pausedUntil = this.now() + 60_000;
+      throw new Error(`MDBList: ${err.message}`);
+    }
+    if (!res.ok) {
+      const wait = Number(res.headers.get("retry-after")) * 1000;
+      this.pausedUntil = this.now() + (res.status === 429 && wait > 0 ? wait : RETRY_MS);
+      if (res.status === 401 || res.status === 403) throw new Error(`MDBList rejected the key (${res.status})`);
+      if (res.status === 429) throw new Error("MDBList's daily limit is used up");
+      throw new Error(`MDBList -> HTTP ${res.status}`);
+    }
+    const body = await res.json();
+    if (!Array.isArray(body)) throw new Error("MDBList sent something unexpected");
+    const found = new Map(body.map((item) => [String(item?.ids?.tmdb), item]));
+    for (const id of ids) {
+      const item = found.get(String(id));
+      this.cache[id] = { v: FORMAT, ratings: item ? parseRatings(item, id) : [], at: this.now() };
+    }
+    this.save();
+  }
+
+  /** The two scores a list shows, from the cache only. Undefined when there are none. */
+  brief(tmdbId) {
+    const ratings = this.held(tmdbId)?.ratings ?? [];
+    const critics = ratings.find((r) => r.id === "tomatoes");
+    const letterboxd = ratings.find((r) => r.id === "letterboxd");
+    if (!critics && !letterboxd) return undefined;
+    return {
+      ...(critics && { tomatoes: critics.value, ...(critics.certified && { certified: true }) }),
+      ...(letterboxd && { letterboxd: letterboxd.value }),
+    };
+  }
+
+  /** Reads whichever of these films are due, in the background. Never throws. */
+  async refresh(films) {
+    if (!this.enabled) return;
+    await this.load().catch(() => { this.cache ??= {}; });
+    for (const f of films) if (f.tmdbId && this.due(f.tmdbId, f)) this.wanted.set(f.tmdbId, f);
+    if (this.batch || !this.wanted.size || this.now() < Math.max(this.nextBatch, this.pausedUntil)) return this.batch;
+    const ids = [...this.wanted].filter(([id, f]) => this.due(id, f)).map(([id]) => id).slice(0, BATCH);
+    for (const id of this.wanted.keys()) if (!ids.length || ids.includes(id)) this.wanted.delete(id);
+    if (!ids.length) return;
+    this.nextBatch = this.now() + BATCH_GAP_MS;
+    this.batch = this.fetch(ids)
+      .then(() => this.log(`ratings: read ${ids.length} film(s)`), (err) => this.log(`ratings: ${err.message}`))
+      .finally(() => { this.batch = null; });
+    return this.batch;
+  }
+
+  /** @returns {Promise<{id:string,value:number,votes:number|null,url:string|null,certified?:boolean}[]>} */
+  async forFilm(tmdbId, film = null) {
     if (!this.enabled || !tmdbId) return [];
-    this.cache ??= await readJson(this.cacheFile, {});
-    const hit = this.cache[tmdbId];
-    const ttl = hit?.ratings.length ? FOUND_TTL_MS : EMPTY_TTL_MS;
-    if (hit && Date.now() - hit.at < ttl) return hit.ratings;
-    if (this.inflight.has(tmdbId)) return this.inflight.get(tmdbId);
-    const job = this.fetch(tmdbId)
-      .then(
-        (ratings) => {
-          this.cache[tmdbId] = { ratings, at: Date.now() };
-          this.save();
-          return ratings;
-        },
-        (err) => {
-          this.log(`ratings: ${err.message}`);
-          if (hit) return hit.ratings; // stale beats nothing
-          throw err;
-        },
-      )
-      .finally(() => this.inflight.delete(tmdbId));
-    this.inflight.set(tmdbId, job);
-    return job;
+    await this.load();
+    if (!this.due(tmdbId, film)) return this.held(tmdbId).ratings;
+    if (!this.inflight.has(tmdbId)) {
+      this.inflight.set(tmdbId, this.fetch([tmdbId]).finally(() => this.inflight.delete(tmdbId)));
+    }
+    try {
+      await this.inflight.get(tmdbId);
+    } catch (err) {
+      const hit = this.held(tmdbId);
+      if (!hit) throw err;
+      this.log(`ratings: ${err.message}`);
+    }
+    return this.held(tmdbId)?.ratings ?? [];
   }
 }

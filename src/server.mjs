@@ -282,7 +282,14 @@ export function startServer({
               return result;
             });
           }
-          if (!schedule) return send(200, await horizon);
+          const scored = (list) => {
+            void ratings?.refresh(list);
+            return list.map((f) => ({ ...f, scores: ratings?.brief(f.tmdbId) }));
+          };
+          if (!schedule) {
+            const found = await horizon;
+            return send(200, { ...found, films: scored(found.films) });
+          }
           const [suggestions, programme] = await Promise.allSettled([horizon, schedule.read()]);
           const listing = programme.status === "fulfilled" ? programme.value : null;
           if (suggestions.status === "rejected") {
@@ -291,7 +298,7 @@ export function startServer({
           }
           const dated = withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
             listing ?? { rows: [], unavailable: true }, londonDate());
-          return send(200, { ...dated, returns: await Promise.all(dated.returns.map(returning)) });
+          return send(200, { ...dated, films: scored(dated.films), returns: scored(await Promise.all(dated.returns.map(returning))) });
         } catch {
           if (pathname === "/api/horizon") refreshAt = 0;
           return send(502, { error: "Couldn't reach TMDB. Try again later." });
@@ -309,6 +316,7 @@ export function startServer({
         const match = scheduleMatcher(scheduleRows);
         const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
         const all = everywhere();
+        await ratings?.load().catch(() => {});
         const films = all.films
           .map((f) => {
             const here = snapshot.dates.get(f.key) ?? [];
@@ -324,6 +332,7 @@ export function startServer({
               // The last date of a run that has ended, so the page can file it under Past.
               lastShown: d.length ? null : snapshot.lastShown?.get(f.key) ?? null,
               ...(popularity && { popularity: popularity.get(tmdbId) }),
+              scores: ratings?.brief(tmdbId),
               ...(venues && { at }), // cinema id -> [first date, last date]
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
@@ -336,6 +345,7 @@ export function startServer({
           // Drop catalogue entries that opened elsewhere and never came here.
           .filter((f) => f.watched || f.status === "bookable" || f.releaseDate >= recent)
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
+        void ratings?.refresh([...films, ...following]); // for the next look; this one never waits
         return send(200, {
           cinema: snapshot.cinema,
           cinemas: venues?.list(snapshot.cinema),
@@ -353,7 +363,7 @@ export function startServer({
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
               const key = f.key ?? `tmdb:${f.tmdbId}`;
-              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId) }) };
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId) }), scores: ratings?.brief(f.tmdbId) };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),
@@ -385,7 +395,7 @@ export function startServer({
         const film = everywhere().films.find((f) => f.key === key);
         if (!film?.tmdbId || !ratings?.enabled) return send(200, { ratings: [] });
         try {
-          return send(200, { ratings: await ratings.forFilm(film.tmdbId) });
+          return send(200, { ratings: await ratings.forFilm(film.tmdbId, film) });
         } catch (err) {
           return send(502, { error: err.message });
         }
@@ -408,6 +418,7 @@ export function startServer({
           if (!elsewhere.length) return send(502, { error: `ODEON didn't return times: ${local.reason.message}` });
         }
         const result = local.status === "fulfilled" ? local.value : { days: [], more: false, missing: ["odeon"] };
+        if (result?.failed) log(`showtimes: ODEON has no answer for ${result.failed.join(", ")}`);
         const until = Date.now() + SHOWTIME_ID_TTL_MS;
         for (const day of result?.days ?? []) for (const s of day.showtimes) listed.set(s.id, until);
         if (listed.size > 5000) for (const [id, t] of listed) if (t <= Date.now()) listed.delete(id);

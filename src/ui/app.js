@@ -911,6 +911,20 @@ function listed() {
   return ranked() ? [...list].sort(popularFirst) : list; // ones without a score keep their order, last
 }
 
+// Rotten Tomatoes' own three states: under 60% is rotten, and the best-reviewed are certified.
+const criticsMark = (v, certified) => (v < 60 ? ["s-rotten", "rotten"] : certified ? ["s-certified", "certified fresh"] : ["s-fresh", "fresh"]);
+
+// Under a film's title: the critics' score and Letterboxd's, whichever there are.
+function scoreLine({ scores }) {
+  if (!scores) return "";
+  const item = (mark, value, unit, say) =>
+    `<span class="film-score"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#${mark}"/></svg><span aria-hidden="true">${value}${unit}</span><span class="sr-only">${say}</span></span>`;
+  const { tomatoes, certified, letterboxd } = scores;
+  const [mark, word] = tomatoes == null ? [] : criticsMark(tomatoes, certified);
+  return `<span class="film-scores">${tomatoes == null ? "" : item(mark, Math.round(tomatoes), "%", `Rotten Tomatoes critics ${Math.round(tomatoes)}%, ${word}. `)}${
+    letterboxd == null ? "" : item("s-lb", letterboxd.toFixed(1), "/5", `Letterboxd ${letterboxd.toFixed(1)} out of 5. `)}</span>`;
+}
+
 function filmRow(f) {
   const day = dueDate(f);
   const showing = isShowing(f);
@@ -928,6 +942,7 @@ function filmRow(f) {
     <span class="film-copy">
       ${reTag(f)}
       <span class="clamp-2 film-title">${titleHtml(f)}</span>
+      ${scoreLine(f)}
       <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event"])}</span>
       ${label || badge || last || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${last}${badge}</span>` : ""}
       ${where ? `<span class="film-where"><span class="sr-only">At </span>${esc(where)}</span>` : ""}
@@ -1289,7 +1304,7 @@ const SCORES_TTL_MS = 30 * 60_000;
 // pixels and are large enough for their lettering to read on an ordinary screen.
 const SCORE_SOURCES = {
   imdb: { mark: "s-imdb", box: "0 0 38 20", cls: "h-5 w-[2.375rem]", name: "IMDb", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 10` },
-  tomatoes: { mark: "s-tomatoes", box: "0 0 24 24", cls: "size-6", name: "Rotten Tomatoes critics", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
+  tomatoes: { box: "0 0 24 24", cls: "size-6", name: "Rotten Tomatoes critics", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
   popcorn: { mark: "s-popcorn", box: "0 0 24 24", cls: "size-6", name: "Rotten Tomatoes audience", show: (v) => `${Math.round(v)}%`, say: (v) => `${Math.round(v)}%` },
   letterboxd: { mark: "s-letterboxd", box: "0 0 32 12", cls: "h-3 w-8", name: "Letterboxd", show: (v) => v.toFixed(1), say: (v) => `${v.toFixed(1)} out of 5` },
 };
@@ -1329,9 +1344,9 @@ function renderScores(f, arriving = false) {
     ? `<ul class="fd-scores ${arriving ? "fade-in" : ""}" aria-label="Review scores">${items
         .map(
           ([s, r]) => `<li title="${s.name}">
-  <svg class="${s.cls} shrink-0" viewBox="${s.box}" aria-hidden="true"><use href="#${s.mark}"/></svg>
+  <svg class="${s.cls} shrink-0" viewBox="${s.box}" aria-hidden="true"><use href="#${s.mark ?? criticsMark(r.value, r.certified)[0]}"/></svg>
   <span class="fd-score" aria-hidden="true">${s.show(r.value)}</span>
-  <span class="sr-only">${s.name} ${s.say(r.value)}</span>
+  <span class="sr-only">${s.name} ${s.say(r.value)}${s.mark ? "" : `, ${criticsMark(r.value, r.certified)[1]}`}</span>
 </li>`,
         )
         .join("")}</ul>`
@@ -1636,7 +1651,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   const chosen = chosenCinemas();
   const mine = chosen && hit.data.days.map((d) => ({ ...d, showtimes: d.showtimes.filter((s) => chosen.has(s.venue)) })).filter((d) => d.showtimes.length);
   const days = mine?.length ? mine : hit.data.days;
-  const { more, missing } = hit.data;
+  const { more, missing, failed } = hit.data;
   const day = days.find((d) => d.date === state.timesDay) ?? days[0];
   state.timesDay = day.date;
   const now = Date.now();
@@ -1714,6 +1729,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
         : `<p class="fd-meta">${state.timesAccess ? "No accessible screenings this day. Try another date." : "No showings this day."}</p>`}
     </div>
     ${missing?.includes("odeon") ? '<p class="fd-label" role="status">ODEON’s times couldn’t be loaded just now.</p>' : ""}
+    ${failed ? `<p class="fd-label" role="status">ODEON’s times for ${esc(failed.length > 2 ? `${failed.length} dates` : failed.map(shortDay).join(" and "))} couldn’t be loaded just now.</p>` : ""}
     ${chosen && !mine.length ? '<p class="fd-label">Not at the cinemas you’ve chosen, so these are the others.</p>' : ""}
     <p class="fd-label fd-note">The bar shows how full a showing is. Amber means ${several() ? "nearly full" : "fewer than 20 seats left"}.${offerAccess ? " Subtitled, audio-described and relaxed showings count as accessible." : ""}</p>
     ${more ? `<a class="fd-link" href="${esc(f.url)}" target="_blank" rel="noopener">Later dates on ODEON${icon("arrow")}</a>` : ""}

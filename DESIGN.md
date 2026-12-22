@@ -111,6 +111,11 @@ and `.seg` share one selected look: a fill plus a hairline ring. Search and the
 re-release filter span months.
 Horizontal strips fade at whichever edge has more to scroll.
 
+Under a film's title: the critics' mark and score, then Letterboxd's ("77%", "4.2/5").
+The critics' mark is a tomato, a gold-sealed tomato when certified fresh, or a green
+splat under 60%, so the state never rests on colour alone. Show whichever scores
+exist; with none, leave the line out. List view puts them in a column on the right.
+
 Posters load at the size the screen needs. ODEON's comes first; TMDB's replaces one
 missing or under 300px wide.
 
