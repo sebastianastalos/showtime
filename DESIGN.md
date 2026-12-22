@@ -222,6 +222,8 @@ A UK date alone never counts as availability.
 - Under `pointer: coarse`, keep touch targets at least 44px and account for
   device safe areas.
 - Under forced colours, selected states keep a visible border.
+- With a password set, anyone not signed in is a guest whose stars live in their browser. Never
+  promise a guest an alert, and show the sign-in only in Settings: friends don't need it.
 - Respect reduced motion and use short transitions for feedback.
 - Only two things move for their own sake, both in `src/ui/motion.js`: a film's poster travels
   between its card and its page, and starring a film pops popcorn. Unstarring and Undo don't.

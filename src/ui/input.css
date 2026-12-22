@@ -512,6 +512,13 @@ img.poster.is-loading { opacity: 0; }
 .settings-block h3 { display: block; padding: 20px 0 6px; border-bottom: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); }
 .settings-block .toggle { flex: none; }
 .settings-block label { cursor: pointer; }
+#s-login-h { outline: none; }
+#sign-in { display: grid; grid-template-columns: minmax(0, 260px) auto; justify-content: start; gap: 8px; }
+#sign-in > label, #sign-in-error { grid-column: 1 / -1; font-size: var(--fs-meta); }
+#sign-in-error { margin: 0; color: var(--warn); }
+#sign-in-error:empty { display: none; }
+#password { min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: var(--r-md); background: transparent; color: var(--text); font-size: max(1rem, var(--fs-ui)); }
+@media (pointer: coarse) { #password { min-height: 44px; } }
 
 /* Coarse pointers get 44px targets whatever the width. */
 @media (pointer: coarse) {

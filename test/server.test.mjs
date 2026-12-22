@@ -159,7 +159,7 @@ test("/api/films and static files revalidate with ETags and compress for clients
   setStatus({ snapshot: many, lastError: null, nextCheckAt: null });
   const first = await request("/api/films");
   assert.ok(first.headers.etag);
-  assert.equal(first.headers["cache-control"], "no-cache");
+  assert.equal(first.headers["cache-control"], "private, no-cache");
   const again = await request("/api/films", { headers: { "if-none-match": first.headers.etag } });
   assert.equal(again.status, 304);
   assert.equal(again.body.length, 0);

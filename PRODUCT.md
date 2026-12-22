@@ -8,7 +8,7 @@ web
 
 ## Users
 
-One person (the owner), using it alone. Opens the watchlist page on a PC and on a phone, in no single dominant setting, with a dark default and an optional device theme. Arrives either knowing a title they've heard about (e.g. a new release like Werwulf) and wanting to star it fast, or curious about what's coming, especially re-releases of older films, which are easy to miss.
+One person (the owner), who may share the page with a few friends as guests. Opens the watchlist page on a PC and on a phone, in no single dominant setting, with a dark default and an optional device theme. Arrives either knowing a title they've heard about (e.g. a new release like Werwulf) and wanting to star it fast, or curious about what's coming, especially re-releases of older films, which are easy to miss.
 
 ## Product Purpose
 
@@ -20,7 +20,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 
 ## Operating Context
 
-- Runs as a container on a home NAS. The page is reached over Tailscale via Caddy at a private subdomain, with no login.
+- Runs as a container on a home NAS. The page is reached over Tailscale via Caddy at a private subdomain. An optional password separates the owner from guests, such as friends it's shared with: guests browse, and their stars stay in their own browser and never alert.
 - The checker polls every 30 minutes, and Discord is where alerts land.
 - The page is used occasionally, every week or two, plus after hearing about a film.
 

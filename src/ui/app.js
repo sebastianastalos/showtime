@@ -1,6 +1,7 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
 import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms, withAvailability } from "./booking.js";
+import { asGuest, readGuest, withMark, withStar, writeGuest } from "./guest.js";
 import { morph, onScreen, popcorn, swell } from "./motion.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -14,7 +15,8 @@ const PENDING_RETRY_MS = 5_000;
 const ERROR_RETRY_MS = 30_000;
 
 const state = {
-  data: null, // last /api/films body
+  data: null, // last /api/films body, with a guest's own choices in it
+  listing: null, // the body as it came
   loadError: null,
   fetchedAt: 0,
   q: "",
@@ -139,7 +141,7 @@ const nextDay = (iso) => {
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// Booked is the owner's own mark, saved on the server: a label, and no final-week reminder.
+// Booked is your own mark: a label and, for the owner, no final-week reminder.
 // A starred film whose run here ended a week or more ago is filed under Past without a mark.
 const markOf = (f) => f?.mark?.state ?? null;
 const MARK_LABEL = { booked: "Booked" };
@@ -172,6 +174,28 @@ const titleHtml = (f) => {
 
 // ---------- API ----------
 
+// Only the owner's stars, marks and settings are on the server, and only theirs send alerts.
+// A guest's stay in this browser.
+const isOwner = () => state.data?.owner !== false;
+const personal = (body) => (body.owner === false ? asGuest(body, readGuest(), [...(state.horizon?.returns ?? []), ...(state.horizon?.films ?? [])]) : body);
+
+async function save(path, body, f) {
+  if (!isOwner()) {
+    const saved = readGuest();
+    return writeGuest(
+      path === "/api/watch" ? withStar(saved, f, body.watched)
+        : path === "/api/mark" ? withMark(saved, f, body.state)
+          : { ...saved, shows: { ...saved.shows, ...body } },
+    );
+  }
+  try {
+    await post(path, body);
+  } catch (err) {
+    if (err.status === 401) load(); // signed out since: carry on as a guest
+    throw err;
+  }
+}
+
 async function post(path, body) {
   const r = await fetch(path, {
     method: "POST",
@@ -180,7 +204,7 @@ async function post(path, body) {
   });
   if (!r.ok) {
     const err = await r.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${r.status}`);
+    throw Object.assign(new Error(err.error || `HTTP ${r.status}`), { status: r.status });
   }
 }
 
@@ -202,7 +226,8 @@ async function load() {
     for (const f of body.films) f._n = norm(f.title);
     body.following ??= [];
     const first = !state.data;
-    state.data = body;
+    state.listing = body;
+    state.data = personal(body);
     state.loadError = null;
     state.fetchedAt = Date.now();
     STATE_LABEL.track = several() ? "Not at your cinemas yet" : "Not at your cinema yet";
@@ -249,6 +274,7 @@ async function explore(type) {
   }
   request.loading = false;
   if (state[type] !== request) return;
+  if (!search && !isOwner() && !state.saving.size) state.data = personal(state.listing); // dates for a guest's stars
   // The dated films only show on Films, so nothing else needs drawing again for them.
   if (search || state.page === "films") keepPlace(renderTimeline);
   const { film: key } = parseRoute(location.hash);
@@ -412,14 +438,14 @@ function renderStatus() {
         c.id === "odeon" ? esc(d.cinema) : c.missing ? "Couldn’t be read. Retrying." : !c.checkedAt ? "Reading its times" : `${c.name === c.short ? "Read" : `${esc(c.name)}, read`} ${clock(c.checkedAt)}${c.stale ? ", now retrying" : ""}`}</span></li>`).join("")}</ul>`
     : esc(d.cinema);
   $("#s-cinema-hint").textContent = several()
-    ? "Alerts follow ODEON. The other cinemas are here to browse and book."
-    : "Listings and alerts follow the cinema configured on your server.";
+    ? isOwner() ? "Alerts follow ODEON. The other cinemas are here to browse and book." : "Tickets are booked on each cinema’s own site."
+    : isOwner() ? "Listings and alerts follow the cinema configured on your server." : "Listings follow the cinema configured on the server.";
   $("#sync").textContent = d.checkedAt ? `Checked ${clock(d.checkedAt)}` : "";
   $("#sync").title = d.nextCheckAt ? `Next check ${clock(d.nextCheckAt)}` : "";
   const problem = state.loadError
     ? `${state.loadError}. Showing listings from ${clock(d.checkedAt)}; retrying.`
     : d.lastError
-      ? `Checks are failing, so alerts are paused. Listings are from ${clock(d.checkedAt)}.`
+      ? `Checks are failing${isOwner() ? ", so alerts are paused" : ""}. Listings are from ${clock(d.checkedAt)}.`
       : deliveryProblem(d.deliveryError);
   $("#sync").classList.toggle("stale", Boolean(problem));
   $("#health-dot").classList.toggle("hidden", !problem);
@@ -722,7 +748,7 @@ function favEmpty() {
   return `<div class="empty">
   <span class="ic">${icon("star", "fv-ic-lg")}</span>
   <h2 class="fv-h2">Nothing starred yet</h2>
-  <p class="fv-lede">Star a film and Showtime will watch ODEON for you, alerting you the moment tickets go on sale.</p>
+  <p class="fv-lede">${isOwner() ? "Star a film and Showtime will watch ODEON for you, alerting you the moment tickets go on sale." : "Star a film to keep it here. Your stars are saved in this browser."}</p>
   <div class="fv-actions fv-center">
     <button type="button" class="btn btn-p" data-page="films">Browse upcoming films</button>
   </div>
@@ -999,7 +1025,7 @@ const scheduleLink = '<a class="link" href="https://filmdistributorsassociation.
 function hzPrompt(type, request, search) {
   const action = search && !request ? `Search TMDB for “${esc(state.q.trim())}”` : "Try again";
   return `<div class="hz-prompt">
-    <p>${request ? esc(request.error) : "Find a film before ODEON lists it and star it for alerts."}</p>
+    <p>${request ? esc(request.error) : `Find a film before ODEON lists it${isOwner() ? " and star it for alerts" : ""}.`}</p>
     <button type="button" data-explore="${type}" class="btn">${icon("search")}${action}</button>
   </div>`;
 }
@@ -1007,7 +1033,7 @@ function hzPrompt(type, request, search) {
 const hzChecking = '<p class="hz-status" role="status"><span class="loading loading-spinner loading-sm"></span>Checking TMDB…</p>';
 
 function hzSearch(request, saved, more, discovery, local) {
-  const note = discovery ? "Showtime checks these for UK cinema dates and local tickets." : "Star checks need a TMDB key. Your starred films are still here.";
+  const note = !isOwner() ? "" : discovery ? "Showtime checks these for UK cinema dates and local tickets." : "Star checks need a TMDB key. Your starred films are still here.";
   const html = discoverySection("following", `Starred, ${STATE_LABEL.track.toLowerCase()}`, note, saved);
   if (!discovery) return html;
   if (!request && autoSearches(local)) return html + hzChecking;
@@ -1016,7 +1042,7 @@ function hzSearch(request, saved, more, discovery, local) {
   const partial = request.partial ? '<p role="status" class="hz-note">Some TMDB results are temporarily unavailable. <button type="button" class="hz-link" data-explore="search">Try again</button></p>' : "";
   if (!more.length) return html + partial + `<p class="hz-empty" role="status">No ${local ? "other " : ""}matches on TMDB.</p>`;
   return html + partial + discoverySection("elsewhere", local ? "More on TMDB" : "Matches on TMDB",
-    "Star a film to follow it before ODEON lists it. Years refer to the original release.", more);
+    `${isOwner() ? "Star a film to follow it before ODEON lists it. " : ""}Years refer to the original release.`, more);
 }
 
 const hzRelease = (f) => f.distribution?.date ?? f.ukDate;
@@ -1316,7 +1342,7 @@ function detailsStatus(f) {
   if (f.status === "following") {
     const cached = f.distribution && state.data.scheduleStatus === "stale" ? " (cached)" : "";
     if (f.distribution || f.ukDate) return { tone: "track", label: STATE_LABEL.track, sub: `UK cinema date ${discoveryDate(f)}${cached}` };
-    return { tone: "track", label: STATE_LABEL.track, sub: f.watched ? "Starred for future ODEON screenings" : "No current listing" };
+    return { tone: "track", label: STATE_LABEL.track, sub: f.watched && isOwner() ? "Starred for future ODEON screenings" : "No current listing" };
   }
   const day = f.releaseDate.slice(0, 10);
   return day > today
@@ -1367,9 +1393,9 @@ function renderDetails() {
   const reKick = f.reRelease ? `<p class="fd-kick">${anniversaryOf(f) ? ordinal(anniversaryOf(f)) + " anniversary" : "Re-release"}</p>` : "";
   const synOpen = $("#d-syn")?.dataset.open === "true" && $("#d-syn")?.dataset.key === f.key;
 
-  // Starring is the one alert control the backend has; it's the main next step until a film is bookable.
+  // Starring is the owner's one alert control; it's the main next step until a film is bookable.
   const star = f.unidentified ? "" : `<button type="button" class="btn${!f.watched && !bookable ? " btn-p" : ""}" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}">${icon("star")}${
-    f.watched ? "Starred" : bookable ? "Star" : "Star and alert me"
+    f.watched ? "Starred" : bookable || !isOwner() ? "Star" : "Star and alert me"
   }</button>`;
   const trailer = f.trailer
     ? `<a class="btn fd-only-m" href="${esc(f.trailer)}" target="_blank" rel="noopener">${icon("play")}Trailer</a>`
@@ -1386,11 +1412,12 @@ function renderDetails() {
   if (f.distribution) facts.push(["Source", scheduleLink]);
 
   const atOdeon = several() ? " at ODEON" : "";
-  const alertLine = f.watched
+  const guestLine = f.watched ? `${icon("star", "fd-star-on")}Starred. It’s in your favourites in this browser.` : "Star it to keep it in your favourites.";
+  const alertLine = !isOwner() ? guestLine : f.watched
     ? `${icon("star", "fd-star-on")}Starred. Discord will ping you when tickets go on sale${atOdeon}.`
     : `Star it and Discord will ping you the moment tickets go on sale${atOdeon}.`;
   // Bookable, but not at the cinema alerts follow.
-  const odeonLine = bookable && several() && !f.at?.odeon
+  const odeonLine = isOwner() && bookable && several() && !f.at?.odeon
     ? f.elsewhere || f.releaseDate.slice(0, 10) < todayIso()
       ? `<p class="fd-alert-line">${f.watched ? `${icon("star", "fd-star-on")}Starred. Discord will ping you if it comes to ODEON.` : "Not at ODEON. Star it and Discord will ping you if it arrives."}</p>`
       : `<p class="fd-alert-line">${f.watched ? `${icon("star", "fd-star-on")}<span>ODEON hasn’t put tickets on sale yet. Discord will ping you when it does.</span>` : "ODEON hasn’t put tickets on sale yet. Star it and Discord will ping you when it does."}</p>`
@@ -1422,7 +1449,7 @@ function renderDetails() {
       <h2 id="d-track-h" class="fd-h2">${title}</h2>
       <p class="fd-panel-p">${why}</p>
       ${hzRelease(f) >= todayIso() ? calendarButton() : ""}
-      ${f.unidentified ? "" : `<p class="fd-alert-line">${f.watched ? `${icon("star", "fd-star-on")}Starred. Showtime checks for UK dates and local tickets.` : `Star it, and Showtime tells you if it comes to ${esc(several() ? "ODEON" : data.cinema)}.`}</p>`}
+      ${f.unidentified ? "" : `<p class="fd-alert-line">${!isOwner() ? guestLine : f.watched ? `${icon("star", "fd-star-on")}Starred. Showtime checks for UK dates and local tickets.` : `Star it, and Showtime tells you if it comes to ${esc(several() ? "ODEON" : data.cinema)}.`}</p>`}
     </div></section>`;
   }
 
@@ -2092,8 +2119,18 @@ $("#details").addEventListener("keydown", (e) => {
 function renderSettings() {
   const d = state.data;
   if (!d) return;
+  const owner = isOwner();
+  for (const el of $$("#settings [data-owner]")) el.hidden = !owner;
+  $("#s-listings-h").textContent = owner ? "Alerts and listings" : "Listings";
+  $("#s-listings-scope").textContent = owner ? "Saved on your server, so every device shares them." : "Saved in this browser only.";
+  $("#s-login").hidden = !d.login;
+  $("#sign-in").hidden = owner;
+  $("#s-login-h").textContent = owner ? "Signed in" : "Sign in";
+  $("#s-login-scope").textContent = owner
+    ? "Your stars and settings are on the server, and your stars send Discord alerts."
+    : "You’re browsing as a guest. Your stars stay in this browser and send no alerts. Only Showtime’s owner needs the password.";
   $("#s-alertAll").checked = d.alertAll;
-  $("#uk-alert-setting").hidden = !d.discovery;
+  $("#uk-alert-setting").hidden = !owner || !d.discovery;
   $("#s-ukAlerts").checked = d.ukAlerts !== false;
   $("#s-showEvents").checked = d.showEvents;
   $("#s-showIndian").checked = d.showIndian !== false;
@@ -2116,7 +2153,7 @@ async function saveSetting(name, value, input) {
   state.data[name] = value;
   if (name.startsWith("show")) keepPlace(renderTimeline);
   try {
-    await post("/api/settings", { [name]: value });
+    await save("/api/settings", { [name]: value });
   } catch (err) {
     state.data[name] = before;
     input.checked = before;
@@ -2191,6 +2228,7 @@ function toastUnstarred(f) {
   toast(`Unstarred ${esc(f.title)}${GAP}<button type="button" class="link font-semibold" data-star="${esc(f.key)}" data-to="on">Undo</button>`, "", { action: true });
 }
 
+const GUEST_STARRED = "Starred. It’s in your favourites in this browser.";
 async function setWatched(key, watched, trigger) {
   const f = film(key);
   if (!f || state.saving.has(key)) return;
@@ -2199,13 +2237,13 @@ async function setWatched(key, watched, trigger) {
   if (f.status === "following") {
     trigger.disabled = true;
     try {
-      await post("/api/watch", { key, watched });
+      await save("/api/watch", { key, watched }, f);
       if (watched && !undo) popcorn(trigger);
       if (!watched) {
         unstarred.set(key, { ...f, watched: false });
         toastUnstarred(f);
       } else if (undo) undo.dismiss?.();
-      else toast("Starred. Showtime checks for UK dates and local tickets.");
+      else toast(!isOwner() ? GUEST_STARRED : "Starred. Showtime checks for UK dates and local tickets.");
       await load();
     } catch (err) {
       toast(`Couldn't save the star: ${esc(err.message)}`, "error");
@@ -2232,13 +2270,14 @@ async function setWatched(key, watched, trigger) {
   apply(watched);
   if (watched && !undo) swell(trigger.isConnected ? trigger : $("#d-body [data-star]"));
   if (watched && !undo) {
-    if (f.status === "bookable") {
+    if (!isOwner()) toast(GUEST_STARRED);
+    else if (f.status === "bookable") {
       if (several() && !f.at?.odeon) toast("Starred. Discord will ping you when it’s bookable at ODEON.");
       else toast(`Starred. It’ll be in weekly times messages.${GAP}<a class="link font-semibold" href="${esc(f.url)}" target="_blank" rel="noopener">Book now</a>`, "", { action: true });
     } else toast("Starred. Discord will ping you when it’s bookable.");
   }
   try {
-    await post("/api/watch", { key, watched });
+    await save("/api/watch", { key, watched }, f);
     if (undo) undo.dismiss?.();
     else if (!watched) toastUnstarred(f);
   } catch (err) {
@@ -2252,7 +2291,7 @@ async function setWatched(key, watched, trigger) {
 // ---------- Booked ----------
 
 const MARK_DONE = {
-  booked: (f) => `Marked ${esc(f.title)} booked. No final-week reminder for it.`,
+  booked: (f) => `Marked ${esc(f.title)} booked.${isOwner() ? " No final-week reminder for it." : ""}`,
   "": (f) => `Cleared the mark on ${esc(f.title)}.`,
 };
 
@@ -2286,7 +2325,7 @@ async function setMark(key, to, trigger) {
   };
   apply(next);
   try {
-    await post("/api/mark", { key, state: to || null });
+    await save("/api/mark", { key, state: to || null }, f);
     if (undo) undo.dismiss?.();
     else {
       toast(`${MARK_DONE[to ?? ""](f)}${GAP}<button type="button" class="link font-semibold" data-mark="${esc(key)}" data-mark-to="${before?.state ?? ""}">Undo</button>`, "", { action: true });
@@ -2754,6 +2793,42 @@ $("#test-alert").addEventListener("click", async (e) => {
     btn.textContent = "Send test";
   }
 });
+
+// ---------- the owner's login ----------
+
+$("#sign-in").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const field = $("#password");
+  const button = $("#sign-in button");
+  const error = $("#sign-in-error");
+  error.textContent = "";
+  button.disabled = true;
+  try {
+    await post("/api/login", { password: field.value });
+    field.value = "";
+    await changeWho("Signed in.");
+  } catch (err) {
+    error.textContent = `${err.message}.`;
+    field.select();
+    field.focus();
+  } finally {
+    button.disabled = false;
+  }
+});
+$("#sign-out").addEventListener("click", async () => {
+  try {
+    await post("/api/logout", {});
+    await changeWho("Signed out.");
+  } catch (err) {
+    toast(`Couldn't sign out: ${esc(err.message)}`, "error");
+  }
+});
+async function changeWho(said) {
+  unstarred.clear(); // Undo belongs to whoever unstarred it
+  await load();
+  $("#s-login-h").focus({ preventScroll: true });
+  toast(said);
+}
 
 // Posters still downloading fade in when they arrive; cached ones show at once.
 function settleImages(root) {

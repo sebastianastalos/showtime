@@ -1,5 +1,6 @@
 // Watchlist web UI: serves src/ui/ and a small JSON API.
-// No auth - expose it only on a private network (e.g. behind Caddy on Tailscale).
+// With a password set, only its owner sees and changes the stars, marks and settings; everyone
+// else is a guest. Either way, expose it only on a private network (e.g. behind Caddy on Tailscale).
 
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -14,6 +15,7 @@ import { discover, listingId, localProfile, profile, searchFilms } from "./horiz
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { isIndian } from "./titles.mjs";
 import { programmeLookup } from "./programme.mjs";
+import { createSessions } from "./session.mjs";
 import { logoCss, mergeDays, programmeDays, programmeOn, whereShowing } from "./venues.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
@@ -23,6 +25,7 @@ const STATIC = {
   "/booking.js": ["booking.js", "text/javascript; charset=utf-8"],
   "/map.js": ["map.js", "text/javascript; charset=utf-8"],
   "/motion.js": ["motion.js", "text/javascript; charset=utf-8"],
+  "/guest.js": ["guest.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/logo.png": ["logo.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -31,6 +34,7 @@ const STATIC = {
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/fonts/instrument-sans-latin.woff2": ["fonts/instrument-sans-latin.woff2", "font/woff2"],
 };
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const RECENT_DAYS = 7; // a film released this recently may still arrive here
 const TEST_ALERT_COOLDOWN_MS = 60_000;
 const upcomingSchedule = (schedule) => {
@@ -131,12 +135,13 @@ const CSP =
  * @param {ReturnType<typeof import("./venues.mjs").createVenues>|null} [o.venues]  other cinemas, when CINEMAS_FILE lists any
  * @param {ReturnType<typeof import("./popularity.mjs").createPopularity>|null} [o.popularity]  TMDB's score, for the Popular button
  * @param {string[]} [o.allowedHosts]  Host names (optionally with a port) the page answers to; unset allows any
+ * @param {ReturnType<typeof createSessions>} [o.sessions]  the owner's login; without a password everyone is the owner
  * @param {() => [number, object]} [o.health]  the /healthz status and body
  * @param {(message: string) => void} [o.log]
  */
 export function startServer({
   port, settingsFile, status, testAlert, showtimes, seats, ratings, tmdb, schedule, venues, popularity,
-  allowedHosts, health, log = console.log,
+  allowedHosts, sessions = createSessions(undefined), health, log = console.log,
 }) {
   const allowHost = hostAllowed(allowedHosts);
   if (!allowedHosts?.length) {
@@ -238,6 +243,7 @@ export function startServer({
         return send(403, { error: "Cross-origin request refused" });
       }
       const { pathname } = new URL(req.url, "http://x");
+      const owner = sessions.isOwner(req);
 
       if (req.method === "GET" && STATIC[pathname === "/index.html" ? "/" : pathname]) {
         const [file, type] = STATIC[pathname === "/index.html" ? "/" : pathname];
@@ -356,7 +362,9 @@ export function startServer({
       if (req.method === "GET" && pathname === "/api/films") {
         const { snapshot, lastError, nextCheckAt } = status();
         if (!snapshot) return send(503, { error: lastError ? `First check failed: ${lastError}` : "First check still running" });
-        const settings = { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) };
+        const saved = { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) };
+        // A guest starts from the owner's choice of listings, and learns nothing else of theirs.
+        const settings = owner ? saved : { showEvents: saved.showEvents, showIndian: saved.showIndian };
         const following = settings.following ?? [];
         const isWatched = watchMatcher(settings);
         const markOf = markMatcher(settings);
@@ -397,6 +405,8 @@ export function startServer({
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
         void ratings?.refresh([...films, ...following]); // for the next look; this one never waits
         return send(200, {
+          owner,
+          login: sessions.enabled,
           cinema: snapshot.cinema,
           cinemas: venues?.several ? venues.list(snapshot.cinema) : undefined,
           map: venues?.map ? true : undefined,
@@ -406,8 +416,8 @@ export function startServer({
           showIndian: settings.showIndian,
           checkedAt: snapshot.checkedAt,
           nextCheckAt,
-          lastError,
-          deliveryError: snapshot.deliveryError ?? null,
+          lastError: lastError && !owner ? "Couldn't reach ODEON" : lastError,
+          deliveryError: (owner && snapshot.deliveryError) || null,
           reReleases: tmdb?.enabled ? (snapshot.tmdbError ? "degraded" : "on") : "off",
           discovery: Boolean(tmdb?.enabled),
           scheduleStatus: schedule ? (schedule.current.unavailable ? "unavailable" : schedule.current.stale ? "stale" : "current") : undefined,
@@ -420,7 +430,7 @@ export function startServer({
           scores: Boolean(ratings?.enabled),
           marks: settings.marks ?? {},
           films,
-        }, undefined, "no-cache", { etag: true });
+        }, undefined, "private, no-cache", { etag: true });
       }
 
       if (req.method === "GET" && pathname === "/api/seats") {
@@ -455,7 +465,7 @@ export function startServer({
       // One film's times at the IMAX 70mm cinemas. They're in memory, so this asks nobody.
       if (req.method === "GET" && pathname === "/api/imax") {
         const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
-        const { following = [] } = await readJson(settingsFile, {});
+        const { following = [] } = owner ? await readJson(settingsFile, {}) : {};
         const film = everywhere().films.find((f) => f.key === key) ?? following.find((f) => (f.key ?? `tmdb:${f.tmdbId}`) === key);
         return send(200, { cinemas: film && venues ? venues.imaxFor({ ...film, key }) : [] });
       }
@@ -484,9 +494,11 @@ export function startServer({
         return send(200, venues ? { ...result, days: mergeDays(result.days, elsewhere) } : result);
       }
 
-      if (req.method === "POST" && ["/api/watch", "/api/mark", "/api/settings", "/api/test-alert"].includes(pathname)) {
+      const signing = sessions.enabled && ["/api/login", "/api/logout"].includes(pathname);
+      if (req.method === "POST" && (signing || ["/api/watch", "/api/mark", "/api/settings", "/api/test-alert"].includes(pathname))) {
         // A JSON content type forces a CORS preflight, so other sites can't post here.
         if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return send(415, { error: "Expected application/json" });
+        if (!owner && !signing) return send(401, { error: "Sign in to change this" });
         let raw = "";
         for await (const chunk of req) {
           raw += chunk;
@@ -499,7 +511,20 @@ export function startServer({
           return send(400, { error: "Invalid JSON" });
         }
 
-        if (pathname === "/api/watch") {
+        if (pathname === "/api/login") {
+          const password = body?.password;
+          if (typeof password !== "string" || !password) return send(400, { error: "Enter the password" });
+          const result = await sessions.signIn(req, password);
+          if (!result) {
+            log("login: wrong password");
+            return send(401, { error: "That password isn't right" });
+          }
+          if ("wait" in result) return send(429, { error: `Too many tries. Try again in ${plural(Math.ceil(result.wait / 60_000), "minute")}` });
+          res.setHeader("Set-Cookie", result.cookie);
+          log("login: owner signed in");
+        } else if (pathname === "/api/logout") {
+          res.setHeader("Set-Cookie", sessions.signOut(req));
+        } else if (pathname === "/api/watch") {
           const { key, watched } = body ?? {};
           if (typeof key !== "string" || !key || key.length > 200 || typeof watched !== "boolean") {
             return send(400, { error: "Expected {key: string, watched: boolean}" });

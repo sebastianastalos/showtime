@@ -35,6 +35,7 @@ import { createVenues, loadVenues } from "./venues.mjs";
 import { failureWarnings } from "./loop.mjs";
 import { addShowtimes, sendAlerts, sendText, webhookProblem } from "./notify.mjs";
 import { healthReport, startServer } from "./server.mjs";
+import { createSessions, SHORT_PASSWORD } from "./session.mjs";
 import { intEnv, listEnv } from "./env.mjs";
 import { createSeats, createShowtimes } from "./showtimes.mjs";
 import { Ratings } from "./ratings.mjs";
@@ -150,10 +151,14 @@ if (!args.has("--loop")) {
   const ignored = opts.ignore.map((p) => new RegExp(p, "i"));
   const venues = cinemas && createVenues(cinemas, { log: opts.log, token: env.SHOWTIMES_API_TOKEN, cacheFile: join(dirname(opts.stateFile), "cinemas-cache.json"), isEvent: (title) => ignored.some((re) => re.test(title)) });
   if (env.NEARBY_CINEMAS) opts.log("NEARBY_CINEMAS is no longer used; list other cinemas in CINEMAS_FILE instead");
+  const password = env.OWNER_PASSWORD?.trim();
+  if (port && !password) opts.log("OWNER_PASSWORD is unset, so anyone who can open the page can change your stars and settings");
+  else if (port && password.length < SHORT_PASSWORD) opts.log(`OWNER_PASSWORD is short; use at least ${SHORT_PASSWORD} characters`);
   if (port) server = startServer({
     port, settingsFile: opts.settingsFile, status: () => latest, testAlert, showtimes, seats,
     ratings, tmdb: opts.tmdb, schedule, venues, popularity, log: opts.log,
     allowedHosts: listEnv("ALLOWED_HOSTS"),
+    sessions: createSessions(password),
     health: () => healthReport({ startedAt, lastSuccessAt, staleAfterMs }),
   });
 

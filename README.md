@@ -65,8 +65,8 @@ own ⭐ Discord message when it first gets screenings. Starring a film that is
 already bookable offers a Book now link instead. Settings on the page turn on
 alerts for every other new film too, show opera and theatre events, hide
 Indian-language films (which needs `TMDB_API_KEY` for most titles), and send a
-sample alert. Picks are saved in `settings.json` beside `state.json`. The page has no
-login, so expose it only on a private network, for example behind a reverse proxy
+sample alert. Picks are saved in `settings.json` beside `state.json`.
+Expose the page only on a private network, for example behind a reverse proxy
 on Tailscale. Publish the container's port on 127.0.0.1 only, and set
 `ALLOWED_HOSTS` to the name the page is reached by, so a web page elsewhere can't
 reach it by rebinding its own domain to your server.
@@ -88,7 +88,7 @@ watchlist. Starred films whose run ended a week or more ago move to a
 collapsed Past group on Favourites by themselves, and come back with a new run.
 
 The button at the top right switches between light and dark. Settings saves theme,
-motion, poster size, opening period and layout on this device. Alert preferences and the watchlist stay on the server. You can
+motion, poster size, opening period and layout on this device. The owner's alert preferences and watchlist stay on the server. You can
 download a JSON copy of your favourites from Settings.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
@@ -96,6 +96,21 @@ re-releases, such as an old film back for an anniversary, with the year it first
 came out, and lists them under **Re-releases**: the ones on sale, then the anniversaries
 still to come. One that's showing now stays in **Showing now**. It also fills in posters ODEON lacks; a film with neither uses the poster of a cinema showing it. Lookups are cached in `tmdb-cache.json`
 beside `state.json`. Without a key, local listings, stars and booking alerts still work.
+
+### Sharing it
+
+Set `OWNER_PASSWORD` to share the page with other people. You sign in once per device, in
+Settings, for a year. Everyone else is a guest: they can browse everything and
+star films or mark them Booked, but those picks stay in their own browser and never send an
+alert. A guest can't see your stars, marks or alert settings, or change them. Their listings
+start with your choice of events and Indian-language films, which they can change for themselves.
+
+Changing the password signs every device out. Ten wrong tries pause signing in for up to
+15 minutes; devices already signed in carry on. Without `OWNER_PASSWORD` there's no login, and
+anyone who can open the page can change your stars and settings.
+
+The login guards your picks, not the page. Guests can still see which cinemas you follow, so
+keep the page on a private network, and use HTTPS or Tailscale so the password isn't sent in the clear.
 
 ### Other cinemas
 
@@ -256,6 +271,7 @@ profile) to be safe.
 | `SETTINGS_FILE` | `settings.json` beside `STATE_FILE` | Watchlist and the alert-for-all switch (off unless saved on). |
 | `PORT` | `8080` | Watchlist page port in `--loop` mode. `0` turns it off. |
 | `ALLOWED_HOSTS` | any | Comma-separated host names the page answers to, each optionally with a port, e.g. `showtime.example.com`. Other `Host` headers get a 421. `localhost` and `127.0.0.1` always work. Unset, any host is accepted and a warning is logged at startup. |
+| `OWNER_PASSWORD` | none | Your password for the page, described under [Sharing it](#sharing-it). Unset, there's no login. |
 | `CURL_BIN` | `curl` (`curl_chrome150` in the image) | curl used to fetch ODEON's guest token. Point it at a [curl-impersonate](https://github.com/lexiforest/curl-impersonate) wrapper where Cloudflare blocks plain curl. |
 | `TMDB_API_KEY` | none | TMDB API key or read access token, for re-release detection. |
 | `TMDB_CACHE_FILE` | `tmdb-cache.json` beside `STATE_FILE` | TMDB lookup cache. |

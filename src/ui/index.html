@@ -156,10 +156,10 @@
     <h2>Cinemas</h2>
     <div id="s-cinema"></div>
     <p class="hint" id="s-cinema-hint"></p>
-    <h2>Alerts and listings</h2>
-    <p class="scope">Saved on your server, so every device shares them.</p>
+    <h2 id="s-listings-h">Alerts and listings</h2>
+    <p class="scope" id="s-listings-scope">Saved on your server, so every device shares them.</p>
     <div class="settings-block">
-      <label><span>Also alert for every new film<small>Off by default: only starred films get their own Discord alerts. Turn on to hear about every new release too.</small></span>
+      <label data-owner><span>Also alert for every new film<small>Off by default: only starred films get their own Discord alerts. Turn on to hear about every new release too.</small></span>
         <input id="s-alertAll" type="checkbox" class="toggle"></label>
       <label id="uk-alert-setting" hidden><span>Early UK date alerts<small>Hear when a starred film gets a UK cinema date, ahead of local ticket sales.</small></span>
         <input id="s-ukAlerts" type="checkbox" class="toggle"></label>
@@ -167,7 +167,7 @@
         <input id="s-showEvents" type="checkbox" class="toggle"></label>
       <label><span>Show Indian-language films<small>Hindi (Bollywood), Telugu, Tamil, Malayalam and more. Search and your stars still show them.</small></span>
         <input id="s-showIndian" type="checkbox" class="toggle"></label>
-      <div><span>Discord<small>Check that alerts arrive in your channel.</small></span>
+      <div data-owner><span>Discord<small>Check that alerts arrive in your channel.</small></span>
         <button id="test-alert" type="button" class="btn shrink-0">Send test</button></div>
     </div>
     <h2>This device</h2>
@@ -178,6 +178,18 @@
       <label>Reduce motion<input id="reduce" type="checkbox" class="toggle"></label>
       <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option><option value="rereleases">Re-releases</option></select></label>
       <label>Film layout<select id="view" class="select"><option value="grid">Poster grid</option><option value="list">Compact list</option></select></label>
+    </div>
+    <div id="s-login" hidden>
+      <h2 id="s-login-h" tabindex="-1">Sign in</h2>
+      <p class="scope" id="s-login-scope"></p>
+      <form id="sign-in" hidden>
+        <input type="text" name="username" value="owner" autocomplete="username" hidden>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required aria-describedby="sign-in-error">
+        <button type="submit" class="btn">Sign in</button>
+        <p id="sign-in-error" role="alert"></p>
+      </form>
+      <button id="sign-out" type="button" class="btn" data-owner>Sign out</button>
     </div>
     <h2>Data and checks</h2>
     <dl id="s-status" class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"></dl>
