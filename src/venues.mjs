@@ -40,6 +40,8 @@ const isHttp = (url) => {
   }
 };
 
+const isPlace = (at) => Array.isArray(at) && at.length === 2 && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180 && at.every(Number.isFinite);
+
 /** Width / height of an SVG or PNG, so the page can size every logo to look equally large. */
 export function aspectOf(file, bytes) {
   if (extname(file).toLowerCase() === ".png" && bytes.length > 24) return bytes.readUInt32BE(16) / bytes.readUInt32BE(20);
@@ -54,11 +56,12 @@ function readEntry(entry, i) {
   if (!TYPES.has(entry.type)) throw new Error(`${at} needs a type: ${[...TYPES].join(", ")}`);
   if (!isHttp(entry.url)) throw new Error(`${at} needs a url`);
   if (entry.type === "boxoffice" && !/^[A-Z0-9]+$/i.test(entry.site ?? "")) throw new Error(`${at} needs a site id`);
+  if (entry.at !== undefined && !isPlace(entry.at)) throw new Error(`${at} needs "at" as [latitude, longitude]`);
   const patterns = (list) => (list ?? []).map((p) => new RegExp(p, "i"));
   return {
     id: slug(entry.name), name: entry.name, short: entry.short || entry.name, type: entry.type, url: entry.url,
     site: entry.site ?? null, logo: entry.logo ?? null, wordmark: Boolean(entry.wordmark),
-    exclude: patterns(entry.exclude), events: patterns(entry.events),
+    at: entry.at ?? null, exclude: patterns(entry.exclude), events: patterns(entry.events),
   };
 }
 
@@ -77,7 +80,8 @@ export async function loadVenues(file) {
   const config = JSON.parse(raw);
   const venues = (config.cinemas ?? []).map(readEntry);
   if (!venues.length) return null;
-  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark) };
+  const main = { id: MAIN, name: config.odeon?.name ?? "ODEON", short: config.odeon?.short ?? "ODEON", logo: config.odeon?.logo ?? null, wordmark: Boolean(config.odeon?.wordmark), at: config.odeon?.at ?? null };
+  if (main.at && !isPlace(main.at)) throw new Error('odeon in CINEMAS_FILE needs "at" as [latitude, longitude]');
   const ids = [MAIN, ...venues.map((v) => v.id)];
   if (new Set(ids).size !== ids.length) throw new Error("two cinemas in CINEMAS_FILE have the same name");
   const logos = new Map(); // file name -> {type, body}
@@ -91,7 +95,12 @@ export async function loadVenues(file) {
     v.logo = name;
     v.aspect = Math.round(aspectOf(name, body) * 100) / 100;
   }
-  return { main, venues, logos };
+  // The map behind the pins, made by scripts/make-map.mjs. Optional, and private like the rest.
+  const map = await readFile(join(dirname(file), "map.json")).catch((err) => {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  });
+  return { main, venues, logos, map };
 }
 
 /**
@@ -367,15 +376,47 @@ export function whereShowing(dates, showings) {
   return at;
 }
 
+/** A showing elsewhere, in the page's shape. */
+function forPage({ pct, left, ref, seatRef, ...s }) {
+  // `seat` is null where the cinema doesn't say, and has no count where it only gives a level.
+  return { ...s, endsAt: null, seat: pct == null ? null : { pct, ...(left != null && { available: left }) } };
+}
+
+/**
+ * One cinema's programme from what's in memory: the days it has films, and which.
+ * `showings` is what mergeProgrammes returns, or for ODEON its film key -> dates.
+ * @returns {{date: string, films: string[]}[]}
+ */
+export function programmeDays(showings, venue, today = businessDate()) {
+  const days = new Map();
+  for (const [key, list] of showings) {
+    for (const item of list) {
+      const date = typeof item === "string" ? item : item.venue === venue ? dayOf(item.startsAt) : null;
+      if (!date || date < today) continue;
+      if (!days.has(date)) days.set(date, new Set());
+      days.get(date).add(key);
+    }
+  }
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, films]) => ({ date, films: [...films] }));
+}
+
+/** One cinema's films and times on one day. */
+export function programmeOn(showings, venue, date) {
+  const films = [];
+  for (const [key, list] of showings) {
+    const showtimes = list.filter((s) => s.venue === venue && dayOf(s.startsAt) === date).map(forPage);
+    if (showtimes.length) films.push({ key, showtimes });
+  }
+  return films;
+}
+
 /** Adds other cinemas' showings to ODEON's days for one film. */
 export function mergeDays(days, showings) {
   const out = new Map(days.map((d) => [d.date, { date: d.date, showtimes: d.showtimes.map((s) => ({ ...s, venue: MAIN })) }]));
-  for (const { pct, left, ref, seatRef, ...s } of showings) {
+  for (const s of showings) {
     const date = dayOf(s.startsAt);
     if (!out.has(date)) out.set(date, { date, showtimes: [] });
-    // `seat` is null where the cinema doesn't say, and has no count where it only gives a level.
-    const seat = pct == null ? null : { pct, ...(left != null && { available: left }) };
-    out.get(date).showtimes.push({ ...s, endsAt: null, seat });
+    out.get(date).showtimes.push(forPage(s));
   }
   for (const d of out.values()) d.showtimes.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -448,7 +489,7 @@ async function readSpektrixSeats(venue, showings, memory) {
  * @param {NonNullable<Awaited<ReturnType<typeof loadVenues>>>} config
  * @param {{log?: (message: string) => void, isEvent?: (title: string) => boolean}} [o]
  */
-export function createVenues({ main, venues, logos }, { log = console.log, isEvent } = {}) {
+export function createVenues({ main, venues, logos, map = null }, { log = console.log, isEvent } = {}) {
   const about = new Map(); // film key -> what TMDB says, for films ODEON doesn't have
   const sources = venues.map((venue) => ({ venue, films: [], checkedAt: 0, next: 0, stale: false, pending: null, memory: {} }));
 
@@ -476,12 +517,13 @@ export function createVenues({ main, venues, logos }, { log = console.log, isEve
 
   return {
     logos,
+    map,
     merge,
     /** For the page: every cinema in order, ODEON first. */
     list: (cinema) => [
       { ...main, full: cinema },
-      ...sources.map(({ venue: { id, name, short, logo, wordmark, aspect, url }, checkedAt, stale, films }) =>
-        ({ id, name, short, logo, wordmark, aspect, url, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
+      ...sources.map(({ venue: { id, name, short, logo, wordmark, aspect, url, at }, checkedAt, stale, films }) =>
+        ({ id, name, short, logo, wordmark, aspect, url, at, checkedAt: checkedAt || null, ...(stale && { stale }), ...(stale && !films.length && { missing: true }) })),
     ],
     /** Reads whichever programmes are due. Never throws. */
     refresh: () => Promise.all(sources.filter((s) => Date.now() >= s.next).map(read)),

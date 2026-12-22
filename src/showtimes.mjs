@@ -30,6 +30,35 @@ const FEATURES = [
   [/flash/i, "flashing-lights"],
 ];
 
+/** ODEON's showings for one business date, in the page's shape: the ones kept that haven't started. */
+function readDay(body, keep, now) {
+  const attrs = new Map((body.relatedData?.attributes ?? []).map((a) => [a.id, a.name?.text?.trim() ?? ""]));
+  const screens = new Map((body.relatedData?.screens ?? []).map((s) => [s.id, s.name?.text ?? ""]));
+  return body.showtimes
+    .filter((s) => keep(s) && Date.parse(s.schedule.startsAt) > now)
+    .map((s) => {
+      const names = s.attributeIds.map((a) => attrs.get(a) ?? "");
+      const has = (re) => names.some((n) => re.test(n));
+      const format = FORMATS.find(([re]) => has(re))?.[1] ?? "Standard";
+      const kinds = KINDS.filter(([re]) => has(re)).map(([, label]) => label);
+      if (s.requires3dGlasses) kinds.unshift("3D");
+      // ODEON's own booking flow: seat picker for allocated seating, ticket picker otherwise.
+      const page = s.isAllocatedSeating === false ? "ticket-picker" : "seat-picker";
+      return {
+        id: s.id,
+        startsAt: s.schedule.startsAt,
+        endsAt: s.schedule.filmEndsAt ?? s.schedule.endsAt ?? null, // the film itself, after the ads
+        format,
+        kinds,
+        features: FEATURES.filter(([re]) => has(re)).map(([, id]) => id),
+        soldOut: Boolean(s.isSoldOut),
+        screen: screens.get(s.screenId) ?? null,
+        bookUrl: `https://www.odeon.co.uk/ticketing/${page}/?showtimeId=${encodeURIComponent(s.id)}`,
+      };
+    })
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+}
+
 /**
  * @param {() => import("./odeon.mjs").Odeon | null} getOdeon  the loop's shared client
  */
@@ -55,7 +84,7 @@ export function createShowtimes(getOdeon) {
    * @param {string[]} dates    business dates with screenings, sorted
    * @param {string[]} siteIds
    */
-  return async function forFilm(filmIds, dates, siteIds) {
+  async function forFilm(filmIds, dates, siteIds) {
     const ids = new Set(filmIds);
     // Until early morning, yesterday's business date still holds its after-midnight showings.
     const today = businessDate();
@@ -85,35 +114,25 @@ export function createShowtimes(getOdeon) {
     const out = [];
     for (const [i, body] of results.entries()) {
       if (!body) continue;
-      const attrs = new Map((body.relatedData?.attributes ?? []).map((a) => [a.id, a.name?.text?.trim() ?? ""]));
-      const screens = new Map((body.relatedData?.screens ?? []).map((s) => [s.id, s.name?.text ?? ""]));
-      const showtimes = body.showtimes
-        .filter((s) => ids.has(s.filmId) && Date.parse(s.schedule.startsAt) > now)
-        .map((s) => {
-          const names = s.attributeIds.map((a) => attrs.get(a) ?? "");
-          const has = (re) => names.some((n) => re.test(n));
-          const format = FORMATS.find(([re]) => has(re))?.[1] ?? "Standard";
-          const kinds = KINDS.filter(([re]) => has(re)).map(([, label]) => label);
-          if (s.requires3dGlasses) kinds.unshift("3D");
-          // ODEON's own booking flow: seat picker for allocated seating, ticket picker otherwise.
-          const page = s.isAllocatedSeating === false ? "ticket-picker" : "seat-picker";
-          return {
-            id: s.id,
-            startsAt: s.schedule.startsAt,
-            endsAt: s.schedule.filmEndsAt ?? s.schedule.endsAt ?? null, // the film itself, after the ads
-            format,
-            kinds,
-            features: FEATURES.filter(([re]) => has(re)).map(([, id]) => id),
-            soldOut: Boolean(s.isSoldOut),
-            screen: screens.get(s.screenId) ?? null,
-            bookUrl: `https://www.odeon.co.uk/ticketing/${page}/?showtimeId=${encodeURIComponent(s.id)}`,
-          };
-        })
-        .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+      const showtimes = readDay(body, (s) => ids.has(s.filmId), now);
       if (showtimes.length) out.push({ date: slice[i], showtimes });
     }
     return { days: out, more: wanted.length > MAX_DAYS, ...(failed.length && { failed: failed.sort() }) };
+  }
+
+  /** Every film's showings on one date, as ODEON film id -> showings. One request at most. */
+  forFilm.onDay = async (date, siteIds) => {
+    const body = await day(date, siteIds);
+    const film = new Map(body.showtimes.map((s) => [s.id, s.filmId]));
+    const out = new Map();
+    for (const s of readDay(body, () => true, Date.now())) {
+      const id = film.get(s.id);
+      if (!out.has(id)) out.set(id, []);
+      out.get(id).push(s);
+    }
+    return out;
   };
+  return forFilm;
 }
 
 // How full each showtime is. One request per showtime, so the page asks only for the

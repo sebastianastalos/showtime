@@ -14,7 +14,7 @@ import { discover, listingId, localProfile, profile, searchFilms } from "./horiz
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
 import { isIndian } from "./titles.mjs";
 import { programmeLookup } from "./programme.mjs";
-import { logoCss, mergeDays, whereShowing } from "./venues.mjs";
+import { logoCss, mergeDays, whereShowing, programmeDays, programmeOn } from "./venues.mjs";
 
 const UI = new URL("./ui/", import.meta.url);
 const STATIC = {
@@ -261,6 +261,41 @@ export function startServer({
         return send(200, logo.body, logo.type, "no-cache", { etag: true });
       }
 
+      if (req.method === "GET" && pathname === "/map.json") {
+        if (!venues?.map) return send(404, { error: "Not found" });
+        return send(200, venues.map, "application/json; charset=utf-8", "no-cache", { etag: true });
+      }
+
+      // One cinema's films and times on one day. The other cinemas' are in memory; a day at
+      // ODEON costs one request, shared with the films' own pages for a few minutes.
+      if (req.method === "GET" && pathname === "/api/programme") {
+        const params = new URL(req.url, "http://x").searchParams;
+        const { snapshot } = status();
+        const venue = venues?.list("").find((c) => c.id === params.get("cinema"));
+        if (!venue) return send(404, { error: "No such cinema" });
+        if (!snapshot) return send(503, { error: "First check still running" });
+        const local = venue.id === "odeon";
+        const { showings } = everywhere();
+        const days = programmeDays(local ? snapshot.dates : showings, venue.id);
+        const asked = params.get("date");
+        let at = Math.max(0, days.findIndex((d) => d.date === asked));
+        if (!days.length) return send(200, { cinema: venue.id, days, date: null, films: [] });
+        const on = async ({ date, films }) => {
+          if (!local) return programmeOn(showings, venue.id, date);
+          const byId = await showtimes.onDay(date, snapshot.siteIds);
+          return films.map((key) => ({ key, showtimes: (snapshot.filmIds.get(key) ?? []).flatMap((id) => byId.get(id) ?? []) })).filter((f) => f.showtimes.length);
+        };
+        try {
+          let films = await on(days[at]);
+          // Nobody asked for a day and today's have all started: open on the next one.
+          if (!films.length && !asked && days[at + 1]) films = await on(days[++at]);
+          return send(200, { cinema: venue.id, days, date: days[at].date, films });
+        } catch (err) {
+          log(`programme failed: ${err.message}`);
+          return send(200, { cinema: venue.id, days, date: days[at].date, films: days[at].films.map((key) => ({ key, showtimes: null })), failed: true });
+        }
+      }
+
       if (req.method === "GET" && ["/api/search", "/api/horizon"].includes(pathname)) {
         if (!tmdb?.enabled) return send(503, { error: "TMDB is not configured" });
         try {
@@ -349,6 +384,7 @@ export function startServer({
         return send(200, {
           cinema: snapshot.cinema,
           cinemas: venues?.list(snapshot.cinema),
+          map: venues?.map ? true : undefined,
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,
           showEvents: settings.showEvents,
