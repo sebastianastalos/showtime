@@ -1,6 +1,7 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
 import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms, withAvailability } from "./booking.js";
+import { morph, onScreen, popcorn, swell } from "./motion.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -21,6 +22,7 @@ const state = {
   saving: new Set(), // film keys with a watch POST in flight
   marking: new Set(), // film keys with a mark POST in flight
   detailsKey: null,
+  openedIn: null, // the zone of the page the open film was picked from
   times: new Map(), // film key -> {data|error|loading, at}
   seats: new Map(), // showtime id -> {v: {available, total} | null, at, loading?}
   timesDay: null,
@@ -1614,6 +1616,42 @@ function openDetails(key) {
   clampSynopsis(); // measured once the sheet is on screen
 }
 
+// The film's poster on the page itself: beside the control pressed, or in the part it was opened from.
+function posterOnPage(key, near) {
+  const open = `[data-open="${CSS.escape(key)}"] .poster`;
+  const own = near && ($(".poster", near) ?? $(open, near.closest("li, article") ?? near));
+  if (own) return own;
+  const all = $$(open).filter((el) => !el.closest("dialog") && onScreen(el));
+  return all.find((el) => el.closest("[data-zone]")?.dataset.zone === state.openedIn) ?? all[0];
+}
+
+// Opens a film with its poster travelling from the page. The card's picture stays behind the
+// larger one until that has loaded. go() is the opening itself.
+function showFilm(key, near, go) {
+  if ($("#details").open) return go();
+  if (near) state.openedIn = near.closest("[data-zone]")?.dataset.zone ?? null;
+  const from = posterOnPage(key, near);
+  const visible = onScreen(from);
+  morph(from, () => {
+    go();
+    const to = $("#d-body .fd-poster");
+    if (to && from?.currentSrc && from.naturalWidth) to.style.backgroundImage = `url("${CSS.escape(from.currentSrc)}")`;
+    return visible ? to : null;
+  });
+}
+
+// And back again. A poster scrolled out of sight stays put, and the page just fades.
+function hideFilm(stillWanted = () => true) {
+  const key = state.detailsKey;
+  const from = $("#d-body .fd-poster");
+  const visible = onScreen(from);
+  morph(from, () => {
+    if (!stillWanted()) return null;
+    $("#details").close();
+    return visible && key ? posterOnPage(key) : null;
+  });
+}
+
 // ---------- showtimes (details sheet and next showings) ----------
 
 const TIMES_TTL_MS = 3 * 60_000;
@@ -2162,6 +2200,7 @@ async function setWatched(key, watched, trigger) {
     trigger.disabled = true;
     try {
       await post("/api/watch", { key, watched });
+      if (watched && !undo) popcorn(trigger);
       if (!watched) {
         unstarred.set(key, { ...f, watched: false });
         toastUnstarred(f);
@@ -2189,7 +2228,9 @@ async function setWatched(key, watched, trigger) {
       $("#d-body [data-star]")?.focus({ preventScroll: true });
     }
   };
+  if (watched && !undo) popcorn(trigger);
   apply(watched);
+  if (watched && !undo) swell(trigger.isConnected ? trigger : $("#d-body [data-star]"));
   if (watched && !undo) {
     if (f.status === "bookable") {
       if (several() && !f.at?.odeon) toast("Starred. Discord will ping you when it’s bookable at ODEON.");
@@ -2479,7 +2520,7 @@ function goPage(page, push = true) {
   $(pageId()).focus({ preventScroll: true });
 }
 
-function applyRoute(route) {
+function applyRoute(route, swiped = false) {
   if (route.page === "cinemas" && route.cinema && route.cinema !== state.cinema) Object.assign(state, { cinema: route.cinema, cinemaDay: null });
   if (route.page !== state.page || (!route.q && state.q)) goPage(route.page, false);
   else if (route.page === "cinemas" && state.data) renderTimeline();
@@ -2495,13 +2536,17 @@ function applyRoute(route) {
     }
   }
   if (route.film) {
-    if (state.detailsKey !== route.film && film(route.film)) openDetails(route.film);
+    const here = () => parseRoute(location.hash).film === route.film;
+    const go = () => here() && openDetails(route.film);
+    if (state.detailsKey !== route.film && film(route.film)) swiped ? go() : showFilm(route.film, null, go);
   } else if ($("#details").open) {
-    closingFromHistory = true;
-    $("#details").close();
+    const leave = () => !parseRoute(location.hash).film && $("#details").open && (closingFromHistory = true);
+    if (!swiped) hideFilm(leave);
+    else if (leave()) $("#details").close();
   }
 }
-window.addEventListener("popstate", () => applyRoute(parseRoute(location.hash)));
+// A swipe back has already moved the page across: don't move it twice.
+window.addEventListener("popstate", (e) => applyRoute(parseRoute(location.hash), e.hasUAVisualTransition));
 
 function scrollListingsIntoView() {
   const main = $("#listings");
@@ -2543,7 +2588,7 @@ document.addEventListener("click", (e) => {
   if (!t) {
     if (!e.target.closest?.(".fv-menu")) closeMenus();
     // A click on the dialog itself is a click on its backdrop.
-    if (e.target instanceof HTMLDialogElement) e.target.close();
+    if (e.target instanceof HTMLDialogElement) hideFilm();
     return;
   }
   if (t.hasAttribute("data-skip")) {
@@ -2586,11 +2631,14 @@ document.addEventListener("click", (e) => {
   }
   if (t.dataset.open) {
     if (!film(t.dataset.open)) return;
-    const wasOpen = $("#details").open;
-    if (t.dataset.day && state.detailsKey !== t.dataset.open) Object.assign(state, { detailsKey: t.dataset.open, screening: null, timesAccess: false });
-    if (t.dataset.day) state.timesDay = t.dataset.day; // from a cinema's day to the same day on the film's page
-    openDetails(t.dataset.open);
-    return writeRoute(wasOpen ? "replace" : "push", t.dataset.open);
+    const { open: key, day } = t.dataset;
+    return showFilm(key, t, () => {
+      const wasOpen = $("#details").open;
+      if (day && state.detailsKey !== key) Object.assign(state, { detailsKey: key, screening: null, timesAccess: false });
+      if (day) state.timesDay = day; // from a cinema's day to the same day on the film's page
+      openDetails(key);
+      writeRoute(wasOpen ? "replace" : "push", key);
+    });
   }
   if (t.dataset.explore) return explore(t.dataset.explore);
   if (t.dataset.find) {
@@ -2605,7 +2653,7 @@ document.addEventListener("click", (e) => {
     heading.closest("section").scrollIntoView({ block: "start" });
     return heading.focus({ preventScroll: true });
   }
-  if (t.hasAttribute("data-close")) return t.closest("dialog").close();
+  if (t.hasAttribute("data-close")) return hideFilm();
   if (t.dataset.cinemaPage) return pickCinema(t.dataset.cinemaPage);
   if (t.dataset.cinemaDay) {
     state.cinemaDay = t.dataset.cinemaDay;
@@ -2670,6 +2718,11 @@ document.addEventListener("keydown", (e) => {
   toggleSearch(true);
 });
 
+$("#details").addEventListener("cancel", (e) => {
+  if (e.target !== e.currentTarget) return;
+  e.preventDefault(); // Escape leaves the way Back does
+  hideFilm();
+});
 $("#details").addEventListener("close", () => {
   if (closingFromHistory) closingFromHistory = false;
   else if (history.state?.film) history.back();

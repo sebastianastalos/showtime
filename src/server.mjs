@@ -22,6 +22,7 @@ const STATIC = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/booking.js": ["booking.js", "text/javascript; charset=utf-8"],
   "/map.js": ["map.js", "text/javascript; charset=utf-8"],
+  "/motion.js": ["motion.js", "text/javascript; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/logo.png": ["logo.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],

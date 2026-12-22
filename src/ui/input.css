@@ -229,6 +229,15 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .star-over { position: absolute; top: 6px; right: 6px; z-index: 1; border-radius: 50%; background: rgb(14 17 20 / 72%); color: #fff; }
 .star-over:hover { background: rgb(14 17 20 / 88%); }
 
+/* Popcorn from a star (motion.js), above everything and never in the way */
+.popcorn { position: fixed; inset: 0; z-index: 60; overflow: clip; pointer-events: none; contain: strict; }
+.popcorn svg { position: absolute; will-change: transform, opacity; }
+
+/* A film's poster travels between its card and its page (motion.js) while the page fades. */
+::view-transition { pointer-events: none; }
+::view-transition-group(film-poster) { animation-duration: 300ms; animation-timing-function: var(--ease); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; animation-timing-function: ease; }
+
 /* Segmented control. Selected is a fill plus a full hairline, so it doesn't rely on fill alone. */
 .seg {
   display: inline-flex; gap: 2px; max-width: 100%; padding: 2px; border-radius: var(--r-md);

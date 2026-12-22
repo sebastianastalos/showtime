@@ -223,6 +223,9 @@ A UK date alone never counts as availability.
   device safe areas.
 - Under forced colours, selected states keep a visible border.
 - Respect reduced motion and use short transitions for feedback.
+- Only two things move for their own sake, both in `src/ui/motion.js`: a film's poster travels
+  between its card and its page, and starring a film pops popcorn. Unstarring and Undo don't.
+  Neither runs with reduced motion, and neither delays a click.
 - Check long titles, missing images, sparse and crowded timelines, network
   errors, 200% text and both light and dark text contrast.
 - Keep venue details in runtime data. Never copy prototype fixtures into
