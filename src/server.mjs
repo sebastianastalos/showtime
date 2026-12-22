@@ -371,7 +371,7 @@ export function startServer({
               mark: markOf({ ...f, tmdbId }), // Booked: {key, state, at}
               // The last date of a run that has ended, so the page can file it under Past.
               lastShown: d.length ? null : snapshot.lastShown?.get(f.key) ?? null,
-              ...(popularity && { popularity: popularity.get(tmdbId) }),
+              ...(popularity && { popularity: popularity.get(tmdbId), backdrop: popularity.backdrop(tmdbId) }),
               scores: ratings?.brief(tmdbId),
               ...(venues && { at }), // cinema id -> [first date, last date]
               distribution: match(f),
@@ -404,7 +404,7 @@ export function startServer({
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
               const key = f.key ?? `tmdb:${f.tmdbId}`;
-              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId) }), scores: ratings?.brief(f.tmdbId) };
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId), backdrop: popularity.backdrop(f.tmdbId) }), scores: ratings?.brief(f.tmdbId) };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),

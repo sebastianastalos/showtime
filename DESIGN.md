@@ -56,6 +56,11 @@ thumbnails, `--r-md` (8px) for buttons and `--r-lg` (12px) for panels. Use
 thin rules between rows. Restrict blurred artwork to film details and the
 featured re-release.
 
+A film's page opens on its backdrop from TMDB: sharp, edge to edge up to 1920px, and
+fading into the page (`.fd-scene`). The poster and title start over its lower part. Any
+change to the fade must keep text there at 4.5:1 over a pure white or black picture, or
+3:1 for the title. Without a backdrop, the page uses the blurred poster and starts higher.
+
 ## Shared primitives
 
 Feature stylesheets lay these out but don't restyle them.

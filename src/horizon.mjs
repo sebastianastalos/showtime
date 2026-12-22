@@ -53,7 +53,7 @@ export async function discover(tmdb, now = Date.now()) {
     films.set(movie.id, {
       ...profile(movie), indian: isIndian({ title: movie.title, language: movie.original_language }),
       // A regional date may be for a re-release. It isn't the original year.
-      ukDate: movie.release_date, originalYear: null, originalDate: null, popularity: movie.popularity ?? null,
+      ukDate: movie.release_date, originalYear: null, originalDate: null, popularity: movie.popularity ?? null, backdrop: movie.backdrop_path ?? null,
     });
   }
   return { films: [...films.values()].sort((a, b) => a.ukDate.localeCompare(b.ukDate)), partial: loaded.length < pages.length };

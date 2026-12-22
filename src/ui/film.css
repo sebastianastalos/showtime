@@ -69,6 +69,38 @@
 }
 :root[data-theme="guide-light"] #details .fd-backdrop { opacity: .12; }
 
+/* ---------- scene: the film's own backdrop, sharp, fading into the page ----------
+   The poster and title start over its lower part, once it has faded enough to read on. */
+#details .fd.has-scene { --scene: clamp(340px, 54vh, 600px); }
+#details .fd-scene {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--scene, 0);
+  max-width: 1920px;
+  margin: 0 auto;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  -webkit-mask-image: linear-gradient(180deg, #000 36%, rgb(0 0 0 / .58) 53%, rgb(0 0 0 / .24) 67%, rgb(0 0 0 / .1) 78%, rgb(0 0 0 / .03) 90%, transparent);
+  mask-image: linear-gradient(180deg, #000 36%, rgb(0 0 0 / .58) 53%, rgb(0 0 0 / .24) 67%, rgb(0 0 0 / .1) 78%, rgb(0 0 0 / .03) 90%, transparent);
+}
+#details .fd-scene img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; transition: opacity 320ms var(--fd-ease); }
+#details .fd-scene img.is-loading { opacity: 0; }
+/* 80px: the row the Back button takes. */
+#details .has-scene .fd-grid { margin-top: calc(var(--scene) * .5 - 80px); }
+#details .has-scene .fd-head { padding-top: calc(var(--scene) * .14); }
+#details .has-scene :is(.fd-kick, .fd-where) { color: var(--text); }
+#details .has-scene .fd-back { margin-left: 0; background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--text); }
+#details .has-scene .fd-back:hover { background: var(--bg); }
+@media (min-width: 1921px) {
+  #details .fd-scene::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--bg), transparent 12%, transparent 88%, var(--bg));
+  }
+}
+
 /* ---------- back control ---------- */
 #details .fd-back {
   display: inline-flex;
@@ -397,6 +429,9 @@
   #details .fd-wrap { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 0; }
   #details .fd-back { min-height: 44px; margin-bottom: 8px; }
   #details .fd-backdrop { height: 420px; }
+  #details .fd.has-scene { --scene: clamp(210px, 68vw, 360px); }
+  #details .has-scene .fd-grid { margin-top: calc(var(--scene) * .7 - 60px); }
+  #details .has-scene .fd-head { padding-top: 0; }
   #details .fd-grid {
     grid-template-columns: 112px minmax(0, 1fr);
     grid-template-areas: "poster head" "actions actions" "main main";

@@ -15,6 +15,12 @@ export function posterUrls(f, css, dpr = 1) {
   };
 }
 
+/** A backdrop's addresses, for the browser to choose from by screen. The widest is cropped to 16:9. */
+export function backdropUrls(path) {
+  const at = (size) => `https://image.tmdb.org/t/p/${size}${path}`;
+  return { src: at("w1280"), small: at("w780"), srcset: `${at("w780")} 780w, ${at("w1280")} 1280w, ${at("w1920_and_h1080_bestv2")} 1920w` };
+}
+
 // Other cinemas' showings arrive with whatever their own site says about seats.
 export function withAvailability(showing, availability) {
   if (showing.venue && showing.venue !== "odeon") return { ...showing, bookUrl: showing.soldOut ? null : showing.bookUrl };

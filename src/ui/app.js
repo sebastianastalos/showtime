@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, atCinemas, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
+import { PAGES, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, withAvailability } from "./booking.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -1349,6 +1349,7 @@ function renderDetails() {
   const following = f.status === "following";
   const st = detailsStatus(f);
   const bg = artSrc(f);
+  const scene = f.backdrop ? backdropUrls(f.backdrop) : null;
   const year = f.reRelease && f.originalYear ? ` <span class="fd-year">${esc(f.originalYear)}</span>` : "";
   const metaLine = meta(f, 22, [f.event && "Event"]);
   const kicker = several() || following ? "" : `<p class="fd-where">${esc(data.cinema)}</p>`;
@@ -1421,8 +1422,10 @@ function renderDetails() {
         </div>`
     : "";
 
-  $("#d-body").innerHTML = `<div class="fd">
-  <div class="fd-backdrop" aria-hidden="true">${bg ? `<img src="${esc(bg)}" alt="" decoding="async">` : ""}</div>
+  $("#d-body").innerHTML = `<div class="fd${scene ? " has-scene" : ""}">
+  ${scene
+    ? `<div class="fd-scene" aria-hidden="true"><img src="${esc(scene.src)}" srcset="${esc(scene.srcset)}" sizes="(max-width: 760px) 130vw, 100vw" alt="" decoding="async" fetchpriority="high"></div>`
+    : `<div class="fd-backdrop" aria-hidden="true">${bg ? `<img src="${esc(bg)}" alt="" decoding="async">` : ""}</div>`}
   <div class="fd-wrap">
     <button type="button" class="fd-back" data-close>${icon("chevron", "fd-chev")}Back</button>
     <div class="fd-grid">
@@ -1437,7 +1440,7 @@ function renderDetails() {
       </header>
       <div class="fd-actions">${star}${trailer}${page}${f.watched || markOf(f) ? `<div class="fd-marks">${markControls(f)}</div>` : ""}</div>
       ${f.trailer ? `<a class="fd-trailer fd-only-d" href="${esc(f.trailer)}" target="_blank" rel="noopener">
-        <span class="fd-trailer-art">${bg ? `<img src="${esc(bg)}" alt="" decoding="async">` : ""}<span class="fd-play">${icon("play")}</span></span>
+        <span class="fd-trailer-art">${scene || bg ? `<img src="${esc(scene?.small ?? bg)}" alt="" decoding="async">` : ""}<span class="fd-play">${icon("play")}</span></span>
         <span class="fd-trailer-l">Watch the trailer${icon("arrow")}</span>
       </a>` : ""}
       <div class="fd-main">
@@ -2607,7 +2610,7 @@ $("#test-alert").addEventListener("click", async (e) => {
 
 // Posters still downloading fade in when they arrive; cached ones show at once.
 function settleImages(root) {
-  for (const img of $$("img.poster", root)) if (!img.complete) img.classList.add("is-loading");
+  for (const img of $$("img.poster, .fd-scene img", root)) if (!img.complete) img.classList.add("is-loading");
 }
 // Links that open a new tab say so to screen readers.
 const NEW_TAB = " (opens in a new tab)";
@@ -2643,6 +2646,11 @@ document.addEventListener(
       img.insertAdjacentHTML("afterend", certChip(img.alt));
       img.remove();
       return;
+    }
+    if (img.parentElement?.classList.contains("fd-scene")) {
+      // One size failing isn't the picture failing: try the plain one, then do without.
+      if (img.srcset) return img.removeAttribute("srcset");
+      img.closest(".fd").classList.remove("has-scene");
     }
     if (!img.classList.contains("poster")) {
       img.remove();
