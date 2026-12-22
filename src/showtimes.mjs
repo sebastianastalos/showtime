@@ -44,7 +44,8 @@ export function createShowtimes(getOdeon) {
     if (!odeon) return Promise.reject(new Error("Showtime hasn't connected to ODEON yet"));
     const promise = odeon.showtimes(date, siteIds);
     days.set(id, { at: Date.now(), promise });
-    promise.catch(() => days.delete(id)); // don't cache failures
+    // Don't cache failures, except a date ODEON says it doesn't have: asking again at once won't help.
+    promise.catch((err) => { if (err.status !== 404) days.delete(id); });
     for (const [k, v] of days) if (Date.now() - v.at > TTL_MS) days.delete(k);
     return promise;
   }
@@ -61,19 +62,29 @@ export function createShowtimes(getOdeon) {
     const wanted = dates.filter((d) => d >= today);
     const slice = wanted.slice(0, MAX_DAYS);
     const results = new Array(slice.length);
+    const failed = []; // one bad date must not cost the others their times
+    let failure = null;
     let next = 0;
     await Promise.all(
       Array.from({ length: Math.min(CONCURRENCY, slice.length) }, async () => {
         while (next < slice.length) {
           const i = next++;
-          results[i] = await day(slice[i], siteIds);
+          try {
+            results[i] = await day(slice[i], siteIds);
+          } catch (err) {
+            failure ??= err;
+            failed.push(slice[i]);
+          }
         }
       }),
     );
 
+    if (failure && failed.length === slice.length) throw failure;
+
     const now = Date.now();
     const out = [];
     for (const [i, body] of results.entries()) {
+      if (!body) continue;
       const attrs = new Map((body.relatedData?.attributes ?? []).map((a) => [a.id, a.name?.text?.trim() ?? ""]));
       const screens = new Map((body.relatedData?.screens ?? []).map((s) => [s.id, s.name?.text ?? ""]));
       const showtimes = body.showtimes
@@ -101,7 +112,7 @@ export function createShowtimes(getOdeon) {
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       if (showtimes.length) out.push({ date: slice[i], showtimes });
     }
-    return { days: out, more: wanted.length > MAX_DAYS };
+    return { days: out, more: wanted.length > MAX_DAYS, ...(failed.length && { failed: failed.sort() }) };
   };
 }
 

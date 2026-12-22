@@ -42,3 +42,25 @@ test("weekly release tracking keeps a week until its last London day is over", (
   releasedWeeks(record, new Map(), Date.parse("2026-07-02T23:30:00Z"));
   assert.deepEqual(record.weeks.announced, []);
 });
+
+test("one date ODEON can't answer for doesn't lose the other dates' times", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T12:00:00Z") });
+  let asked = 0;
+  let broken = ["2026-12-26"];
+  const showtimes = createShowtimes(() => ({
+    showtimes: async (date) => {
+      asked++;
+      if (broken.includes(date)) throw Object.assign(new Error("HTTP 404"), { status: 404 });
+      return { showtimes: [{ id: date, filmId: "f", attributeIds: [], schedule: { startsAt: `${date}T19:00:00Z` } }] };
+    },
+  }));
+  const dates = ["2026-12-23", "2026-12-26", "2026-12-27"];
+  const result = await showtimes(["f"], dates, ["1"]);
+  assert.deepEqual(result.days.map((d) => d.date), ["2026-12-23", "2026-12-27"]);
+  assert.deepEqual(result.failed, ["2026-12-26"]);
+  await showtimes(["f"], dates, ["1"]);
+  assert.equal(asked, 3, "a missing date isn't asked for again straight away");
+  await assert.rejects(showtimes(["f"], ["2026-12-26"], ["1"]), /404/);
+  broken = [];
+  assert.equal("failed" in await showtimes(["f"], ["2026-12-23"], ["1"]), false);
+});

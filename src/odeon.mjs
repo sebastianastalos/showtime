@@ -132,7 +132,7 @@ export class Odeon {
       await res.body?.cancel();
       res = await request(this.token === token ? await this.refresh() : await this.validToken());
     }
-    if (!res.ok) throw new Error(`GET ${url.pathname} -> HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`GET ${url.pathname} -> HTTP ${res.status}`), { status: res.status });
     return res.json();
   }
 
