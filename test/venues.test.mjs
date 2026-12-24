@@ -399,7 +399,7 @@ test("the listings service is read page by page, seldom, and its last answer sur
     const url = new URL(input);
     asked.push([url.pathname, url.searchParams.get("cursor"), headers.authorization]);
     if (status !== 200) return new Response("", { status });
-    if (url.pathname === "/v5/films") return Response.json({ data: [{ id: 10, title: "Alpha", runtime: 100 }, { id: 11, title: "Beta", runtime: 90 }, { id: 12, title: "Film Quiz", runtime: null }], meta: { next_cursor: null } });
+    if (url.pathname === "/v5/films") return Response.json({ data: [{ id: 10, title: "Alpha", runtime: 100, tmdb_id: 5 }, { id: 11, title: "Beta", runtime: 90, tmdb_id: 6 }, { id: 12, title: "Film Quiz", runtime: null }], meta: { next_cursor: null } });
     const second = url.searchParams.has("cursor");
     return Response.json({ data: pages[second ? 1 : 0], meta: { next_cursor: second ? null : "next" } });
   });
@@ -413,7 +413,7 @@ test("the listings service is read page by page, seldom, and its last answer sur
   await venues.refresh();
   assert.deepEqual(asked, [["/v5/films", null, "Bearer secret"], ["/v5/showtimes", null, "Bearer secret"], ["/v5/showtimes", "next", "Bearer secret"]]);
   const { showings, elsewhere } = venues.merge([]);
-  assert.deepEqual(elsewhere.map((f) => f.title).sort(), ["Alpha", "Alpha & Beta"]);
+  assert.deepEqual(elsewhere.map((f) => [f.title, f.listedId]).sort(), [["Alpha & Beta", null], ["Alpha", 5]], "a double bill isn't either film");
   assert.deepEqual(showings.get("alpha").map((s) => [s.screen, s.format, s.soldOut, s.bookUrl]), [["Screen 4", "Standard", false, "https://tickets.example/1"], ["IMAX", "IMAX", true, "https://tickets.example/2"]]);
   await venues.showings("alpha", []);
   await venues.refresh();

@@ -481,9 +481,9 @@ img.poster.is-loading { opacity: 0; }
 [data-view="grid"] .listing-row { flex-direction: column; width: 100%; align-items: stretch; padding: 0; gap: 12px; }
 [data-view="grid"] .cover { width: 100%; transition: transform var(--med) var(--ease); }
 [data-view="grid"] .cover .poster { position: absolute; inset: 0; }
-[data-view="grid"] .cover .missing { display: flex; flex-direction: column; justify-content: space-between; align-items: start; padding: 10%; }
+[data-view="grid"] .cover .missing { display: flex; flex-direction: column; justify-content: end; align-items: start; gap: 6px; padding: 10%; } /* the top is for the tag, the star and the action */
 [data-view="grid"] .cover .missing-title { display: block; text-wrap: balance; font-weight: 500; overflow-wrap: anywhere; }
-[data-view="grid"] .cover .guide-date { font-size: 0; }
+[data-view="grid"] .cover .guide-date { order: 1; font-size: 0; }
 [data-view="grid"] .cover .guide-date::after { content: "No artwork yet"; font-size: var(--fs-meta); color: var(--text-2); }
 /* In the list the star sits at the row's end; on a poster it floats over the corner. */
 [data-view="grid"] .film-entry > .star { position: absolute; top: 6px; right: 6px; border-radius: 50%; background: rgb(14 17 20 / 72%); color: #fff; }

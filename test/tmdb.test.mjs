@@ -79,6 +79,16 @@ test("the running time and certificate say which old film another cinema means",
   assert.equal(asked, 4);
 });
 
+test("an old film's exact running time beats a new film of the same name", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  tmdb.get = async (path) => path === "search/movie"
+    ? { results: [{ id: 1, title: "Maze", release_date: "1986-06-27", vote_count: 2900, popularity: 7 }, { id: 2, title: "Maze", release_date: "2027-01-01", vote_count: 5, popularity: 2.6 }] }
+    : { runtime: { 1: 101, 2: 116 }[path.split("/")[1]] };
+  const films = [101, 116, 108, null].map((runtime) => ({ key: `maze ${runtime}`, title: "Maze", releaseDate: "2027-01-09", elsewhere: true, runtime }));
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => f.tmdbId), [1, 2, 2, 2]);
+});
+
 test("another cinema's way of writing a title is tried when the usual search finds nothing", async (t) => {
   const tmdb = await tmdbWith(t, []);
   const asked = [];
@@ -92,6 +102,58 @@ test("another cinema's way of writing a title is tried when the usual search fin
   await tmdb.annotate(films);
   assert.deepEqual(films.map((f) => f.tmdbId), [1, 2, 3, 4]);
   assert.deepEqual(asked, ["Sun", "Sun & Moon", "Jo Director's The Storm", "The Storm", "The Secret World of Arlo", "Year One"]);
+});
+
+test("the TMDB id a listing gives beats its title, even one already looked up", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  const asked = [];
+  tmdb.get = async (path) => {
+    asked.push(path);
+    if (path === "search/movie") return { results: [{ id: 1, title: "Old Hall", release_date: "2009-01-30", vote_count: 1500, poster_path: "/new.jpg" }] };
+    if (path === "movie/404") throw new Error("TMDB /3/movie/404 -> HTTP 404");
+    return { id: 2, title: "Old Hall", release_date: "1944-02-26", poster_path: "/old.jpg", original_language: "en" };
+  };
+  const look = async (more) => {
+    const film = { key: "old hall", title: "Old Hall", releaseDate: "2027-01-09", elsewhere: true, ...more };
+    await tmdb.annotate([film]);
+    return [film.tmdbId, film.originalYear, film.tmdbPoster];
+  };
+  assert.deepEqual(await look(), [1, 2009, "/new.jpg"]);
+  assert.deepEqual(await look({ listedId: 2 }), [2, 1944, "/old.jpg"]);
+  assert.deepEqual(await look({ listedId: 2 }), [2, 1944, "/old.jpg"]);
+  assert.deepEqual(asked, ["search/movie", "movie/2"], "each is asked once");
+  assert.deepEqual(await look({ listedId: 404 }), [1, 2009, "/new.jpg"], "an id TMDB doesn't have falls back to the title");
+});
+
+test("a new film listed without the first part of its name is found", async (t) => {
+  const tmdb = await tmdbWith(t, [
+    { id: 1, title: "Mira: Dancing in Rain", release_date: "2026-12-04", poster_path: "/m.jpg" },
+    { id: 2, title: "Otto: Dancing in Rain", release_date: "1998-12-04" },
+    { id: 3, title: "Mira: More Dancing in Rain", release_date: "2026-12-04" },
+  ]);
+  const film = { key: "dancing in rain", title: "Dancing in Rain", releaseDate: "2026-12-30", elsewhere: true };
+  await tmdb.annotate([film]);
+  assert.deepEqual([film.tmdbId, film.tmdbPoster], [1, "/m.jpg"]);
+});
+
+test("a film in a series is found by its subtitle when the series is written differently", async (t) => {
+  const tmdb = await tmdbWith(t, [
+    { id: 1, title: "Saga the Movie: The Long Road Home", release_date: "2005-08-06", poster_path: "/s.jpg" },
+    { id: 2, title: "Other Tales: The Long Road Home", release_date: "2005-08-06" },
+    { id: 3, title: "Saga the Movie: Part Two", release_date: "2006-08-06" },
+  ]);
+  const films = ["Saga Movie 2: The Long Road Home", "Saga 2:The Long Road Home", "Saga 3: Part Two"].map((title) => ({ key: title.toLowerCase(), title, releaseDate: "2027-01-09" }));
+  await tmdb.annotate(films);
+  assert.deepEqual(films.map((f) => [f.tmdbId, f.reRelease]), [[1, true], [1, true], [null, false]]);
+});
+
+test("a miss from before the rules changed is looked up again, once", async (t) => {
+  const tmdb = await tmdbWith(t, []);
+  const film = () => ({ key: "quiet field", title: "Quiet Field", releaseDate: "2024-05-12" });
+  await tmdb.annotate([film()]);
+  for (const hit of Object.values(tmdb.cache)) hit.v = 2;
+  const looks = [await tmdb.annotate([film()]), await tmdb.annotate([film()])];
+  assert.deepEqual(looks.map((r) => r.lookups), [1, 0]);
 });
 
 test("an anniversary listing finds the film TMDB knows without its subtitle", async (t) => {

@@ -431,7 +431,7 @@ export function mergeProgrammes(local, programmes, { now = Date.now(), about = n
         if (home.tmdbId && !byTmdb.has(home.tmdbId)) byTmdb.set(home.tmdbId, home);
       }
       if (home.elsewhere) {
-        for (const k of ["runtime", "certificate", "url"]) home[k] ??= entry[k];
+        for (const k of ["runtime", "certificate", "url", "listedId"]) home[k] ??= entry[k];
         home.art ??= entry.poster;
         home.still ??= entry.still;
         if (!home.event && entry.event) home.event = true;
@@ -605,7 +605,8 @@ export function parseListings(films, showtimes) {
     const key = billed.map((f) => f.id).join("+");
     if (!out.has(key)) out.set(key, {
       title: billed.map((f) => plain(f.title)).join(" & "), url: null, certificate: null,
-      runtime: billed.reduce((sum, f) => sum + (f.runtime ?? 0), 0) || null, synopsis: "", showings: [],
+      runtime: billed.reduce((sum, f) => sum + (f.runtime ?? 0), 0) || null, synopsis: "",
+      listedId: (billed.length === 1 && billed[0].tmdb_id) || null, showings: [],
     });
     const room = s.auditorium ? String(s.auditorium) : null;
     out.get(key).showings.push({
