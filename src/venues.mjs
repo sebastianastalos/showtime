@@ -5,6 +5,7 @@
 //   boxoffice  the Boxoffice/Webedia platform several chains share (JSON)
 //   spektrix   a listing page with Spektrix booking buttons, plus the site's own seat counts
 //   jacro      a listing page made by the Jacro/TaPoS WordPress plugin
+//   glitterfish  a Glitterfish site, whose pages load the whole programme as one file
 //   showtimes  showtimes-api.com, a listings service, for a cinema whose own site can't be read
 //
 // The file's `imax` list holds cinemas further away that can project IMAX 70mm film. They
@@ -35,7 +36,7 @@ export const MAIN = "odeon";
 
 // ---------- configuration ----------
 
-const TYPES = new Set(["boxoffice", "spektrix", "jacro", "showtimes"]);
+const TYPES = new Set(["boxoffice", "spektrix", "jacro", "glitterfish", "showtimes"]);
 const LOGO_TYPES = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp" };
 const slug = (name) => titleKey(name).replaceAll(" ", "-");
 const isHttp = (url) => {
@@ -297,6 +298,39 @@ export function parseJacro(html, { url, today }) {
     for (const s of showings) if (!entry.showings.some((x) => x.ref === s.ref)) entry.showings.push(s);
   }
   return [...films.values()];
+}
+
+const GLITTER_KINDS = [[/^relaxed/i, "Relaxed"], [/^silver screen/i, "Silver screen"], [/^baby/i, "Baby club"], [/^toddler/i, "Toddler club"]];
+const GLITTER_FEATURES = [[/^(?:captioned|subtitled)/i, "subtitled"], [/^audio descri/i, "audio-described"]];
+/** The file is a script that sets one variable to JSON. Times are "1550", and past showings have no id. */
+export function parseGlitterfish(script, { url }) {
+  const { Schedule } = JSON.parse(script.slice(script.indexOf("{"), script.lastIndexOf("}") + 1));
+  return Schedule.flatMap((f) => {
+    const title = plain(f.Title ?? "");
+    const page = new URL(f.Url || "/", url);
+    if (!title || page.origin !== new URL(url).origin) return [];
+    const showings = (f.Dates ?? []).flatMap((d) => (d.Sessions ?? []).flatMap((s) => {
+      const [, hour, minute] = /^(\d\d)(\d\d)$/.exec(s.Sort) ?? [];
+      const [, y, m, day] = /^(\d{4})(\d\d)(\d\d)$/.exec(d.Key) ?? [];
+      if (!/^\d+$/.test(s.BOID ?? "") || !hour || !y) return [];
+      const late = Number(hour) >= 24; // "2430" is half past midnight, listed under the evening before
+      const date = `${y}-${m}-${day}`;
+      const startsAt = londonTime(`${late ? nextDay(date) : date}T${late ? String(hour - 24).padStart(2, "0") : hour}:${minute}`);
+      if (!startsAt) return [];
+      const tagged = (list) => list.filter(([re]) => (s.Collections ?? []).some((c) => re.test(c.Title))).map(([, name]) => name);
+      return [{
+        ref: s.BOID, startsAt, screen: null, format: BOX_FORMATS.find(([re]) => re.test(s.FormatDisplay ?? ""))?.[1] ?? "Standard",
+        kinds: [...(/3d/i.test(s.FormatDisplay ?? "") ? ["3D"] : []), ...tagged(GLITTER_KINDS)], features: tagged(GLITTER_FEATURES),
+        // The site opens that showing's seat plan from the hash.
+        soldOut: s.CssClass === "availRed", bookUrl: isHttp(s.Url) ? s.Url : `${page.href}#!book/cinema/${s.BOID}`, pct: null,
+      }];
+    }));
+    const [, h, min] = /^(?:(\d+)h)?\s*(?:(\d+)m)?$/.exec(f.Runtime ?? "") ?? [];
+    return showings.length ? [{
+      title, url: page.href, certificate: f.Cert || null, runtime: Number(h ?? 0) * 60 + Number(min ?? 0) || null, synopsis: "",
+      event: f.ProgrammeType > 1, showings, // 1 is a film, the rest are broadcasts and other events
+    }] : [];
+  });
 }
 
 // ---------- one film, however each cinema writes it ----------
@@ -588,14 +622,14 @@ export function parseListings(films, showtimes) {
 
 async function readListings(venue, memory, { token, gap = PAGE_GAP }) {
   if (!token) throw new Error("SHOWTIMES_API_TOKEN isn't set");
-  let requests = memory.requests = 0;
+  let requests = 0;
   const all = async (path) => {
     const items = [];
     let cursor = null;
     do {
       if (requests >= MAX_PAGES) throw new Error("the programme is too long to read");
       if (requests++) await new Promise((r) => setTimeout(r, gap));
-      memory.requests = requests;
+      memory.requests = Math.max(memory.requests ?? 0, requests); // a read cut short took fewer than the next will
       const query = new URLSearchParams({ cinema_id: venue.site, per_page: "50", ...(cursor && { cursor }) });
       const page = await getJson(new URL(`${path}?${query}`, LISTINGS), { authorization: `Bearer ${token}` });
       items.push(...page.data);
@@ -605,6 +639,7 @@ async function readListings(venue, memory, { token, gap = PAGE_GAP }) {
   };
   const films = await all("films");
   const showtimes = await all("showtimes");
+  memory.requests = requests;
   return parseListings(films, venue.screen ? showtimes.filter((s) => venue.screen.test(s.auditorium ?? "")) : showtimes);
 }
 
@@ -613,6 +648,7 @@ const READERS = {
   boxoffice: readBoxoffice,
   spektrix: async (venue) => parseSpektrix(await getText(venue.url), { url: venue.url, today: londonDate() }),
   jacro: async (venue) => parseJacro(await getText(venue.url), { url: venue.url, today: londonDate() }),
+  glitterfish: async (venue) => parseGlitterfish(await getText(new URL("/resource/services/miniguide/data.ashx", venue.url)), { url: venue.url }),
 };
 
 const SEAT_BATCH = 50;
@@ -665,7 +701,7 @@ export function createVenues({ main, venues, imax = [], logos, map = null }, { l
   };
   const prepare = (venue, films) => films
     .filter((f) => !venue.exclude.some((re) => re.test(f.title)))
-    .map((f) => ({ ...f, event: venue.events.some((re) => re.test(f.title)) }));
+    .map((f) => ({ ...f, event: Boolean(f.event) || venue.events.some((re) => re.test(f.title)) }));
 
   let restored = false;
   /** Puts back what the last run read from the listings service. Returns the sources it filled. */
@@ -701,7 +737,8 @@ export function createVenues({ main, venues, imax = [], logos, map = null }, { l
         log(`${venue.name}: couldn't read the programme: ${err.message}`);
         source.next = Date.now() + (metered(source) ? Math.max(6 * HOUR, listingEvery(source) / 2) : RETRY_AFTER);
         source.stale = true;
-        if (Date.now() - source.checkedAt > KEEP_FOR * (metered(source) ? 3 : 1)) source.films = [];
+        // A long programme can be days old when its turn comes, so it's kept through a few failed tries.
+        if (Date.now() - source.checkedAt > (metered(source) ? Math.max(3 * KEEP_FOR, 2 * listingEvery(source)) : KEEP_FOR)) source.films = [];
       } finally {
         source.pending = null;
       }

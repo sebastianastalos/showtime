@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { startServer } from "../src/server.mjs";
 import { createShowtimes } from "../src/showtimes.mjs";
-import { aspectOf, createVenues, dateFor, listingsEvery, loadVenues, logoCss, londonTime, mergeDays, mergeProgrammes, parseBoxoffice, parseJacro, parseSpektrix, readTitle, whereShowing } from "../src/venues.mjs";
+import { aspectOf, createVenues, dateFor, listingsEvery, loadVenues, logoCss, londonTime, mergeDays, mergeProgrammes, parseBoxoffice, parseGlitterfish, parseJacro, parseSpektrix, readTitle, whereShowing } from "../src/venues.mjs";
 
 const log = () => {};
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 10"><path d="M0 0h90v10z"/></svg>';
@@ -116,6 +116,33 @@ test("a Spektrix listing gives each showing its own booking link and seat id", (
   ]);
 });
 
+test("a Glitterfish programme gives each showing its own booking link", () => {
+  const show = (BOID, Sort, extra) => ({ BOID, Sort, Url: "", CssClass: "availGreen", FormatDisplay: "2D", ...extra });
+  const tags = (...titles) => ({ Collections: titles.map((Title) => ({ Title })) });
+  const read = (Schedule) => parseGlitterfish(`'use strict';\nvar data = ${JSON.stringify({ Schedule })};`, { url: "https://light.example/whatson" });
+  const films = read([
+    { Title: "Salt &amp; Light", Url: "/salt", Cert: "12A", Runtime: "2h 5m", ProgrammeType: 1, Dates: [
+      { Key: "20261231", Sessions: [show(undefined, "1000", { CssClass: "past" }), show("11", "1815", tags("Audio Description", "Relaxed Screenings")), show("12", "2430")] },
+      { Key: "20270701", Sessions: [show("13", "0930", { CssClass: "availRed", FormatDisplay: "3D" }), show("14", "noon"), show("15", "2000", { Url: "https://tickets.example/15" })] },
+    ] },
+    { Title: "A Concert", Url: "/concert", Runtime: "50m", ProgrammeType: 3, Dates: [{ Key: "20270102", Sessions: [show("21", "1900", tags("Captioned for hard of hearing"))] }] },
+    { Title: "Over", Url: "/over", ProgrammeType: 1, Dates: [{ Key: "20270102", Sessions: [show(undefined, "0900")] }] },
+    { Title: "Elsewhere", Url: "//other.example/x", ProgrammeType: 1, Dates: [{ Key: "20270102", Sessions: [show("31", "0900")] }] },
+  ]);
+  assert.deepEqual(films.map((f) => [f.title, f.url, f.certificate, f.runtime, f.event]), [
+    ["Salt & Light", "https://light.example/salt", "12A", 125, false], ["A Concert", "https://light.example/concert", null, 50, true],
+  ]);
+  assert.deepEqual(films[0].showings.map((s) => [s.ref, s.startsAt, s.bookUrl, s.soldOut]), [
+    ["11", "2026-12-31T18:15:00+00:00", "https://light.example/salt#!book/cinema/11", false],
+    ["12", "2027-01-01T00:30:00+00:00", "https://light.example/salt#!book/cinema/12", false],
+    ["13", "2027-07-01T09:30:00+01:00", "https://light.example/salt#!book/cinema/13", true],
+    ["15", "2027-07-01T20:00:00+01:00", "https://tickets.example/15", false],
+  ]);
+  assert.deepEqual(films[0].showings.map((s) => [s.kinds, s.features]), [[["Relaxed"], ["audio-described"]], [[], []], [["3D"], []], [[], []]]);
+  assert.deepEqual(films[1].showings[0].features, ["subtitled"]);
+  assert.throws(() => parseGlitterfish("<html>Sorry</html>", { url: "https://light.example/" }), "an error page isn't an empty programme");
+});
+
 test("listing pages are parsed in linear time on crafted markup", () => {
   const n = 40_000;
   const crafted = ["<a ".repeat(n), "<a href=\"".repeat(n), "dispatch('booking', {".repeat(n), "dispatch('booking', { event: '".repeat(n), "<h3><a href=\"".repeat(n),
@@ -133,6 +160,7 @@ test("listing pages are parsed in linear time on crafted markup", () => {
 test("titles match however a cinema writes them", () => {
   const key = (title) => readTitle(title).key;
   assert.equal(key("Baby Club: Big Film"), key("BIG FILM"));
+  assert.equal(key("BIG FILM™ & BIGGER FILM®"), key("Big Film & Bigger Film"));
   assert.equal(readTitle("Toddler Club: Big Film").kind, "Toddler club");
   assert.equal(readTitle("Big Film Pyjama Party").kind, "Pyjama party");
   assert.deepEqual([readTitle("Throwback: Big Film").kind, key("Throwback: Big Film")], ["Throwback", key("Big Film")]);
@@ -412,6 +440,21 @@ test("several cinemas share the listings service's week", () => {
   assert.deepEqual(hours([10, 22, 4]), [24, 45, 24], "the longest waits; the others don't");
   assert.deepEqual(hours([0, 0]), [24, 24], "nothing is known before the first read");
   for (const requests of [[30], [10, 22, 4], [22, 22, 22], [40, 40]]) assert.ok(spent(requests) <= 180.001, `${requests} stays inside the allowance`);
+});
+
+test("a long programme that can't be read when its turn comes keeps its times", async (t) => {
+  const file = await folder(t, { cinemas: ["8", "9"].map((site) => ({ name: `Chain ${site}`, type: "showtimes", url: "https://distant.example", site })) });
+  const cacheFile = join(file, "..", "cinemas-cache.json");
+  // 40 requests each, so either is read every three days or so.
+  const saved = (site, hours) => ({ site, at: Date.now() - hours * 3600_000, requests: 40, films: [{ title: `Film ${site}`, runtime: 90, showings: [{ ref: site, startsAt: "2099-07-05T19:00:00+01:00", format: "Standard", kinds: [], features: [], soldOut: false, bookUrl: "https://tickets.example/1", pct: null }] }] });
+  await writeFile(cacheFile, JSON.stringify({ "chain-8": saved("8", 80), "chain-9": saved("9", 160) }));
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", async () => (asked++, new Response("", { status: 429 })));
+  const venues = createVenues(await loadVenues(file), { log, token: "secret", cacheFile, gap: 0 });
+  await venues.refresh();
+  await venues.refresh();
+  assert.equal(asked, 2, "both were due, and neither is asked for again at once");
+  assert.deepEqual([...venues.merge([]).showings.keys()], ["film 8"], "only one far too old is dropped");
 });
 
 test("IMAX 70mm cinemas give a film their times and nothing else", async (t) => {

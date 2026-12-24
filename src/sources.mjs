@@ -62,7 +62,7 @@ export function plain(html) {
 }
 
 export function titleKey(title) {
-  return title.normalize("NFKD").toLowerCase().replace(/\p{M}|['’]/gu, "")
+  return title.replace(/[™℠]/g, "").normalize("NFKD").toLowerCase().replace(/\p{M}|['’]/gu, "")
     .replaceAll("&", " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 

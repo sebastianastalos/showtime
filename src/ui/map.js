@@ -77,14 +77,27 @@ export function createMap(box, map, places) {
     moved = true;
     look(view.x + dx / view.k - dx / k, view.y + dy / view.k - dy / k, k);
   }
+  // Spread around the map's own corner, not the view's, so dragging never shuffles them.
+  const spotsAt = (k) => spread(pins.map((p) => ({ x: p.x * k, y: p.y * k })), PIN + 2);
   function fit() {
-    const xs = pins.map((p) => p.x);
-    const ys = pins.map((p) => p.y);
-    const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const pad = PIN / 2 + 12;
     const side = 52; // the zoom buttons' column, which no pin should start under
-    const k = Math.min((w - pad * 2 - side) / Math.max(r - l, 1), (h - pad * 2) / Math.max(b - t, 1), map.unit / 12);
-    look((l + r + side / Math.max(k, least())) / 2, (t + b) / 2, k);
+    const extent = (k) => {
+      const spots = spotsAt(k);
+      const xs = spots.map((p) => p.x);
+      const ys = spots.map((p) => p.y);
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
+    // Pins moved apart take more room than their places do, and more so the further out.
+    let k = map.unit / 12;
+    let [l, r, t, b] = extent(k);
+    for (let i = 0; i < 12 && k > least(); i++) {
+      const by = Math.min((w - pad * 2 - side) / Math.max(r - l, 1), (h - pad * 2) / Math.max(b - t, 1));
+      if (by > 0.995) break;
+      k = Math.max(k * by, least());
+      [l, r, t, b] = extent(k);
+    }
+    look((l + r + side) / 2 / k, (t + b) / 2 / k, k);
   }
 
   function draw() {
@@ -112,8 +125,7 @@ export function createMap(box, map, places) {
     for (const [name, px] of shown) line(name, px + (name === "motorway" ? 2 : 1.4), "case");
     for (const [name, px] of shown) line(name, px, name);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Spread around the map's own corner, not the view's, so dragging never shuffles them.
-    const spots = spread(pins.map((p) => ({ x: p.x * k, y: p.y * k })), PIN + 2).map(({ x, y }) => ({ x: left + x, y: top + y }));
+    const spots = spotsAt(k).map(({ x, y }) => ({ x: left + x, y: top + y }));
     write(left, top, k, mpp, spots);
 
     pins.forEach((p, i) => { p.el.style.transform = `translate(${spots[i].x}px, ${spots[i].y}px)`; });

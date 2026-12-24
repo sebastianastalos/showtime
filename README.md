@@ -143,6 +143,8 @@ List them in `cinemas.json` beside `state.json`:
   cinema's id, found in the page's own requests to `/api/gatsby-source-boxofficeapi/`.
 - `spektrix`: a what's-on page with Spektrix booking buttons and seat counts.
 - `jacro`: a listing page made by the Jacro WordPress plugin. It gives no seat counts.
+- `glitterfish`: a site made by Glitterfish, whose pages load
+  `/resource/services/miniguide/data.ashx`. It says when a showing is sold out, but not how full one is.
 - `showtimes`: [showtimes-api.com](https://showtimes-api.com), for a cinema whose own site
   can't be read. Needs a free `SHOWTIMES_API_TOKEN`, and the cinema's id there as `site`
   (listed by `GET /v5/cinemas?country=GB`). It says when a showing is sold out, but not how full
