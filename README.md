@@ -288,10 +288,10 @@ A `.env` file next to `package.json` is loaded if it exists.
 ## Running
 
 ```sh
-docker build -t showtime:0.18.1 .
+docker build -t showtime:0.19.0 .
 docker run -d --name showtime --restart unless-stopped -p 127.0.0.1:8070:8080 \
   -e ALLOWED_HOSTS=showtime.example.com \
-  --env-file .env -v /path/to/data:/app/data showtime:0.18.1
+  --env-file .env -v /path/to/data:/app/data showtime:0.19.0
 ```
 
 Binding to `127.0.0.1` keeps the page off the local network; a reverse proxy on the
