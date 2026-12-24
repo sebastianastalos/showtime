@@ -214,6 +214,17 @@ function schedule(ms) {
   timer = setTimeout(load, ms);
 }
 
+// A cinema added since this page opened has a blank logo until the stylesheet is read again.
+function freshLogos(was, now) {
+  const marks = (list) => JSON.stringify((list ?? []).map((c) => [c.id, c.logo, c.aspect, c.colours, c.pin]));
+  if (marks(was) === marks(now)) return;
+  const old = $('link[href^="/cinemas.css"]');
+  const link = old.cloneNode();
+  link.href = `/cinemas.css?${Date.now()}`;
+  link.onload = () => old.remove(); // not before, or every logo would blink
+  old.after(link);
+}
+
 async function load() {
   try {
     const r = await fetch("/api/films", { cache: "no-cache" });
@@ -226,6 +237,7 @@ async function load() {
     for (const f of body.films) f._n = norm(f.title);
     body.following ??= [];
     const first = !state.data;
+    if (!first) freshLogos(state.listing.cinemas, body.cinemas);
     state.listing = body;
     state.data = personal(body);
     state.loadError = null;
