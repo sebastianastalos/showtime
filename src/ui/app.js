@@ -320,7 +320,8 @@ function datedFilms() {
 
 // On a phone the modes scroll away under the header and only the filter row stays pinned.
 const phone = matchMedia("(width <= 760px)");
-const browseTuck = () => (phone.matches ? $("#subbar").offsetTop : 0);
+// Measured from the bar itself: on a short screen it isn't pinned, and offsetTop then counts from the page.
+const browseTuck = () => (phone.matches ? $("#subbar").getBoundingClientRect().top - $("#browse").getBoundingClientRect().top : 0);
 const stickyTop = () => $("#searchbar").offsetHeight + (getComputedStyle($("#browse")).position === "sticky" ? $("#browse").offsetHeight - browseTuck() : 0);
 
 // Re-rendering above the reader (the Starred list on a phone) must not move what they're looking at.

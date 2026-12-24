@@ -105,10 +105,11 @@ use a minimum 178px poster width, 22px between columns and 40px between
 rows. Phones keep two columns. Use a 2:3 poster area, a typeset fallback
 and a two-line title.
 
-Showing now, Upcoming and Re-releases are the primary modes, set as headings
-with counts: the current one bright and semibold, the others dimmed, with no
-underline. A film is in one of them only: anything showing stays in Showing now,
-and after that old films go to Re-releases, on sale first, then those still to come. Under Upcoming, a quieter row of months narrows the list. Month
+Showing now, Upcoming and Re-releases are the primary modes: one framed switch
+with counts, the current one filled like a primary button. That is the bar's only
+solid fill, and there is no underline. A film is in one of them only: anything showing stays in Showing now,
+and after that old films go to Re-releases, on sale first, then those still to come. Under Upcoming, a quieter row of months narrows the list, each with the resting fill
+Popular has. Month
 counts are subsets of Upcoming, and a month uses the same words as its heading.
 Popular is an on/off button beside the layout toggle. It
 re-orders the list being browsed by TMDB's daily popularity score, as one list
