@@ -176,9 +176,11 @@ however far away they are:
 ]
 ```
 
-A film's page then has an **IMAX 70mm** section with their times and booking links, leaving
-out what's sold out. They add no films to the listings, aren't on the map or in the cinema
-filter, and never trigger an alert. Only `showtimes` cinemas can be listed. `screen`
+An **IMAX 70mm** page then appears in the menu, listing every film on at those cinemas, soonest
+first, with their times and a link to each cinema's website. A film's own page has a section
+with the same times and booking links. Sold-out showings are counted but not listed. These
+cinemas add no films to the other listings, aren't on the map or in the cinema filter, and never
+trigger an alert. Only `showtimes` cinemas can be listed. `screen`
 matches the name of the one screen to show, and `place` is a line under the cinema's name.
 The free plan doesn't say which showings are on film, so check when you book.
 

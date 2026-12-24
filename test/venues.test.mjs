@@ -438,8 +438,9 @@ test("IMAX 70mm cinemas give a film their times and nothing else", async (t) => 
   await venues.refresh();
   const alpha = { key: "alpha", title: "Alpha", runtime: 100 };
   assert.deepEqual([venues.merge([alpha]).elsewhere, venues.merge([alpha]).showings.size, venues.list("").length], [[], 0, 1], "they aren't among the other cinemas");
-  assert.deepEqual([...venues.imaxShowings([alpha]).keys()].includes("alpha"), true);
-  assert.deepEqual(venues.imaxFor(alpha).map((c) => [c.name, c.place, c.showtimes.map((s) => [s.id, s.soldOut])]), [
+  const { film, cinemas } = venues.imaxProgramme([alpha]).find((row) => row.film.title === "Alpha");
+  assert.equal(film.key, "alpha");
+  assert.deepEqual(cinemas.map((c) => [c.name, c.place, c.showtimes.map((s) => [s.id, s.soldOut])]), [
     ["Far Screen", "Farville", [["far-screen:2", false]]], // its other screens are left out
     ["Big Screen", null, [["big-screen:3", true]]],
   ]);
@@ -453,7 +454,71 @@ test("IMAX 70mm cinemas give a film their times and nothing else", async (t) => 
   const json = async (path) => (await fetchReal(`http://localhost:${server.address().port}${path}`)).json();
   const page = await json("/api/films");
   assert.deepEqual(page.films.map((f) => [f.key, f.imax, f.status]), [["alpha", true, "upcoming"], ["beta", undefined, "upcoming"]], "nor do they make a film count as on sale");
-  assert.deepEqual([page.cinemas, page.following[0].imax], [undefined, true]);
+  assert.deepEqual([page.cinemas, page.imax], [undefined, ["alpha", "tmdb:5"]]);
   assert.equal((await json("/api/imax?key=tmdb:5")).cinemas[0].showtimes.length, 1);
   assert.deepEqual(await json("/api/imax?key=nothing"), { cinemas: [] });
+});
+
+test("the IMAX 70mm page lists everything on there, soonest first", async (t) => {
+  const file = await folder(t, { imax: [
+    { name: "Far Screen", place: "Farville", type: "showtimes", url: "https://far.example", site: "8" },
+    { name: "Big Screen", type: "showtimes", url: "https://big.example", site: "9" },
+    { name: "Quiet Screen", type: "showtimes", url: "https://quiet.example", site: "10", screen: "^imax" },
+  ] });
+  const show = (day, film, more = {}) => ({ id: day, film_ids: [film], starts_at: `2099-07-0${day}T19:00:00+01:00`, sold_out: false, booking_link: `https://tickets.example/${day}`, auditorium: null, ...more });
+  const programme = { 8: [show(4, 10), show(5, 12)], 9: [show(6, 10), show(3, 10, { sold_out: true }), show(2, 11, { sold_out: true })], 10: [] };
+  const fetchReal = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    if (url.pathname === "/v5/films") return Response.json({ data: [{ id: 10, title: "Alpha", runtime: 100 }, { id: 11, title: "Only There", runtime: 90 }, { id: 12, title: "Unmatched", runtime: 80 }], meta: {} });
+    return Response.json({ data: programme[url.searchParams.get("cinema_id")], meta: {} });
+  });
+  const venues = createVenues(await loadVenues(file), { log, token: "secret", gap: 0 });
+  assert.deepEqual(venues.imaxCinemas().map((c) => c.checkedAt), [null, null, null]);
+  await venues.refresh();
+  const alpha = { key: "alpha", title: "Alpha", runtime: 100, releaseDate: "2099-07-01" };
+  const outline = () => venues.imaxProgramme([alpha]).map(({ film, cinemas }) => [film.key, cinemas.map((c) => [c.id, c.showtimes.map((s) => s.id)])]);
+  const onlyThere = ["big-screen", ["big-screen:2"]];
+  const rest = [["alpha", [["far-screen", ["far-screen:4"]], ["big-screen", ["big-screen:3", "big-screen:6"]]]], ["unmatched", [["far-screen", ["far-screen:5"]]]]];
+  assert.deepEqual(outline(), [["only there", [onlyThere]], ...rest], "a sold-out showing still counts");
+  const asked = [];
+  await venues.identify({ annotate: async (films) => {
+    for (const f of films) asked.push(f.title), Object.assign(f, f.title === "Only There" && { tmdbId: 5, tmdbPoster: "/o.jpg" });
+    return { lookups: 0 };
+  } }, [alpha]);
+  assert.deepEqual(asked.sort(), ["Alpha", "Only There", "Unmatched"]);
+  assert.deepEqual(outline(), [["tmdb:5", [onlyThere]], ...rest], "a TMDB match gives a film the key a star would");
+
+  const settingsFile = join(file, "..", "settings.json");
+  const serve = async (venues) => {
+    const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot: { films: [alpha], dates: new Map() } }), log, venues });
+    t.after(() => server.close());
+    await once(server, "listening");
+    return async (path) => (await fetchReal(`http://localhost:${server.address().port}${path}`)).json();
+  };
+  const json = await serve(venues);
+  const { cinemas, films } = await json("/api/imax");
+  assert.deepEqual(cinemas.map((c) => [c.name, c.place, c.url, c.checkedAt > 0]), [["Far Screen", "Farville", "https://far.example", true], ["Big Screen", null, "https://big.example", true], ["Quiet Screen", null, "https://quiet.example", true]], "one with nothing on is still named");
+  assert.deepEqual(films.map((f) => [f.key, f.tmdbId, f.url]), [["tmdb:5", 5, "https://www.themoviedb.org/movie/5"], ["alpha", null, null], ["unmatched", null, null]]);
+  const { cinemas: [at], ...film } = films[0];
+  assert.deepEqual([film.title, film.runtime, film.tmdbPoster, film.status, film.unidentified], ["Only There", 90, "/o.jpg", "following", undefined]);
+  assert.deepEqual(films.map((f) => Boolean(f.unidentified)), [false, false, true], "one nobody can identify has no star");
+  assert.deepEqual([at.name, at.showtimes.map((s) => [s.soldOut, s.bookUrl])], ["Big Screen", [[true, "https://tickets.example/2"]]]);
+  assert.deepEqual(await json("/api/imax?key=tmdb:5"), { cinemas: [at] }, "it needs no star");
+  assert.deepEqual(await json("/api/imax?key=nothing"), { cinemas: [] });
+  const page = await json("/api/films");
+  assert.deepEqual([page.imax, page.films.map((f) => f.key), page.following], [["tmdb:5", "alpha", "unmatched"], ["alpha"], []], "they add nothing to the listings");
+
+  // How a film is told apart from its namesakes, and joined to what's listed or starred.
+  const row = (films, starred) => venues.imaxProgramme(films, starred).find(({ film }) => /Only There/.test(film.title)).film;
+  const other = { key: "tmdb:9", tmdbId: 9, title: "Only There" };
+  assert.equal(row([], [other]).key, "tmdb:5", "a starred remake isn't this one");
+  assert.deepEqual([row([], [{ ...other, key: "mine", tmdbId: 5 }])].map((f) => [f.key, f.runtime]), [["mine", 90]], "a star keeps its own key, and the cinema's details");
+  assert.equal(row([{ key: "long cut", tmdbId: 5, title: "Only There", runtime: 160 }]).key, "long cut", "TMDB settles a different length");
+  const twice = [{ key: "only there (imax)", tmdbId: 5, title: "Only There (IMAX)", runtime: 90 }, { key: "only there", tmdbId: 5, title: "Only There", runtime: 90 }];
+  assert.deepEqual([row(twice).key, row(twice.toReversed()).key], ["only there", "only there"], "the plain listing, in any order");
+
+  const without = await serve(null);
+  assert.equal("imax" in await without("/api/films"), false, "so the menu has no entry");
+  assert.deepEqual(await without("/api/imax"), { cinemas: [], films: [] });
 });

@@ -7,8 +7,8 @@
 //   jacro      a listing page made by the Jacro/TaPoS WordPress plugin
 //   showtimes  showtimes-api.com, a listings service, for a cinema whose own site can't be read
 //
-// The file's `imax` list holds cinemas further away that can project IMAX 70mm film. A film's
-// page shows their times on their own; they add no films and appear nowhere else.
+// The file's `imax` list holds cinemas further away that can project IMAX 70mm film. They
+// have a page of their own, and a part of a film's; they add no films to the listings.
 //
 // None of this can affect alerts: they come from check.mjs, which only knows ODEON.
 
@@ -645,6 +645,7 @@ async function readSpektrixSeats(venue, showings, memory) {
  */
 export function createVenues({ main, venues, imax = [], logos, map = null }, { log = console.log, isEvent, token, cacheFile, gap } = {}) {
   const about = new Map(); // film key -> what TMDB says, for films ODEON doesn't have
+  const aboutFar = new Map(); // the same for everything at the IMAX 70mm cinemas
   const source = (venue) => ({ venue, films: [], checkedAt: 0, next: 0, stale: false, pending: null, memory: {} });
   const near = venues.map(source);
   const far = imax.map(source);
@@ -708,6 +709,8 @@ export function createVenues({ main, venues, imax = [], logos, map = null }, { l
   }
 
   const combine = (local, known) => mergeProgrammes(local, near.map((s) => ({ id: s.venue.id, films: s.films })), { about: known, isEvent });
+  // The IMAX 70mm cinemas' programmes, joined to each other but to nothing else.
+  const beyond = (known) => mergeProgrammes([], far.map((s) => ({ id: s.venue.id, films: s.films })), { about: known, isEvent });
 
   // A film neither ODEON nor TMDB has a poster for uses the cinema's own. The page asks this
   // server for it, so only addresses found in a programme are ever fetched, each once.
@@ -761,20 +764,39 @@ export function createVenues({ main, venues, imax = [], logos, map = null }, { l
     /** The cinemas with IMAX 70mm, which are kept apart from the others. */
     imax: far.map((s) => s.venue),
     /**
-     * Their showings of the given films: film key -> showings, soonest first.
-     * @param {any[]} films
+     * Everything on there, soonest first: each film with its showings by cinema. A film goes
+     * by the key it has elsewhere, or by its TMDB id, as a star does, where only they have it.
+     * @param {any[]} films  the ones listed elsewhere
+     * @param {any[]} [starred]  starred films that aren't listed anywhere
      */
-    imaxShowings: (films) => (far.length
-      ? mergeProgrammes(films.map(({ elsewhere, ...f }) => f), far.map((s) => ({ id: s.venue.id, films: s.films })), {}).showings
-      : new Map()),
-    /** One film's showings there, by cinema, for its page. */
-    imaxFor(film) {
-      const showings = this.imaxShowings([film]).get(film.key) ?? [];
-      return far.map(({ venue: { id, name, short, logo, wordmark, place, url }, checkedAt }) => ({
-        id, name, short, logo, wordmark, place, url, checkedAt,
-        showtimes: showings.filter((s) => s.venue === id).map(({ id: key, startsAt, soldOut, bookUrl, kinds }) => ({ id: key, startsAt, soldOut, bookUrl, kinds })),
-      })).filter((c) => c.showtimes.length);
+    imaxProgramme(films, starred = []) {
+      const { elsewhere, showings } = beyond(aboutFar);
+      const rows = new Map(); // a row for each film, even if its cinemas disagree about its length
+      for (const f of elsewhere) {
+        const { key } = readTitle(f.title);
+        const named = (list) => list.filter((g) => readTitle(g.title).key === key);
+        const sameId = (list) => (f.tmdbId ? list.filter((g) => g.tmdbId === f.tmdbId) : []);
+        // ODEON may list a film twice, "Film" and "Film (IMAX)": the plain one, whatever the order.
+        const apart = (g) => (g.key === filmKey(f.title) ? -1 : Math.abs((g.runtime || f.runtime || 0) - (f.runtime || 0)));
+        const best = (list) => list.sort((a, b) => apart(a) - apart(b) || a.key.localeCompare(b.key))[0];
+        const listed = best(sameId(films)) ?? best(named(films).filter((g) => sameLength(g, f)));
+        const star = listed ? null : sameId(starred)[0] ?? (f.tmdbId ? null : named(starred)[0]);
+        const film = listed ?? (star ? { ...f, key: star.key, tmdbId: star.tmdbId, tmdbPoster: f.tmdbPoster ?? star.tmdbPoster }
+          : f.tmdbId ? { ...f, key: `tmdb:${f.tmdbId}` } : f);
+        if (!rows.has(film.key)) rows.set(film.key, { film, list: [] });
+        rows.get(film.key).list.push(...showings.get(f.key));
+      }
+      for (const { list } of rows.values()) list.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+      return [...rows.values()].sort((a, b) => Date.parse(a.list[0].startsAt) - Date.parse(b.list[0].startsAt)).map(({ film, list }) => ({
+        film,
+        cinemas: far.map(({ venue: { id, name, short, logo, wordmark, place, url }, checkedAt }) => ({
+          id, name, short, logo, wordmark, place, url, checkedAt,
+          showtimes: list.filter((s) => s.venue === id).map(({ id: ref, startsAt, soldOut, bookUrl, kinds }) => ({ id: ref, startsAt, soldOut, bookUrl, kinds })),
+        })).filter((c) => c.showtimes.length),
+      }));
     },
+    /** Those cinemas, and when each was last read. */
+    imaxCinemas: () => far.map(({ venue: { id, name, place, url }, checkedAt }) => ({ id, name, place, url, checkedAt: checkedAt || null })),
     /** Reads whichever programmes are due. Never throws. */
     refresh: async () => {
       const back = await restore();
@@ -783,10 +805,13 @@ export function createVenues({ main, venues, imax = [], logos, map = null }, { l
     /** Asks TMDB about films ODEON doesn't have: posters, original years and languages. True while some may be left. */
     async identify(tmdb, local) {
       // Before anything is joined by what TMDB said last time, or the next look would forget it.
-      const films = combine(local ?? [], new Map()).elsewhere.filter((f) => !f.event);
-      const { lookups, failed } = await tmdb.annotate(films);
+      const here = combine(local ?? [], new Map()).elsewhere.filter((f) => !f.event);
+      const away = beyond(new Map()).elsewhere.filter((f) => !f.event);
+      const { lookups, failed } = await tmdb.annotate([...here, ...away]);
       about.clear();
-      for (const f of films) about.set(f.key, known(f));
+      for (const f of here) about.set(f.key, known(f));
+      aboutFar.clear();
+      for (const f of away) aboutFar.set(f.key, known(f));
       return lookups > 0 || Boolean(failed);
     },
     /** One film's showings elsewhere, read again first if they're getting old. */

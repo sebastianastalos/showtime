@@ -168,6 +168,12 @@ export function startServer({
     const merged = venues?.merge(local);
     return { films: merged ? [...local, ...merged.elsewhere] : local, showings: merged?.showings ?? new Map() };
   };
+  // Catalogue entries that opened elsewhere and never came here aren't listed.
+  const current = (f, showing, starred) => starred || showing || f.releaseDate >= londonDate(Date.now() - RECENT_DAYS * 864e5);
+  /** What's on at the IMAX 70mm cinemas, joined to the listed films and the owner's stars. */
+  const imaxProgramme = (films, following) => (venues?.imax.length
+    ? venues.imaxProgramme(films, following.filter((f) => !films.some((g) => g.tmdbId === f.tmdbId)).map((f) => ({ ...f, key: f.key ?? `tmdb:${f.tmdbId}` })))
+    : []);
   // A distributor's re-release, identified on TMDB where the title and year allow it.
   const returning = async (row) => {
     const found = tmdb?.enabled ? await lookup(row.title, row.year).catch(() => null) : null;
@@ -370,9 +376,7 @@ export function startServer({
         const markOf = markMatcher(settings);
         const scheduleRows = upcomingSchedule(schedule);
         const match = scheduleMatcher(scheduleRows);
-        const recent = londonDate(Date.now() - RECENT_DAYS * 864e5);
         const all = everywhere();
-        const imax = venues?.imaxShowings([...all.films, ...following.map((f) => ({ ...f, key: f.key ?? `tmdb:${f.tmdbId}` }))]);
         await ratings?.load().catch(() => {});
         const films = all.films
           .map((f) => {
@@ -391,7 +395,6 @@ export function startServer({
               ...(popularity && { popularity: popularity.get(tmdbId), backdrop: popularity.backdrop(tmdbId) }),
               scores: ratings?.brief(tmdbId),
               ...(venues && { at }), // cinema id -> [first date, last date]
-              ...(imax?.has(f.key) && { imax: true }),
               distribution: match(f),
               status: d.length ? "bookable" : "upcoming",
               firstDate: d[0] ?? null,
@@ -400,9 +403,10 @@ export function startServer({
               freshDates: snapshot.freshDates?.get(f.key) ?? [], // screening dates added in the last 48 hours
             };
           })
-          // Drop catalogue entries that opened elsewhere and never came here.
-          .filter((f) => f.watched || f.status === "bookable" || f.releaseDate >= recent)
+          .filter((f) => current(f, f.status === "bookable", f.watched))
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
+        const imax = new Set(imaxProgramme(films, following).map(({ film }) => film.key));
+        for (const f of films) if (imax.has(f.key)) f.imax = true;
         void ratings?.refresh([...films, ...following]); // for the next look; this one never waits
         return send(200, {
           owner,
@@ -410,6 +414,7 @@ export function startServer({
           cinema: snapshot.cinema,
           cinemas: venues?.several ? venues.list(snapshot.cinema) : undefined,
           map: venues?.map ? true : undefined,
+          imax: venues?.imax.length ? [...imax] : undefined, // the films on in IMAX 70mm, listed here or not
           alertAll: settings.alertAll,
           ukAlerts: settings.ukAlerts,
           showEvents: settings.showEvents,
@@ -424,7 +429,7 @@ export function startServer({
           following: following.filter((f) => !films.some((local) => local.tmdbId === f.tmdbId))
             .map((f) => {
               const key = f.key ?? `tmdb:${f.tmdbId}`;
-              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId), backdrop: popularity.backdrop(f.tmdbId) }), scores: ratings?.brief(f.tmdbId), ...(imax?.has(key) && { imax: true }) };
+              const film = { ...f, key, watched: true, mark: markOf({ ...f, key }), ukDate: snapshot.ukDates?.[f.tmdbId], ...(popularity && { popularity: popularity.get(f.tmdbId), backdrop: popularity.backdrop(f.tmdbId) }), scores: ratings?.brief(f.tmdbId) };
               return { ...film, distribution: match(film) };
             }),
           scores: Boolean(ratings?.enabled),
@@ -462,12 +467,33 @@ export function startServer({
         }
       }
 
-      // One film's times at the IMAX 70mm cinemas. They're in memory, so this asks nobody.
+      // What's on at the IMAX 70mm cinemas, or with a key one film's times there. It's all in
+      // memory, so this asks nobody.
       if (req.method === "GET" && pathname === "/api/imax") {
-        const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
-        const { following = [] } = owner ? await readJson(settingsFile, {}) : {};
-        const film = everywhere().films.find((f) => f.key === key) ?? following.find((f) => (f.key ?? `tmdb:${f.tmdbId}`) === key);
-        return send(200, { cinemas: film && venues ? venues.imaxFor({ ...film, key }) : [] });
+        const key = new URL(req.url, "http://x").searchParams.get("key");
+        const settings = owner ? { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) } : {};
+        const isWatched = watchMatcher(settings);
+        const { following = [] } = settings;
+        const all = everywhere();
+        const dates = status().snapshot?.dates;
+        const films = all.films.map((f) => ({ ...f, tmdbId: listingId(f, following) }))
+          .filter((f) => current(f, dates?.get(f.key)?.length || all.showings.get(f.key)?.length, isWatched(f)));
+        const programme = imaxProgramme(films, following);
+        if (key != null) return send(200, { cinemas: programme.find(({ film }) => film.key === key)?.cinemas ?? [] });
+        await ratings?.load().catch(() => {});
+        void ratings?.refresh(programme.map(({ film }) => film));
+        return send(200, {
+          cinemas: venues?.imaxCinemas() ?? [],
+          // Enough of each film to show it and open its page when no list has it.
+          films: programme.map(({ film: f, cinemas }) => ({
+            key: f.key, tmdbId: f.tmdbId ?? null, title: f.title, runtime: f.runtime ?? null, certificate: f.certificate ?? null, certIcon: f.certIcon ?? null,
+            synopsis: f.synopsis ?? "", poster: f.poster ?? null, tmdbPoster: f.tmdbPoster ?? null, art: f.art ?? null,
+            reRelease: Boolean(f.reRelease), originalYear: f.originalYear ?? null, event: Boolean(f.event), indian: isIndian(f),
+            url: f.tmdbId ? `https://www.themoviedb.org/movie/${f.tmdbId}` : null, status: "following",
+            ...(!f.tmdbId && !films.includes(f) && { unidentified: true }), // nothing to star it by
+            scores: ratings?.brief(f.tmdbId), ...(popularity && { backdrop: popularity.backdrop(f.tmdbId) }), cinemas,
+          })),
+        });
       }
 
       if (req.method === "GET" && pathname === "/api/showtimes") {

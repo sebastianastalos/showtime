@@ -249,12 +249,14 @@ async function load() {
 }
 
 function film(key) {
-  const local = state.data?.films.find((f) => f.key === key);
+  const away = state.imax?.films?.find((f) => f.key === key); // what the IMAX 70mm cinemas say of it
+  // Starring one can bring it into the list, under ODEON's name for it.
+  const local = state.data?.films.find((f) => f.key === key) ?? (away?.tmdbId && state.data?.films.find((f) => f.tmdbId === away.tmdbId));
   if (local) return local;
   const saved = state.data?.following.find((f) => f.key === key);
   const result = state.search?.films.find((f) => f.key === key) ?? datedFilms().find((f) => f.key === key);
-  if (!saved && !result) return unstarred.get(key) ?? null;
-  return { ...result, ...saved, watched: Boolean(saved) };
+  if (!saved && !result && !away) return unstarred.get(key) ?? null;
+  return { ...away, ...result, ...saved, watched: Boolean(saved), imax: Boolean(state.data?.imax?.includes(key)) };
 }
 
 async function explore(type) {
@@ -316,7 +318,7 @@ function keepPlace(fn, anchorEl = null) {
   // At the top of the page there is no place to keep: stay at the top.
   if (!anchor && window.scrollY > 0) {
     const top = stickyTop();
-    anchor = $$("#timeline [data-open]").find((el) => el.getBoundingClientRect().bottom > top);
+    anchor = $$(`${state.page === "imax" ? "#ix-films" : "#timeline"} [data-open]`).find((el) => el.getBoundingClientRect().bottom > top);
   }
   const zone = anchor?.closest("[data-zone]")?.dataset.zone;
   const key = anchor?.dataset.open ?? anchor?.dataset.star;
@@ -326,7 +328,7 @@ function keepPlace(fn, anchorEl = null) {
   const focusZone = focused?.closest?.("[data-zone]")?.dataset.zone ?? "timeline";
   const focusSel =
     focused?.dataset?.star || focused?.dataset?.open
-      ? `[data-zone="${focusZone}"] [${focused.dataset.star ? "data-star" : "data-open"}="${CSS.escape(focused.dataset.star ?? focused.dataset.open)}"]`
+      ? `[data-zone="${focusZone}"] [${focused.dataset.star ? "data-star" : "data-open"}="${CSS.escape(focused.dataset.star ?? focused.dataset.open)}"]:not([aria-hidden])`
       : null;
 
   fn();
@@ -431,6 +433,7 @@ function renderStatus() {
   const d = state.data;
   if (!d) return;
   $("#nav-cinemas").hidden = !several();
+  $("#nav-imax").hidden = !d.imax;
   $("#cinema-btn").hidden = several(); // the Cinemas page says it better
   $("#cinema").textContent = several() ? plural(d.cinemas.length, "cinema") : d.cinema;
   $("#s-cinema").innerHTML = several()
@@ -1078,7 +1081,7 @@ function discoveryResults(local = 0) {
 function renderTimeline() {
   const el = $("#timeline");
   el.removeAttribute("aria-busy");
-  if (state.page === "cinemas" && !several()) { // ODEON alone has no such page
+  if ((state.page === "cinemas" && !several()) || (state.page === "imax" && !state.data.imax)) { // nothing to put there
     state.page = "films";
     writeRoute("replace");
   }
@@ -1089,15 +1092,17 @@ function renderTimeline() {
   $("#browse").hidden = !home;
   $("#settings").hidden = state.page !== "settings";
   $("#cinemas-page").hidden = state.page !== "cinemas";
-  $("#listings").hidden = ["settings", "cinemas"].includes(state.page);
+  $("#imax-page").hidden = state.page !== "imax";
+  $("#listings").hidden = ["settings", "cinemas", "imax"].includes(state.page);
   $("#films-h").hidden = !home;
   for (const b of $$(".site-nav button, #open-settings")) {
     if (b.dataset.page === state.page) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  document.title = ({ films: "Films", cinemas: "Cinemas", favourites: "Favourites", settings: "Settings" })[state.page] + " – Showtime";
+  document.title = ({ films: "Films", cinemas: "Cinemas", imax: "IMAX 70mm", favourites: "Favourites", settings: "Settings" })[state.page] + " – Showtime";
   if (state.page === "settings") return;
   if (state.page === "cinemas") return renderCinemas();
+  if (state.page === "imax") return renderImaxPage();
   if (state.page === "favourites") {
     $("#result-count").hidden = true;
     return renderFavourites();
@@ -1342,7 +1347,7 @@ function detailsStatus(f) {
   if (f.status === "following") {
     const cached = f.distribution && state.data.scheduleStatus === "stale" ? " (cached)" : "";
     if (f.distribution || f.ukDate) return { tone: "track", label: STATE_LABEL.track, sub: `UK cinema date ${discoveryDate(f)}${cached}` };
-    return { tone: "track", label: STATE_LABEL.track, sub: f.watched && isOwner() ? "Starred for future ODEON screenings" : "No current listing" };
+    return { tone: "track", label: STATE_LABEL.track, sub: f.imax ? "Only in IMAX 70mm for now" : f.watched && isOwner() ? "Starred for future ODEON screenings" : "No current listing" };
   }
   const day = f.releaseDate.slice(0, 10);
   return day > today
@@ -1513,7 +1518,7 @@ function clampSynopsis() {
   more.hidden = syn.scrollHeight <= syn.clientHeight + 1;
 }
 
-// ---------- IMAX 70mm (details sheet) ----------
+// ---------- IMAX 70mm (its page, and the details sheet) ----------
 // Cinemas further away that can project it. Their times come from memory, so they're kept
 // apart from the local ones: a few days each, and only showings that still have seats.
 
@@ -1538,7 +1543,7 @@ async function loadImax(f) {
   if ($("#details").open && state.detailsKey === f.key) renderImax(f);
 }
 
-function imaxCinema(f, c) {
+function imaxCinema(f, c, site = "") {
   const coming = c.showtimes.filter((s) => Date.parse(s.startsAt) > Date.now());
   if (!coming.length) return "";
   const open = coming.filter((s) => !s.soldOut && s.bookUrl);
@@ -1550,7 +1555,7 @@ function imaxCinema(f, c) {
   const soldOut = !gone ? "" : open.length ? `${plural(gone, "other showing")} ${gone === 1 ? "is" : "are"} sold out.`
     : coming.length === 1 ? "Its one showing is sold out." : `All ${coming.length} showings are sold out.`;
   return `<section class="fd-cin" aria-label="${esc(c.name)}">
-      <div class="fd-cin-h"><h3>${cinemaMark(c)}</h3><span class="fd-label">${c.place ? `${esc(c.place)}<br>` : ""}Checked ${checked === londonDay(Date.now()) ? "today" : esc(shortDay(checked))}</span></div>
+      <div class="fd-cin-h"><h3>${cinemaMark(c)}</h3><span class="fd-label">${c.place ? `${esc(c.place)}<br>` : ""}Checked ${checked === londonDay(Date.now()) ? "today" : esc(shortDay(checked))}</span>${site}</div>
       <div class="fd-cin-t">
         ${days.length ? `<ul class="fd-imax-days">${(all ? days : days.slice(0, IMAX_DAYS)).map(([date, list]) => `<li><span class="fd-imax-day">${esc(relDay(date))}</span>${cinemaTimes(list.map((s) => ({ ...s, format: "Standard" })), longDay(date))}</li>`).join("")}</ul>` : ""}
         ${all ? "" : `<button type="button" class="btn btn-sm fd-chip" data-imax-all="${esc(c.id)}">Show ${days.length - IMAX_DAYS} more days</button>`}
@@ -1571,6 +1576,74 @@ function renderImax(f) {
   const html = hit.cinemas.map((c) => imaxCinema(f, c)).join("") || '<p class="fd-label">No more showings listed.</p>';
   if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
 }
+
+// Shows the rest of a cinema's days, and carries on from the first one it revealed.
+function allImaxDays(button, key, render) {
+  const days = () => $(`${root} [aria-label="${CSS.escape(place)}"] .fd-imax-days > li:nth-child(${IMAX_DAYS + 1}) a`);
+  const place = button.closest(".fd-cin").getAttribute("aria-label");
+  const root = button.closest("#details") ? "#d-imax" : `#ix-films [data-imax-film="${CSS.escape(key)}"]`;
+  imaxOpen.add(`${key}|${button.dataset.imaxAll}`);
+  render();
+  days()?.focus({ preventScroll: true });
+}
+
+async function loadImaxPage() {
+  const hit = state.imax;
+  if (hit && (hit.loading || Date.now() - hit.at < (hit.error ? 30_000 : IMAX_TTL_MS))) return;
+  state.imax = { ...hit, loading: true };
+  let next;
+  try {
+    const r = await fetch("/api/imax", { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    next = await r.json();
+  } catch {
+    next = { ...hit, error: true };
+  }
+  state.imax = { films: next.films, cinemas: next.cinemas, error: next.error, at: Date.now() };
+  if (state.page !== "imax") return;
+  keepPlace(renderImaxPage);
+  const { film: key } = parseRoute(location.hash);
+  if (key && !state.detailsKey && film(key)) openDetails(key); // an address naming a film only they have
+}
+
+function renderImaxPage() {
+  loadImaxPage();
+  const el = $("#ix-films");
+  const { films, cinemas, error } = state.imax;
+  let html;
+  if (!films) {
+    html = error ? '<p class="fd-label" role="status">These times couldn’t be loaded just now. <button type="button" class="link" data-action="retry-imax">Try again</button></p>' : '<div class="cp-sk"></div><div class="cp-sk"></div>';
+  } else {
+    const site = (c) => (c.url ? `<a class="ix-site" href="${esc(c.url)}" target="_blank" rel="noopener" aria-label="${esc(c.name)} website">Website${icon("arrow")}</a>` : "");
+    const busy = new Set();
+    const hidden = new Set(); // cinemas with something your settings leave out
+    const rows = films.map((p) => {
+      const f = film(p.key) ?? p;
+      if (isHidden(f) && !f.watched) return p.cinemas.forEach((c) => hidden.add(c.id)), "";
+      const at = p.cinemas.map((c) => {
+        const times = imaxCinema(f, c, site(c));
+        if (times) busy.add(c.id);
+        return times;
+      }).join("");
+      const title = `${titleHtml(f)}${f.reRelease && f.originalYear ? ` <span class="film-year">${esc(f.originalYear)}</span>` : ""}`;
+      return at && `<li class="ix-film" data-imax-film="${esc(p.key)}">
+        <button type="button" class="ix-art" data-open="${esc(p.key)}" tabindex="-1" aria-hidden="true">${poster(f, "rl-thumb")}</button>
+        <div class="ix-head"><h2><button type="button" data-open="${esc(p.key)}">${title}</button></h2>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
+        ${f.unidentified ? "" : favStar(f)}
+        <div class="ix-at">${at}</div>
+      </li>`;
+    }).join("");
+    const quiet = cinemas.filter((c) => !busy.has(c.id)).map((c) =>
+      `<p class="cp-note">${hidden.has(c.id) ? `Everything on at ${esc(c.name)} is hidden by your settings.` : c.checkedAt ? `Nothing listed at ${esc(c.name)} right now.` : `${esc(c.name)} hasn’t been read yet.`} ${site(c)}</p>`).join("");
+    html = `${rows ? `<ul>${rows}</ul>` : ""}${quiet}`;
+  }
+  if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
+}
+
+$("#ix-films").addEventListener("click", (e) => {
+  const rest = e.target.closest("[data-imax-all]");
+  if (rest) allImaxDays(rest, rest.closest("[data-imax-film]").dataset.imaxFilm, renderImaxPage);
+});
 
 // ---------- review scores (details sheet) ----------
 
@@ -2063,12 +2136,7 @@ $("#details").addEventListener("click", (e) => {
   const rest = e.target.closest("[data-imax-all]");
   if (rest) {
     const f = film(state.detailsKey);
-    const place = rest.closest(".fd-cin").getAttribute("aria-label");
-    imaxOpen.add(`${f.key}|${rest.dataset.imaxAll}`);
-    renderImax(f);
-    // The button is gone: carry on from the first time it revealed.
-    $(`#d-imax [aria-label="${CSS.escape(place)}"] .fd-imax-days > li:nth-child(${IMAX_DAYS + 1}) a`)?.focus({ preventScroll: true });
-    return;
+    return allImaxDays(rest, f.key, () => renderImax(f));
   }
   const more = e.target.closest("[data-more]");
   if (more) {
@@ -2260,6 +2328,7 @@ async function setWatched(key, watched, trigger) {
       renderRail();
       if (state.page === "favourites") renderFavourites();
       if (state.page === "cinemas") renderCinemas();
+      if (state.page === "imax") renderImaxPage();
     }, trigger);
     if ($("#details").open && state.detailsKey === key) {
       renderDetails();
@@ -2541,7 +2610,7 @@ function writeRoute(mode, filmKey) {
   else history.replaceState(history.state, "", url);
 }
 
-const pageId = () => ({ settings: "#settings", cinemas: "#cinemas-page" })[state.page] ?? "#main";
+const pageId = () => ({ settings: "#settings", cinemas: "#cinemas-page", imax: "#imax-page" })[state.page] ?? "#main";
 function goPage(page, push = true) {
   if (!PAGES.includes(page)) return;
   const changed = state.page !== page;
@@ -2699,6 +2768,10 @@ document.addEventListener("click", (e) => {
     renderProgramme();
     return loadProgramme();
   }
+  if (t.dataset.action === "retry-imax") {
+    state.imax = null;
+    return renderImaxPage();
+  }
   if (t.dataset.action === "retry-programme") {
     state.programmes.delete(programmeKey());
     renderProgramme();
@@ -2770,7 +2843,9 @@ $("#details").addEventListener("close", () => {
   const key = state.detailsKey;
   state.detailsKey = null;
   if (document.activeElement === document.body && key) {
-    $(`#timeline [data-open="${CSS.escape(key)}"], #starred [data-open="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    const row = `[data-open="${CSS.escape(key)}"]`;
+    // Another page's rows may still be there, hidden.
+    $$(`#timeline ${row}, #starred ${row}, #ix-films h2 ${row}`).find((el) => el.checkVisibility())?.focus({ preventScroll: true });
   }
 });
 
@@ -2825,6 +2900,8 @@ $("#sign-out").addEventListener("click", async () => {
 });
 async function changeWho(said) {
   unstarred.clear(); // Undo belongs to whoever unstarred it
+  state.imax = null; // keyed by their stars
+  imaxTimes.clear();
   await load();
   $("#s-login-h").focus({ preventScroll: true });
   toast(said);

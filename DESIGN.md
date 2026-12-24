@@ -93,7 +93,8 @@ opens in a full-screen dialog with its own Back control and booking bar.
 
 The address holds the page, the Films period or search and an open film,
 for example `#films/upcoming`, `#films/2027-01`, `#films?q=dune` and
-`#favourites/film/<key>`. Reload, Back and Forward restore the view. Closing
+`#favourites/film/<key>`. The IMAX 70mm page is `#imax`, and its menu entry shows only when
+IMAX cinemas are configured. Reload, Back and Forward restore the view. Closing
 a film goes back. Changing period or filter replaces the entry rather than
 adding one.
 
@@ -207,6 +208,10 @@ the right, stacked on phones. ODEON comes first. The booking bar names the cinem
 IMAX 70mm cinemas further away have a section of their own under the showtimes: a day to a
 line, four days at first, plain time buttons that open the booking page. Sold-out showings are
 counted in one sentence, not drawn. They never appear on cards, the map or the filter.
+
+The IMAX 70mm page lists everything on at those cinemas, one row per film, soonest first: poster
+and title on the left, then each cinema's days as on the film page, with "Show N more days" after
+the first four and a Website link per cinema. A cinema with nothing on is named at the end.
 
 The cinema filter is one button beside Popular. It applies everywhere and shows
 the choice on its face. If a film isn't at the chosen cinemas, its page shows

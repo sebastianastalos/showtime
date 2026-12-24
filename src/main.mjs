@@ -176,7 +176,8 @@ if (!args.has("--loop")) {
   const readPopularity = async () => {
     const local = latest.snapshot?.films ?? [];
     const { following = [] } = await readJson(opts.settingsFile, {});
-    await popularity.refresh([...local, ...(venues?.merge(local).elsewhere ?? []), ...following].map((f) => f.tmdbId));
+    const away = venues?.imaxProgramme([]).map(({ film }) => film) ?? [];
+    await popularity.refresh([...local, ...(venues?.merge(local).elsewhere ?? []), ...following, ...away].map((f) => f.tmdbId));
   };
   for (;;) {
     // Refresh optional sources independently of booking checks and web requests.

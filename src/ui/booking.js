@@ -72,7 +72,7 @@ export function calendarEvent(film, showing, cinema) {
 // The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#favourites/film/<key>",
 // "#cinemas/<cinema id>".
 // A film key is one encoded segment, so it may hold any character.
-export const PAGES = ["films", "cinemas", "favourites", "settings"];
+export const PAGES = ["films", "cinemas", "imax", "favourites", "settings"];
 const PERIOD = /^(now|upcoming|rereleases|\d{4}-(0[1-9]|1[0-2]))$/;
 
 export function parseRoute(hash) {

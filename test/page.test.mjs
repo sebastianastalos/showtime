@@ -8,6 +8,8 @@ test("routes read pages, periods, searches and film pages from the hash", () => 
   assert.deepEqual(parseRoute("#films/2027-01"), { page: "films", period: "2027-01", q: "", film: null });
   assert.deepEqual(parseRoute("#films?q=dune%20part"), { page: "films", period: null, q: "dune part", film: null });
   assert.deepEqual(parseRoute("#horizon/film/tmdb%3A42"), { page: "films", period: "upcoming", q: "", film: "tmdb:42" });
+  assert.deepEqual(parseRoute("#imax"), { page: "imax", period: null, q: "", film: null });
+  assert.deepEqual(parseRoute("#imax/film/tmdb%3A42"), { page: "imax", period: null, q: "", film: "tmdb:42" });
   assert.deepEqual(parseRoute("#film/a%2Fb%3F%23c"), { page: "films", period: null, q: "", film: "a/b?#c" });
 });
 
@@ -37,6 +39,8 @@ test("routes round-trip through the hash", () => {
     { page: "films", period: "upcoming", q: "", film: "the key: part 2" },
     { page: "favourites", period: null, q: "", film: "x/y" },
     { page: "settings", period: null, q: "", film: null },
+    { page: "imax", period: null, q: "", film: null },
+    { page: "imax", period: null, q: "", film: "tmdb:42" },
     { page: "cinemas", period: null, q: "", film: null, cinema: null },
     { page: "cinemas", period: null, q: "", film: null, cinema: "grand-chain" },
     { page: "cinemas", period: null, q: "", film: "x/y", cinema: "grand-chain" },
