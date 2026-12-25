@@ -163,10 +163,31 @@ export class Ratings {
     for (const id of this.wanted.keys()) if (!ids.length || ids.includes(id)) this.wanted.delete(id);
     if (!ids.length) return;
     this.nextBatch = this.now() + BATCH_GAP_MS;
+    return this.start(ids);
+  }
+
+  start(ids) {
     this.batch = this.fetch(ids)
       .then(() => this.log(`ratings: read ${ids.length} film(s)`), (err) => this.log(`ratings: ${err.message}`))
       .finally(() => { this.batch = null; });
     return this.batch;
+  }
+
+  /**
+   * Reads the films nothing is known of, and waits for them. For a list the page seldom asks for
+   * again, which would otherwise go without scores until it did. Never throws.
+   */
+  async fill(films, wait = 8000) {
+    if (!this.enabled) return;
+    await this.load().catch(() => { this.cache ??= {}; });
+    const read = async () => {
+      while (this.batch) await this.batch;
+      const ids = [...new Set(films.map((f) => f.tmdbId))].filter((id) => id && !this.held(id)).slice(0, BATCH);
+      if (ids.length && this.now() >= this.pausedUntil) await this.start(ids);
+    };
+    let timer;
+    await Promise.race([read(), new Promise((resolve) => { timer = setTimeout(resolve, wait); })]);
+    clearTimeout(timer);
   }
 
   /** @returns {Promise<{id:string,value:number,votes:number|null,url:string|null,certified?:boolean}[]>} */

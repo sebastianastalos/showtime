@@ -240,8 +240,8 @@ release year, so ambiguous remakes and unusual listing names can still be missed
 
 With an [MDBList](https://mdblist.com/preferences/#api) key as well (free, 1,000
 requests a day), each film in the lists shows its Rotten Tomatoes critics' score and
-its Letterboxd score, and a film's sheet adds IMDb and the Rotten Tomatoes audience. Each score there
-opens the film on that site.
+its Letterboxd score, and a film's sheet adds IMDb and the Rotten Tomatoes audience, whether
+or not a cinema lists it yet. Each score there opens the film on that site.
 Opening the page is what refreshes them: one request covers every film that's due
 (daily for new releases, every three days for the rest and weekly for re-releases),
 and they are cached in `ratings-cache.json` for up to a week.

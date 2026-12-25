@@ -15,7 +15,20 @@ test("only a unique year and title match offers a direct follow", () => {
   assert.equal(programmeMatch([{ ...original, adult: true }], original.title, 1997), null);
 });
 
+test("a famous film is followed despite an unknown namesake, a year one out or an added subtitle", () => {
+  const unknown = { ...original, id: 3, vote_count: 0 };
+  const id = (...args) => programmeMatch(...args)?.tmdbId;
+  assert.equal(id([unknown, original], original.title, 1997), original.id);
+  assert.equal(id([original], original.title, 1998), original.id);
+  const alias = programmeMatch([original], original.title + ": A Journey", 1997);
+  assert.deepEqual([alias.tmdbId, alias.title, alias.originalYear], [original.id, original.title + ": A Journey", 1997]);
+  assert.equal(id([original, { ...unknown, vote_count: 900 }], original.title, 1997), undefined, "two known ones are too close to call");
+  assert.equal(id([original], original.title, 1999), undefined);
+  assert.equal(id([original], original.title, null), undefined, "a title alone never will");
+});
+
 test("ambiguous, alternate and undated titles may supply art but never a follow ID", () => {
+  const original = { id: 1, title: "A Winter’s Tale", release_date: "1997-01-02", poster_path: "/original.jpg", vote_count: 400 };
   const art = { tmdbPoster: original.poster_path };
   assert.deepEqual(programmeMatch([original], original.title, 1998), art);
   assert.deepEqual(programmeMatch([original], original.title + ": A Journey", 1997), art);

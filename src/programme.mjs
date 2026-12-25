@@ -4,12 +4,16 @@ import { titleKey } from "./sources.mjs";
 // Enough to rank a film by, even when it isn't certain enough to star.
 const score = (movie) => (movie.popularity == null ? {} : { popularity: movie.popularity });
 
-function artworkOnly(options) {
-  const [best, next] = options.sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0));
-  if (!best?.poster_path) return null;
-  if (next && (best.vote_count ?? 0) < Math.max(100, 10 * (next.vote_count ?? 0))) return null;
-  return { tmdbPoster: best.poster_path, ...score(best) };
+const FAMOUS_VOTES = 1000;
+
+/** The one people mean: the only one, or far better known than the rest. */
+function clearest(options) {
+  const [best, next] = options.toSorted((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0));
+  return next && (best.vote_count ?? 0) < Math.max(100, 10 * (next.vote_count ?? 0)) ? null : best ?? null;
 }
+const artworkOnly = (movie) => (movie?.poster_path ? { tmdbPoster: movie.poster_path, ...score(movie) } : null);
+// With the year to go by as well, a famous film is certain. Any other gives its poster alone.
+const famous = (movie) => (movie?.vote_count >= FAMOUS_VOTES ? { ...profile(movie), ...score(movie) } : artworkOnly(movie));
 
 // A year from an anniversary is stronger evidence than a title alone. For
 // undated programmes supply artwork only, never an automatic watchlist target.
@@ -21,15 +25,16 @@ export function programmeMatch(results, title, year) {
   if (year) {
     const dated = exact.filter((m) => Number(m.release_date?.slice(0, 4)) === year);
     if (dated.length === 1) return { ...profile(dated[0]), ...score(dated[0]) };
-    if (dated.length > 1) return artworkOnly(dated);
+    if (dated.length > 1) return famous(clearest(dated));
     const adjacent = exact.filter((m) => Math.abs(Number(m.release_date?.slice(0, 4)) - year) === 1);
-    if (adjacent.length) return artworkOnly(adjacent);
-    // Regional titles can add a subtitle. Use this only for artwork.
+    if (adjacent.length) return famous(clearest(adjacent));
+    // Regional titles can add a subtitle, which the listing keeps.
     const base = title.includes(":") && titleKey(title.split(":")[0]);
     const aliases = candidates.filter((m) => base && titleKey(m.title) === base && Number(m.release_date?.slice(0, 4)) === year);
-    return aliases.length === 1 && aliases[0].poster_path ? { tmdbPoster: aliases[0].poster_path, ...score(aliases[0]) } : null;
+    const alias = famous(clearest(aliases));
+    return alias?.title ? { ...alias, title } : alias;
   }
-  return artworkOnly(exact);
+  return artworkOnly(clearest(exact));
 }
 
 // Cache successful and empty lookups, share in-flight requests and bound the

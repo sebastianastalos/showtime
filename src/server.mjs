@@ -182,6 +182,17 @@ export function startServer({
       status: "following", reRelease: true, distribution: row, ...(!found?.tmdbId && { unidentified: true }),
     };
   };
+  // Films the page has been told of that no cinema lists, by key: /api/ratings answers for these too.
+  const unlisted = new Map();
+  const offer = (films) => {
+    for (const f of films) {
+      if (!f.tmdbId) continue;
+      unlisted.delete(f.key);
+      unlisted.set(f.key, f);
+      if (unlisted.size > 500) unlisted.delete(unlisted.keys().next().value);
+    }
+    return films;
+  };
   let refreshAt = 0;
   // Serialise settings writes so two quick taps can't lose an update.
   let queue = Promise.resolve();
@@ -327,7 +338,7 @@ export function startServer({
           if (pathname === "/api/search") {
             const query = new URL(req.url, "http://x").searchParams.get("q")?.trim();
             if (!query || query.length > 150) return send(400, { error: "Enter a title of up to 150 characters" });
-            const films = await searchFilms(tmdb, query);
+            const films = offer(await searchFilms(tmdb, query));
             const match = scheduleMatcher(upcomingSchedule(schedule));
             const ukDates = status().snapshot?.ukDates;
             return send(200, { films: films.map((f) => {
@@ -342,13 +353,14 @@ export function startServer({
               return result;
             });
           }
-          const scored = (list) => {
-            void ratings?.refresh(list);
+          const scored = async (list) => {
+            await ratings?.fill(list);
+            void ratings?.refresh(offer(list));
             return list.map((f) => ({ ...f, scores: ratings?.brief(f.tmdbId) }));
           };
           if (!schedule) {
             const found = await horizon;
-            return send(200, { ...found, films: scored(found.films) });
+            return send(200, { ...found, films: await scored(found.films) });
           }
           const [suggestions, programme] = await Promise.allSettled([horizon, schedule.read()]);
           const listing = programme.status === "fulfilled" ? programme.value : null;
@@ -358,7 +370,8 @@ export function startServer({
           }
           const dated = withSchedule(suggestions.status === "fulfilled" ? suggestions.value : { films: [], partial: true },
             listing ?? { rows: [], unavailable: true }, londonDate());
-          return send(200, { ...dated, films: scored(dated.films), returns: scored(await Promise.all(dated.returns.map(returning))) });
+          const [films, returns] = await Promise.all([scored(dated.films), Promise.all(dated.returns.map(returning)).then(scored)]);
+          return send(200, { ...dated, films, returns });
         } catch {
           if (pathname === "/api/horizon") refreshAt = 0;
           return send(502, { error: "Couldn't reach TMDB. Try again later." });
@@ -407,6 +420,7 @@ export function startServer({
           .sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
         const imax = new Set(imaxProgramme(films, following).map(({ film }) => film.key));
         for (const f of films) if (imax.has(f.key)) f.imax = true;
+        offer(following.map((f) => ({ ...f, key: f.key ?? `tmdb:${f.tmdbId}` })));
         void ratings?.refresh([...films, ...following]); // for the next look; this one never waits
         return send(200, {
           owner,
@@ -458,10 +472,14 @@ export function startServer({
 
       if (req.method === "GET" && pathname === "/api/ratings") {
         const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
-        const film = everywhere().films.find((f) => f.key === key);
-        if (!film?.tmdbId || !ratings?.enabled) return send(200, { ratings: [] });
+        const film = everywhere().films.find((f) => f.key === key) ?? unlisted.get(key);
+        if (!ratings?.enabled) return send(200, { ratings: [] });
+        await ratings.load().catch(() => {});
+        // A page open since before a restart can name one this run hasn't offered: its saved scores will do.
+        const id = film?.tmdbId ?? (ratings.held(key.match(/^tmdb:(\d+)$/)?.[1]) && Number(key.slice(5)));
+        if (!id) return send(200, { ratings: [] });
         try {
-          return send(200, { ratings: await ratings.forFilm(film.tmdbId, film) });
+          return send(200, { ratings: await ratings.forFilm(id, film) });
         } catch (err) {
           return send(502, { error: err.message });
         }
@@ -481,7 +499,7 @@ export function startServer({
         const programme = imaxProgramme(films, following);
         if (key != null) return send(200, { cinemas: programme.find(({ film }) => film.key === key)?.cinemas ?? [] });
         await ratings?.load().catch(() => {});
-        void ratings?.refresh(programme.map(({ film }) => film));
+        void ratings?.refresh(offer(programme.map(({ film }) => film)));
         return send(200, {
           cinemas: venues?.imaxCinemas() ?? [],
           // Enough of each film to show it and open its page when no list has it.

@@ -69,6 +69,29 @@ test("one request covers every film that's due, and lists read only the cache", 
   assert.deepEqual(restarted.brief(2), { tomatoes: 66, letterboxd: 3.9 });
 });
 
+test("films nothing is known of are read at once, together, and only those", async (t) => {
+  const { ratings, asked, clock } = await setup(t, (ids) => Response.json(ids.map((id) => reply(id, scores(66, 7.8)))));
+  await ratings.refresh([{ tmdbId: 1, firstDate: "2026-12-20" }]);
+  await Promise.all([ratings.fill([{ tmdbId: 1 }, { tmdbId: 2 }, { tmdbId: null }]), ratings.fill([{ tmdbId: 2 }, { tmdbId: 3 }])]);
+  assert.deepEqual(asked, [[1], [2], [3]], "though the lists' next batch isn't for ten minutes");
+  assert.deepEqual(ratings.brief(3), { tomatoes: 66, letterboxd: 3.9 });
+  clock.at += 25 * HOUR;
+  await ratings.fill([{ tmdbId: 1, firstDate: "2026-12-20" }]);
+  assert.equal(asked.length, 3, "one that's merely due waits for a batch");
+});
+
+test("a slow or refused read of new films doesn't hold the page up", async (t) => {
+  let answer = () => new Promise(() => {});
+  const { ratings, asked } = await setup(t, () => answer());
+  await ratings.fill([{ tmdbId: 1 }], 20);
+  assert.equal(ratings.brief(1), undefined);
+  ratings.batch = null;
+  answer = () => new Response("", { status: 429 });
+  await ratings.fill([{ tmdbId: 1 }]);
+  await ratings.fill([{ tmdbId: 1 }]);
+  assert.equal(asked.length, 2, "a refusal is respected");
+});
+
 test("scores saved before their links were kept still show, and are read again", async (t) => {
   const { ratings, asked, clock, cacheFile } = await setup(t, (ids) => Response.json(ids.map((id) => reply(id, scores(66, 7.8)))));
   await writeFile(cacheFile, JSON.stringify({ 1: { v: 2, at: clock.at, ratings: [{ id: "tomatoes", value: 50, votes: 5, url: null }] }, 2: { v: 1, at: clock.at, ratings: [] } }));

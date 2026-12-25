@@ -205,6 +205,29 @@ test("local stars survive renamed editions but stay separate from a same-title r
   assert.equal((await get()).films[0].watched, false);
 });
 
+test("a film no cinema lists yet has its review scores, on a card and on its page", async (t) => {
+  const { settingsFile } = await files(t);
+  const row = { title: "The Voyage", year: 1997, date: "2099-03-01", returning: true };
+  const schedule = { current: { rows: [row] }, async read() { return this.current; } };
+  const tmdb = { enabled: true, get: async (path) => ({ results: path === "search/movie" ? [film] : [] }) };
+  const asked = [];
+  const ratings = {
+    enabled: true, load: async () => {}, refresh: async () => {}, fill: async () => {}, brief: (id) => (id === film.id ? { tomatoes: 80 } : undefined),
+    held: (id) => (id === "77" ? {} : null), forFilm: async (id) => { asked.push(id); return [{ id: "imdb", value: 7.8 }]; },
+  };
+  const snapshot = { cinema: "ODEON Example", films: [], dates: new Map() };
+  const server = startServer({ port: 0, settingsFile, status: () => ({ snapshot }), log, tmdb, schedule, ratings });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const get = async (path) => (await fetch(`http://127.0.0.1:${server.address().port}/api/${path}`)).json();
+  const [back] = (await get("horizon")).returns;
+  assert.deepEqual([back.key, back.scores], ["tmdb:123", { tomatoes: 80 }]);
+  assert.equal((await get("ratings?key=tmdb:123")).ratings.length, 1);
+  assert.equal((await get("ratings?key=tmdb:77")).ratings.length, 1, "its scores were read before a restart");
+  assert.deepEqual((await get("ratings?key=tmdb:999")).ratings, [], "a film the page was never shown isn't looked up");
+  assert.deepEqual(asked, [123, 77]);
+});
+
 test("discovery sources degrade independently and cannot set ODEON availability", async (t) => {
   const { settingsFile } = await files(t);
   const title = "The Voyage";

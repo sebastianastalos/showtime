@@ -1404,7 +1404,7 @@ function renderDetails() {
         <h1 id="d-title" class="fd-title">${titleHtml(f)}${filmYear(f)}</h1>
         ${metaLine ? `<p class="fd-meta fd-big">${metaLine}</p>` : ""}
         <p class="fd-status">${statusBadge(st)}${st.sub ? `<span class="fd-meta">${esc(st.sub)}</span>` : ""}${tagMark(f)}${lastTag(f)}</p>
-        ${state.data.scores && f.tmdbId && !following ? `<div id="d-scores"></div>` : ""}
+        ${state.data.scores && f.tmdbId ? `<div id="d-scores"></div>` : ""}
       </header>
       <div class="fd-actions">${star}${trailer}${calendar}${(f.watched && f.status === "bookable") || markOf(f) ? markButton(f) : ""}${page}${note && f.watched ? `<p class="fd-note">You’ll get ${note}.</p>` : ""}</div>
       ${f.trailer ? `<a class="fd-trailer fd-only-d" href="${esc(f.trailer)}" target="_blank" rel="noopener">
