@@ -28,6 +28,7 @@ const state = {
   times: new Map(), // film key -> {data|error|loading, at}
   seats: new Map(), // showtime id -> {v: {available, total} | null, at, loading?}
   timesDay: null,
+  timesPicked: false, // whether timesDay was chosen, so belongs in the address
   screening: null,
   timesShown: null, // film key whose times have faded in since the sheet opened
   barsShown: new Set(), // showtime ids whose fullness bar has already grown in
@@ -144,17 +145,21 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Booked is your own mark: a label and, for the owner, no final-week reminder.
 // A starred film whose run here ended a week or more ago is filed under Past without a mark.
 const markOf = (f) => f?.mark?.state ?? null;
-const MARK_LABEL = { booked: "Booked" };
-const tagMark = (f) => (markOf(f) ? `<span class="tag-mark">${icon("check")}${MARK_LABEL[markOf(f)]}</span>` : "");
+const tagMark = (f) => (markOf(f) ? `<span class="tag-mark">${icon("check")}Booked</span>` : "");
 const PAST_DAYS = 7;
 const isPast = (f) => f.status !== "bookable" && Boolean(f.lastShown) && daysUntil(f.lastShown) <= -PAST_DAYS;
 
-// "Mark booked" is a toggle (pressing it again removes the mark); Clear says so in words.
-function markControls(f) {
+// A toggle: pressing it again removes the mark. The film page has the words, a Favourites row the icon.
+function markButton(f, words = true) {
   const booked = markOf(f) === "booked";
-  return `<button type="button" class="btn btn-sm" data-mark="${esc(f.key)}" data-mark-to="booked" aria-pressed="${booked}" aria-label="Mark ${esc(f.title)} booked">${booked ? icon("check") : ""}Mark booked</button>${
-    booked ? `<button type="button" class="btn btn-sm btn-g" data-mark="${esc(f.key)}" data-mark-to="" aria-label="Clear the Booked mark on ${esc(f.title)}">Clear</button>` : ""
-  }`;
+  return `<button type="button" class="btn${words ? "" : " btn-g btn-icon"}" data-mark="${esc(f.key)}" data-mark-to="booked" aria-pressed="${booked}" aria-label="Mark ${esc(f.title)} booked"${words ? "" : ` title="${booked ? "Booked" : "Mark booked"}"`}>${icon("ticket")}${words ? (booked ? "Booked" : "Mark booked") : ""}</button>`;
+}
+
+// What starring a film gets the owner. Alerts follow ODEON, so there's none once ODEON is selling it.
+function alertNote(f) {
+  if (!isOwner() || f.unidentified || (f.status === "bookable" && (!several() || f.at?.odeon))) return "";
+  const arrival = f.status === "bookable" && (f.elsewhere || f.releaseDate.slice(0, 10) < todayIso());
+  return `a Discord alert ${arrival ? "if it comes to ODEON" : `when tickets go on sale${several() ? " at ODEON" : ""}`}`;
 }
 
 const norm = (s) =>
@@ -170,7 +175,9 @@ const titleHtml = (f) => {
   const shown = displayTitle(f.title);
   return shown === f.title ? esc(f.title) : `<span aria-hidden="true">${esc(shown)}</span><span class="sr-only">${esc(f.title)}</span>`;
 };
-
+const filmYear = (f) => (f.reRelease && f.originalYear ? ` <span class="film-year">${esc(f.originalYear)}</span>` : "");
+// The cue, before any hover, that a whole row opens its film.
+const GO = icon("chevron", "go");
 
 // ---------- API ----------
 
@@ -248,9 +255,9 @@ async function load() {
     if (first) {
       for (const id of ["#timeline", "#starred"]) $(id).classList.add("fade-in"); // out of the skeleton
       // A reload or shared address with a film opens it over the page it names.
-      const { film: key } = parseRoute(location.hash);
-      if (key && film(key)) openDetails(key);
-      else if (key && !body.discovery) writeRoute("replace", null);
+      const { film: key, day } = parseRoute(location.hash);
+      if (key && film(key)) openDetails(key, day);
+      else if (key ? !body.discovery : filtered()) writeRoute("replace", null); // the filters this device remembers
     }
     schedule(REFRESH_MS);
   } catch (err) {
@@ -291,8 +298,8 @@ async function explore(type) {
   if (!search && !isOwner() && !state.saving.size) state.data = personal(state.listing); // dates for a guest's stars
   // The dated films only show on Films, so nothing else needs drawing again for them.
   if (search || state.page === "films") keepPlace(renderTimeline);
-  const { film: key } = parseRoute(location.hash);
-  if (!search && key && !state.detailsKey && film(key)) openDetails(key); // an address naming one of them
+  const { film: key, day } = parseRoute(location.hash);
+  if (!search && key && !state.detailsKey && film(key)) openDetails(key, day); // an address naming one of them
 }
 
 // Films with a UK cinema date that none of your cinemas lists yet, soonest first.
@@ -321,7 +328,7 @@ function datedFilms() {
 // On a phone the modes scroll away under the header and only the filter row stays pinned.
 const phone = matchMedia("(width <= 760px)");
 // Measured from the bar itself: on a short screen it isn't pinned, and offsetTop then counts from the page.
-const browseTuck = () => (phone.matches ? $("#subbar").getBoundingClientRect().top - $("#browse").getBoundingClientRect().top : 0);
+const browseTuck = () => (phone.matches && !state.q.trim() ? $("#subbar").getBoundingClientRect().top - $("#browse").getBoundingClientRect().top : 0);
 const stickyTop = () => $("#searchbar").offsetHeight + (getComputedStyle($("#browse")).position === "sticky" ? $("#browse").offsetHeight - browseTuck() : 0);
 
 // Re-rendering above the reader (the Starred list on a phone) must not move what they're looking at.
@@ -382,14 +389,9 @@ function poster(f, cls) {
   return `<img class="poster shrink-0 object-cover ${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-title="${esc(f.title)}" data-initial="${esc(initial(f))}"${backup}>`;
 }
 
-// A poster card names an anniversary, unless the title does; other re-releases get their year.
-const namesAnniversary = (f) => Boolean(anniversaryOf(f)) && !/anniversary/i.test(f.title);
-function reTag(f) {
-  if (!f.reRelease) return "";
-  const age = anniversaryOf(f);
-  const label = age ? `${ordinal(age)} anniversary` : "Re-release";
-  return `<span class="release-label${namesAnniversary(f) ? "" : " for-list"}">${label}${f.originalYear ? `, ${esc(f.originalYear)}` : ""}</span>`;
-}
+// "50th anniversary", unless the title says so; other old films are a "Re-release".
+const namesAnniversary = (f) => Boolean(f.reRelease && anniversaryOf(f)) && !/anniversary/i.test(f.title);
+const reLabel = (f) => (namesAnniversary(f) ? `${ordinal(anniversaryOf(f))} anniversary` : f.reRelease && !anniversaryOf(f) ? "Re-release" : "");
 
 const STATE_LABEL = { now: "Showing now", sale: "Tickets on sale", await: "Awaiting tickets", track: "Not at your cinema yet" };
 function bookingState(f) {
@@ -409,9 +411,9 @@ function bookingLabel(f, text) {
 }
 
 // The verb is Star; aria-pressed says whether it's starred, so the name never changes.
-function starButton(f, cls = "") {
+function starButton(f) {
   if (f.unidentified) return ""; // a distributor's listing TMDB couldn't place: nothing to follow
-  return `<button type="button" class="star ${cls}" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}" aria-label="Star ${esc(f.title)}">${icon("star")}</button>`;
+  return `<button type="button" class="star" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}" aria-label="Star ${esc(f.title)}">${icon("star")}</button>`;
 }
 
 function renderAll() {
@@ -424,7 +426,7 @@ function renderAll() {
     const inSheet = $("#d-body").contains(document.activeElement);
     const at = document.activeElement;
     const restore = timesFocus() ?? (at.hasAttribute("data-calendar") ? "#details [data-calendar]" :
-      at.hasAttribute("data-mark-to") ? `#d-body [data-mark-to="${at.dataset.markTo}"]` :
+      at.hasAttribute("data-mark") ? "#d-body [data-mark]" :
       at.closest("#booking") ? "#booking a" : null);
     renderDetails();
     if (inSheet) ((restore && $(restore)) ?? $("#d-body [data-star]") ?? $("#d-body [data-close]"))?.focus({ preventScroll: true });
@@ -447,15 +449,8 @@ function renderStatus() {
   if (!d) return;
   $("#nav-cinemas").hidden = !several();
   $("#nav-imax").hidden = !d.imax;
-  $("#cinema-btn").hidden = several(); // the Cinemas page says it better
-  $("#cinema").textContent = several() ? plural(d.cinemas.length, "cinema") : d.cinema;
-  $("#s-cinema").innerHTML = several()
-    ? `<ul class="s-cinemas">${d.cinemas.map((c) => `<li><span class="s-cin">${cinemaMark(c)}</span><span class="hint">${
-        c.id === "odeon" ? esc(d.cinema) : c.missing ? "Couldn’t be read. Retrying." : !c.checkedAt ? "Reading its times" : `${c.name === c.short ? "Read" : `${esc(c.name)}, read`} ${clock(c.checkedAt)}${c.stale ? ", now retrying" : ""}`}</span></li>`).join("")}</ul>`
-    : esc(d.cinema);
-  $("#s-cinema-hint").textContent = several()
-    ? isOwner() ? "Alerts follow ODEON. The other cinemas are here to browse and book." : "Tickets are booked on each cinema’s own site."
-    : isOwner() ? "Listings and alerts follow the cinema configured on your server." : "Listings follow the cinema configured on the server.";
+  $("#cinema").hidden = several(); // the Cinemas page says it better
+  $("#cinema").textContent = d.cinema;
   $("#sync").textContent = d.checkedAt ? `Checked ${clock(d.checkedAt)}` : "";
   $("#sync").title = d.nextCheckAt ? `Next check ${clock(d.nextCheckAt)}` : "";
   const problem = state.loadError
@@ -511,13 +506,7 @@ function renderFilter() {
 
 // Strip and page order: on sale, showing, awaiting (soonest first), not here yet.
 const FAV_ORDER = { sale: 0, now: 1, await: 2, track: 3 };
-const FAV_GROUPS = [
-  ["sale", ""],
-  ["now", ""],
-  ["await", "Countdown to the release date"],
-  ["track", "Followed for a UK date or a local listing"],
-];
-const FAV_FILTERS = [["all", "All"], ...FAV_GROUPS.map(([id]) => [id, STATE_LABEL[id]])];
+const FAV_GROUPS = ["sale", "now", "await", "track"];
 const TIMELINE_DAYS = 70;
 let favFilter = "all";
 
@@ -550,9 +539,9 @@ function favourites() {
 function railStatus(f) {
   const s = bookingState(f);
   const date = favDate(f);
-  if (s === "sale") return date ? `From ${shortDay(date)}` : "";
+  if (s === "sale") return ""; // its times say the day
   if (s === "now") return f.lastDate ? `Until ${shortDay(f.lastDate)}` : "";
-  if (s === "await") return date ? `${shortDay(date)}${GAP}${countdown(date).replace(/^\d/, "in $&")}` : "Date TBC";
+  if (s === "await") return date ? shortDay(date) : "Date TBC";
   if (f.distribution) return `UK ${dayMonth(f.distribution.date)}`;
   return f.ukDate ? `UK ${dayMonth(f.ukDate)}` : "UK date TBC";
 }
@@ -606,19 +595,20 @@ function railItem(f) {
   const s = bookingState(f);
   const bookable = f.status === "bookable";
   const tags = [tagMark(f), isNewSale(f) && tagNew(), lastTag(f)].filter(Boolean).join("");
-  return `<li class="rl-item${isNewSale(f) ? " is-new" : ""}">
-  <button type="button" class="rl-film" data-open="${esc(f.key)}">
+  return `<li class="rl-item open-row${isNewSale(f) ? " is-new" : ""}">
+  <button type="button" class="rl-film opens" data-open="${esc(f.key)}">
     ${poster(f, "rl-thumb")}
     <span class="rl-tx">
       <span class="rl-t">${titleHtml(f)}</span>
       <span class="rl-s">${bookingLabel(f)}${railStatus(f) ? `<span>${esc(railStatus(f))}</span>` : ""}${tags}</span>
     </span>
+    ${GO}
   </button>
   ${bookable && s !== "track" && state.page === "films" ? nextTimes(f) : ""}
 </li>`;
 }
 
-// Phones keep one row to swipe; wider screens get a grid of up to two rows.
+// Phones swipe through them all; wider screens get as many as fit one row.
 let railShape = "";
 function railGrid(count) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -635,7 +625,6 @@ function renderRail() {
   const favs = favourites().filter((f) => !isPast(f)); // finished runs live on the Favourites page only
   const newCount = favs.filter((f) => isNewSale(f)).length;
   $("#rail").hidden = !favs.length;
-  $("#starred-count").textContent = favs.length ? plural(favs.length, "film") : "";
   const news = $("#starred-news");
   news.textContent = newCount ? `${newCount} just on sale` : "";
   news.hidden = !newCount;
@@ -648,53 +637,35 @@ function renderRail() {
   railShape = `${columns}/${shown}`;
   $("#starred-all").textContent = shown < favs.length ? `See all ${favs.length}` : "See all";
   settleBars(list);
-  $("#fav-count").textContent = favs.length || "";
   updateFades();
 }
 
-const favStar = (f) =>
-  `<button type="button" class="star" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}" aria-label="Star ${esc(f.title)}">${icon("star")}</button>`;
-
-let menuSeq = 0;
 function favRow(f) {
   const s = bookingState(f);
   const date = favDate(f);
-  let sub;
-  let cd = "";
-  let action = "";
+  const cd = !isPast(f) && s !== "now" && date && daysUntil(date) > 0 ? countdown(date) : "";
+  let sub = [];
   const fresh = hasFresh(f) ? tagNew("New dates") : "";
   if (isPast(f)) {
     sub = [`Last shown ${shortDay(f.lastShown)}`];
   } else if (s === "now") {
-    sub = [f.lastDate ? `Showing until ${shortDay(f.lastDate)}` : "In cinemas"];
-    action = `<button type="button" class="btn btn-sm fv-only-d" data-open="${esc(f.key)}">All times</button>`;
-  } else if (s === "sale") {
-    sub = [date ? `From ${shortDay(date)}` : "Booking open"];
-    cd = date ? countdown(date) : "";
-    action = `<button type="button" class="btn btn-sm fv-only-d" data-open="${esc(f.key)}">All times</button>`;
+    sub = [f.lastDate && `Until ${shortDay(f.lastDate)}`];
   } else if (s === "await") {
-    sub = [date ? shortDay(date) : "Date TBC", f.reRelease && `Re-release${f.originalYear ? `, ${f.originalYear}` : ""}`];
-    cd = date ? countdown(date) : "";
-  } else {
-    sub = [f.distribution ? `Scheduled for ${shortDay(f.distribution.date)}` : f.ukDate ? `UK release ${shortDay(f.ukDate)}` : "Not listed yet"];
-    cd = date ? countdown(date) : "";
-  }
+    sub = [date ? shortDay(date) : "Date TBC", reLabel(f)];
+  } else if (s === "track") {
+    sub = [date ? `UK release ${shortDay(date)}` : "UK date TBC", reLabel(f)];
+  } // one on sale has its times, which say the day
   const line = [esc(sub.filter(Boolean).join(GAP)), tagMark(f), lastTag(f), fresh].filter(Boolean).join(" ");
-  const menu = `fvm-${++menuSeq}`;
-  return `<li class="frow">
+  return `<li class="frow open-row">
   <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-art")}</button>
   <span class="fv-tx">
-    <button type="button" class="fv-title" data-open="${esc(f.key)}">${titleHtml(f)}</button>
-    <span class="fv-meta">${line}</span>
+    <button type="button" class="fv-title opens" data-open="${esc(f.key)}">${titleHtml(f)}${filmYear(f)}${GO}</button>
+    ${line ? `<span class="fv-meta">${line}</span>` : ""}
     ${f.status === "bookable" ? nextTimes(f) : ""}
   </span>
   ${cd ? `<span class="fv-cd fv-cd-${s}">${esc(cd)}</span>` : ""}
-  ${action}
-  <div class="fv-menu">
-    <button type="button" class="btn btn-sm btn-g btn-icon fv-more" data-menu="${menu}" aria-expanded="false" aria-controls="${menu}" aria-label="More for ${esc(f.title)}" title="Mark booked">${icon("more")}</button>
-    <div class="fv-pop" id="${menu}" hidden>${markControls(f)}</div>
-  </div>
-  ${favStar(f)}
+  ${f.status === "bookable" || markOf(f) ? markButton(f, false) : ""}
+  ${starButton(f)}
 </li>`;
 }
 
@@ -725,9 +696,9 @@ function favTimeline(favs) {
   </button>
 </li>`;
     });
-  if (!marks.length) return "";
+  if (marks.length < 2) return ""; // one date is already on its row
   return `<section class="fv-section" aria-labelledby="fv-tl-h">
-  <div class="fv-sechead"><h2 id="fv-tl-h" class="fv-h2">Next ten weeks</h2><span class="fv-meta">Release dates and first showings</span></div>
+  <h2 id="fv-tl-h" class="fv-h2">Next ten weeks</h2>
   <div class="fv-timeline" data-lanes="${placed.length}">
     <div class="tl-in">
       <div class="tl-axis"></div>
@@ -745,12 +716,11 @@ function favHero(f) {
   return `<article class="hero-new" aria-labelledby="fv-hero-t">
   <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-hero-art")}</button>
   <div class="fv-hero-tx">
-    <span class="fv-hero-state">${bookingLabel(f)}${tagNew("New")}${f.saleSince ? `<span class="fv-meta">since ${esc(clock(f.saleSince))}</span>` : ""}</span>
-    <div class="fv-hero-title"><h2 id="fv-hero-t" class="fv-h1">${titleHtml(f)}</h2>${favStar(f)}</div>
-    <span class="fv-meta">${meta(f, 20, [date && esc(shortDay(date)), date && daysUntil(date) > 0 && `${countdown(date)} to go`])}</span>
+    <span class="fv-hero-state">${bookingLabel(f)}${tagNew()}</span>
+    <div class="fv-hero-title"><h2 id="fv-hero-t" class="fv-h1">${titleHtml(f)}${filmYear(f)}</h2>${starButton(f)}</div>
+    <span class="fv-meta">${meta(f, 20, [date && esc(shortDay(date))])}</span>
     <div class="fv-actions">
       <button type="button" class="btn btn-p" data-open="${esc(f.key)}">Choose a time</button>
-      ${f.url ? `<a class="btn" href="${esc(f.url)}" target="_blank" rel="noopener">ODEON page ${icon("arrow")}</a>` : ""}
     </div>
   </div>
 </article>`;
@@ -762,9 +732,8 @@ function favEmpty() {
     .filter((f) => !f.watched && !isHidden(f) && f.status !== "bookable" && f.releaseDate > todayIso())
     .slice(0, 3);
   return `<div class="empty">
-  <span class="ic">${icon("star", "fv-ic-lg")}</span>
   <h2 class="fv-h2">Nothing starred yet</h2>
-  <p class="fv-lede">${isOwner() ? "Star a film and Showtime will watch ODEON for you, alerting you the moment tickets go on sale." : "Star a film to keep it here. Your stars are saved in this browser."}</p>
+  <p class="fv-lede">${isOwner() ? "Star a film to get a Discord alert when tickets go on sale at ODEON." : "Star a film to keep it here. Your stars are saved in this browser."}</p>
   <div class="fv-actions fv-center">
     <button type="button" class="btn btn-p" data-page="films">Browse upcoming films</button>
   </div>
@@ -774,10 +743,10 @@ function favEmpty() {
     <p class="fv-label">Coming soon</p>
     <ul>${suggest
       .map(
-        (f) => `<li class="frow">
+        (f) => `<li class="frow open-row">
       <button type="button" class="fv-art-btn" data-open="${esc(f.key)}" tabindex="-1" aria-hidden="true">${poster(f, "fv-art")}</button>
-      <span class="fv-tx"><button type="button" class="fv-title" data-open="${esc(f.key)}">${titleHtml(f)}</button><span class="fv-meta">${esc(shortDay(f.releaseDate))}</span></span>
-      <button type="button" class="btn btn-sm" data-star="${esc(f.key)}" aria-pressed="false" aria-label="Star ${esc(f.title)}">${icon("star")}Star</button>
+      <span class="fv-tx"><button type="button" class="fv-title opens" data-open="${esc(f.key)}">${titleHtml(f)}${GO}</button><span class="fv-meta">${esc(shortDay(f.releaseDate))}</span></span>
+      ${starButton(f)}
     </li>`,
       )
       .join("")}</ul>
@@ -795,17 +764,11 @@ function renderFavourites() {
   // Finished runs drop out of the main list into a collapsed group below it.
   const favs = starred.filter((f) => !isPast(f));
   const pastFilms = starred.filter(isPast);
-  const counts = { all: favs.length, sale: 0, now: 0, await: 0, track: 0 };
-  for (const f of favs) counts[bookingState(f)]++;
-  if (favFilter !== "all" && !counts[favFilter]) favFilter = "all";
-  const d = state.data;
-  const sub = starred.length
-    ? [plural(starred.length, "film"), d.checkedAt && `Checked ${clock(d.checkedAt)}${d.nextCheckAt ? `, next ${clock(d.nextCheckAt)}` : ""}`].filter(Boolean).join(GAP)
-    : "Films you star appear here";
-  const filters = favs.length
-    ? `<div class="seg" role="group" aria-label="Filter by booking state" data-scroller>${FAV_FILTERS.filter(([id]) => id === "all" || counts[id]).map(
-        ([id, label]) =>
-          `<button type="button" data-fav-filter="${id}" aria-pressed="${favFilter === id}">${label}<span class="n">${counts[id]}</span></button>`,
+  const states = FAV_GROUPS.filter((id) => favs.some((f) => bookingState(f) === id));
+  if (!states.includes(favFilter)) favFilter = "all";
+  const filters = states.length > 1
+    ? `<div class="seg" role="group" aria-label="Filter by booking state" data-scroller>${["all", ...states].map(
+        (id) => `<button type="button" data-fav-filter="${id}" aria-pressed="${favFilter === id}">${STATE_LABEL[id] ?? "All"}</button>`,
       ).join("")}</div>`
     : "";
 
@@ -814,23 +777,23 @@ function renderFavourites() {
   else if (!favs.length) body = `<p class="fv-lede fv-none">Nothing starred is coming up. Finished runs are below.</p>`;
   else {
     const hero = (favFilter === "all" || favFilter === "sale") && favs.find((f) => isNewSale(f));
-    const groups = FAV_GROUPS.filter(([id]) => favFilter === "all" || favFilter === id)
-      .map(([id, note]) => {
+    const groups = states.filter((id) => favFilter === "all" || favFilter === id)
+      .map((id) => {
         const rows = favs.filter((f) => bookingState(f) === id && f !== hero);
         if (!rows.length) return "";
         return `<section class="fv-section fv-group" aria-labelledby="fv-g-${id}">
-  <div class="fv-sechead"><h2 id="fv-g-${id}" class="fv-ghead st-${id}"><i aria-hidden="true"></i>${STATE_LABEL[id]}</h2>${note ? `<span class="fv-meta">${note}</span>` : ""}</div>
+  <div class="fv-sechead"><h2 id="fv-g-${id}" class="fv-ghead st-${id}"><i aria-hidden="true"></i>${STATE_LABEL[id]}</h2></div>
   <ul>${rows.map(favRow).join("")}</ul>
 </section>`;
       })
       .join("");
     body = `${hero ? favHero(hero) : ""}${favFilter === "all" ? favTimeline(favs) : ""}${groups}`;
   }
-  body += favArchive("past", "Past", "Runs here that ended a week or more ago. A new run brings a film back up.", pastFilms);
+  body += favArchive("past", "Past", "A new run moves a film back to the main list.", pastFilms);
 
   box.innerHTML = `<div class="fv-page" data-fav-page>
   <header class="fv-head">
-    <div><h1 class="page-title">Favourites</h1><p class="fv-meta">${esc(sub)}</p></div>
+    <h1 class="page-title">Favourites</h1>
     ${filters}
   </header>
   ${body}
@@ -853,7 +816,7 @@ const archiveOpen = { past: false };
 function favArchive(id, title, note, films) {
   if (!films.length) return "";
   return `<details class="fv-section fv-group fv-archive" data-archive="${id}"${archiveOpen[id] ? " open" : ""}>
-  <summary class="fv-sechead"><h2 id="fv-g-${id}" class="fv-ghead">${title}<span class="fv-n">${films.length}</span></h2><span class="fv-meta">${note}</span></summary>
+  <summary class="fv-sechead" title="${note}"><h2 id="fv-g-${id}" class="fv-ghead">${title}</h2></summary>
   <ul aria-labelledby="fv-g-${id}">${films.map(favRow).join("")}</ul>
 </details>`;
 }
@@ -866,6 +829,7 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest?.("[data-fav-filter]");
   if (!t || t.disabled) return;
   favFilter = t.dataset.favFilter;
+  writeRoute("replace", null);
   renderFavourites();
   $(`[data-fav-filter="${CSS.escape(favFilter)}"]`)?.focus({ preventScroll: true });
 });
@@ -895,19 +859,14 @@ function monthTitle(ym) {
 
 const MODES = { now: "Showing now", upcoming: "Upcoming", rereleases: "Re-releases" };
 
-// The primary modes, then the months of Upcoming as a quieter strip. A month tab holds
-// exactly the films its Upcoming heading counts.
+// The primary modes, then the months of Upcoming as a quieter strip.
 function renderPeriods(periods) {
   const previous = document.activeElement?.dataset.period;
   const mode = MODES[state.period] ? state.period : "upcoming";
-  const modes = Object.entries(MODES).filter(([key]) => periods.has(key)).map(([key, name]) => {
-    const count = periods.get(key).length;
-    return `<button type="button" data-period="${key}" aria-label="${name}, ${plural(count, "film")}" aria-pressed="${mode === key}">${name}<span>${count}</span></button>`;
-  }).join("");
-  const months = [...periods].filter(([key]) => /^\d{4}-\d{2}$/.test(key));
-  const strip = [["upcoming", periods.get("upcoming") ?? [], "All months"], ...months.map(([key, list]) => [key, list, monthTitle(key)])]
-    .map(([key, list, label]) => `<button type="button" data-period="${key}" aria-label="${label}, ${plural(list.length, "film")}" aria-pressed="${state.period === key}">${label}<span class="n">${list.length}</span></button>`)
-    .join("");
+  const tab = (key, label, on) => `<button type="button" data-period="${key}" aria-pressed="${on}">${label}</button>`;
+  const modes = Object.entries(MODES).filter(([key]) => periods.has(key)).map(([key, name]) => tab(key, name, mode === key)).join("");
+  const months = [...periods.keys()].filter((key) => /^\d{4}-\d{2}$/.test(key));
+  const strip = [["upcoming", "All months"], ...months.map((key) => [key, monthTitle(key)])].map(([key, label]) => tab(key, label, state.period === key)).join("");
   if ($("#modes").innerHTML !== modes) $("#modes").innerHTML = modes;
   const row = $("#months-row");
   row.hidden = mode !== "upcoming" || months.length < 2;
@@ -994,20 +953,19 @@ function filmRow(f) {
   const external = f.status === "following";
   const date = showing ? nextDay(f.firstDate) : day ? `${external ? "UK " : ""}${day === todayIso() ? "Today" : shortDay(day)}` : f.originalYear ?? "Date unknown";
   const last = lastTag(f);
-  const action = { now: "See times", sale: "Book tickets", await: "See details", track: "See details" }[bookingState(f)];
   const label = external && !day && !f.watched ? "" : bookingLabel(f, showing && !last && f.lastDate ? f.firstDate === f.lastDate ? "One day only" : `Showing until ${shortDay(f.lastDate)}` : undefined);
   const where = whereLine(f);
   const badge = isNewSale(f) ? tagNew() : hasFresh(f) ? tagNew("New dates") : "";
   const corner = tagMark(f) || badge;
   return `<li class="film-entry">
   <button type="button" class="film-row listing-row" data-open="${esc(f.key)}">
-    <span class="cover">${poster(f, "rounded-field")}${corner ? `<span class="film-corner for-grid">${corner}</span>` : ""}<span class="action-hint" aria-hidden="true">${action}</span></span>
+    <span class="cover">${poster(f, "rounded-field")}${corner ? `<span class="film-corner for-grid">${corner}</span>` : ""}</span>
     <span class="film-copy">
-      ${reTag(f)}
-      <span class="clamp-2 film-title">${titleHtml(f)}${f.reRelease && f.originalYear && !namesAnniversary(f) ? ` <span class="film-year for-grid">${esc(f.originalYear)}</span>` : ""}</span>
+      <span class="clamp-2 film-title">${titleHtml(f)}${filmYear(f)}${GO}</span>
+      ${namesAnniversary(f) ? `<span class="film-line film-anniversary for-grid">${reLabel(f)}</span>` : ""}
       ${scoreLine(f)}
       <span class="film-line for-grid">${cardLine(f, { showing, last, date: String(date) })}</span>
-      <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event"])}</span>
+      <span class="film-meta">${meta(f, 20, [esc(date), f.event && "Event", reLabel(f)])}</span>
       ${label || badge || last || markOf(f) ? `<span class="film-state">${label}${tagMark(f)}${last}${badge}</span>` : ""}
       ${where ? `<span class="film-where"><span class="sr-only">At </span>${esc(where)}</span>` : ""}
     </span>
@@ -1016,19 +974,10 @@ function filmRow(f) {
 </li>`;
 }
 
-function discoveryDate(f) {
-  if (f.distribution) return shortDay(f.distribution.date);
-  if (f.ukDate) return shortDay(f.ukDate);
-  return f.originalYear ?? "Date unknown";
-}
-
 function discoverySection(id, title, note, films) {
   if (!films.length) return "";
   return `<section class="hz-sec" aria-labelledby="${id}">
-    <div class="hz-head">
-      <h2 tabindex="-1" id="${id}" class="hz-h2">${title}</h2>
-      <span class="hz-meta">${plural(films.length, "film")}</span>
-    </div>
+    <h2 id="${id}" class="hz-h2">${title}</h2>
     ${note ? `<p class="hz-note">${note}</p>` : ""}
     <ol class="catalogue">${films.map(filmRow).join("")}</ol>
   </section>`;
@@ -1038,27 +987,23 @@ const scheduleLink = '<a class="link" href="https://filmdistributorsassociation.
 
 // ---------- search beyond your cinemas ----------
 
-function hzPrompt(type, request, search) {
-  const action = search && !request ? `Search TMDB for “${esc(state.q.trim())}”` : "Try again";
-  return `<div class="hz-prompt">
-    <p>${request ? esc(request.error) : `Find a film before ODEON lists it${isOwner() ? " and star it for alerts" : ""}.`}</p>
-    <button type="button" data-explore="${type}" class="btn">${icon("search")}${action}</button>
+const hzPrompt = (request) => `<div class="hz-prompt">
+    ${request ? `<p role="status">${esc(request.error)}</p>` : ""}
+    <button type="button" data-explore="search" class="btn">${icon("search")}${request ? "Try again" : `Search all films for “${esc(state.q.trim())}”`}</button>
   </div>`;
-}
 
-const hzChecking = '<p class="hz-status" role="status"><span class="loading loading-spinner loading-sm"></span>Checking TMDB…</p>';
+const hzChecking = '<p class="hz-status" role="status"><span class="loading loading-spinner loading-sm"></span>Searching all films</p>';
 
 function hzSearch(request, saved, more, discovery, local) {
-  const note = !isOwner() ? "" : discovery ? "Showtime checks these for UK cinema dates and local tickets." : "Star checks need a TMDB key. Your starred films are still here.";
+  const note = isOwner() && !discovery ? "Showtime needs a TMDB key to check these for tickets." : "";
   const html = discoverySection("following", `Starred, ${STATE_LABEL.track.toLowerCase()}`, note, saved);
   if (!discovery) return html;
   if (!request && autoSearches(local)) return html + hzChecking;
-  if (!request || request.error) return html + hzPrompt("search", request, true);
+  if (!request || request.error) return html + hzPrompt(request);
   if (request.loading) return html + hzChecking;
-  const partial = request.partial ? '<p role="status" class="hz-note">Some TMDB results are temporarily unavailable. <button type="button" class="hz-link" data-explore="search">Try again</button></p>' : "";
-  if (!more.length) return html + partial + `<p class="hz-empty" role="status">No ${local ? "other " : ""}matches on TMDB.</p>`;
-  return html + partial + discoverySection("elsewhere", local ? "More on TMDB" : "Matches on TMDB",
-    `${isOwner() ? "Star a film to follow it before ODEON lists it. " : ""}Years refer to the original release.`, more);
+  const partial = request.partial ? '<p role="status" class="hz-note">Some results couldn’t be loaded. <button type="button" class="hz-link" data-explore="search">Try again</button></p>' : "";
+  if (!more.length) return html + partial + `<p class="hz-empty" role="status">No other films match.</p>`;
+  return html + partial + discoverySection("elsewhere", "Not at your cinemas", "", more);
 }
 
 const hzRelease = (f) => f.distribution?.date ?? f.ukDate;
@@ -1102,7 +1047,7 @@ function renderTimeline() {
   const search = Boolean(state.q.trim());
   document.body.dataset.page = state.page;
   document.body.classList.toggle("searching", search);
-  $("#browse").hidden = !home;
+  $("#browse").hidden = !home || search; // a search covers every cinema in its own order, so the filters don't apply
   $("#settings").hidden = state.page !== "settings";
   $("#cinemas-page").hidden = state.page !== "cinemas";
   $("#imax-page").hidden = state.page !== "imax";
@@ -1145,16 +1090,13 @@ function renderTimeline() {
   const listings = [...groups].map(([ym, list]) => {
     const title = search ? `Results for “${esc(state.q.trim())}”` : now ? "Showing now"
       : old && !popular ? oldFilmTitle(ym, list) : !popular ? monthTitle(ym) : old ? "Popular re-releases" : state.period === "upcoming" ? "Popular upcoming films" : `Popular in ${monthTitle(state.period)}`;
-    const sale = list.filter((f) => bookingState(f) === "sale").length;
     // Films at your cinemas come first; the ones with only a UK date follow under their own line.
     const soon = search || popular || old ? [] : list.filter((f) => bookingState(f) === "track");
     const here = list.filter((f) => !soon.includes(f));
     return `<section class="month-group" aria-labelledby="m-${esc(ym)}">
-      <div class="month-head${now ? " sr-only" : ""}"><h2 id="m-${esc(ym)}">${title}</h2>
-        <span>${plural(list.length, "film")}${sale && ym !== "sale" ? `, ${sale} on sale` : ""}</span>
-      </div>
+      <h2 id="m-${esc(ym)}" class="month-head${now ? " sr-only" : ""}">${title}</h2>
       ${here.length ? `<ol class="catalogue">${here.map(filmRow).join("")}</ol>` : ""}
-      ${soon.length ? `<h3 class="soon-h">${STATE_LABEL.track}<span>${plural(soon.length, "film")} with a UK date</span></h3><ol class="catalogue">${soon.map(filmRow).join("")}</ol>` : ""}
+      ${soon.length ? `<h3 class="soon-h">${STATE_LABEL.track}</h3><ol class="catalogue">${soon.map(filmRow).join("")}</ol>` : ""}
     </section>`;
   }).join("");
   el.innerHTML = listings + extra;
@@ -1167,7 +1109,7 @@ function renderPending(error) {
   ${failed ? "" : `<span class="loading loading-spinner loading-md text-base-content/60" aria-hidden="true"></span>`}
   <p class="mt-3 font-semibold">${failed ? "The first check failed" : "Fetching ODEON's listings"}</p>
   <p class="mx-auto mt-1 max-w-sm text-sm text-base-content/70">${
-    failed ? esc(error.replace(/^First check failed:\s*/, "")) + ". Retrying shortly." : "This is the first check since Showtime started. The page fills in by itself."
+    failed ? esc(error.replace(/^First check failed:\s*/, "")) + ". Retrying shortly." : "This takes a few seconds."
   }</p>
 </div>`;
   $("#starred").innerHTML = "";
@@ -1228,6 +1170,18 @@ async function loadProgramme() {
     Object.assign(done, { data: hit?.data, error: err.message });
   }
   done.at = Date.now();
+  // An address can name a day with nothing on: the server answers with the first that has.
+  const moved = date && done.data?.date && done.data.date !== date && programmeKey() === key;
+  if (moved) {
+    state.cinemaDay = done.data.date;
+    state.programmes.delete(key);
+    state.programmes.set(programmeKey(), done);
+    if (state.page === "cinemas") {
+      if (!state.detailsKey) writeRoute("replace", null);
+      renderProgramme(true);
+    }
+    return;
+  }
   state.programmes.set(key, done);
   if (done.data?.date && !date) state.programmes.set(`${cinema}|${done.data.date}`, done);
   if (state.page === "cinemas" && programmeKey() === key) renderProgramme(true);
@@ -1266,9 +1220,8 @@ function renderCinemas() {
     state.cinemaDay = null;
   }
   const list = cinemas.map((c) => {
-    const films = state.data.films.filter((f) => f.at?.[c.id] && (!isHidden(f) || f.watched)).length;
-    const say = c.missing ? "Couldn’t be read" : c.id !== "odeon" && !c.checkedAt ? "Reading its films" : plural(films, "film");
-    return `<li><button type="button" class="cp-pick" data-cinema-page="${esc(c.id)}" aria-pressed="${c.id === state.cinema}"><span class="badge cin-${esc(c.id)}">${badge(c)}</span><span><b>${esc(c.short)}</b><small>${say}</small></span></button></li>`;
+    const say = c.missing ? "Couldn’t be loaded" : c.id !== "odeon" && !c.checkedAt ? "Loading" : "";
+    return `<li><button type="button" class="cp-pick" data-cinema-page="${esc(c.id)}" aria-pressed="${c.id === state.cinema}"><span class="badge cin-${esc(c.id)}">${badge(c)}</span><span><b>${esc(c.short)}</b>${say ? `<small>${say}</small>` : ""}</span></button></li>`;
   }).join("");
   if ($("#c-list").dataset.html !== list) {
     const focus = document.activeElement?.closest("#c-list [data-cinema-page]")?.dataset.cinemaPage;
@@ -1299,17 +1252,17 @@ function renderProgramme(arrived = false) {
   const html = `<div class="cp-title"><h2>${esc(c.full ?? c.name)}</h2>
       <span class="cp-links">${directions ? `<a href="${esc(directions)}" target="_blank" rel="noopener">Directions${icon("arrow")}</a>` : ""}<a href="${esc(site)}" target="_blank" rel="noopener">Website${icon("arrow")}</a></span></div>
     ${days.length ? `<div class="fd-days" role="tablist" aria-label="Date" data-scroller>${days.map((d) => `<button type="button" role="tab" id="c-day-${d.date}" class="fd-day" data-cinema-day="${d.date}" aria-selected="${d.date === date}" aria-controls="c-films" tabindex="${d.date === date ? 0 : -1}"><span class="l">${esc(relDay(d.date))}</span><span class="n">${plural(d.n, "film")}</span></button>`).join("")}</div>` : ""}
-    ${c.stale && c.checkedAt ? `<p class="cp-note">Times from ${clock(c.checkedAt)}. Showtime is trying again.</p>` : ""}
+    ${c.stale && c.checkedAt ? `<p class="cp-note">Times from ${clock(c.checkedAt)}. Retrying.</p>` : ""}
     ${failed && !waiting ? `<p class="cp-note" role="status">${esc(c.short)}’s times${day ? ` for ${esc(day.toLowerCase() === "today" || day === "Tomorrow" ? day.toLowerCase() : day)}` : ""} couldn’t be loaded just now. <button type="button" class="link" data-action="retry-programme">Try again</button></p>` : ""}
     <div id="c-films"${date ? ` role="tabpanel" aria-labelledby="c-day-${date}"` : ""}>${
-      films.length ? `<ul class="cp-films${waiting ? " waiting" : ""}">${films.map(({ f, showtimes }) => `<li class="cp-film">
+      films.length ? `<ul class="cp-films${waiting ? " waiting" : ""}">${films.map(({ f, showtimes }) => `<li class="cp-film open-row">
         <button type="button" data-open="${esc(f.key)}" data-day="${esc(date)}" tabindex="-1" aria-hidden="true">${poster(f, "rl-thumb")}</button>
-        <div class="cp-tx"><button type="button" class="cp-name" data-open="${esc(f.key)}" data-day="${esc(date)}">${titleHtml(f)}</button>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
+        <div class="cp-tx"><button type="button" class="cp-name opens" data-open="${esc(f.key)}" data-day="${esc(date)}">${titleHtml(f)}${filmYear(f)}${GO}</button>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
         ${showtimes ? cinemaTimes(showtimes, day) : `<p class="cp-note">Times not available</p>`}
-        ${favStar(f)}
+        ${starButton(f)}
       </li>`).join("")}</ul>`
       : waiting ? '<div class="cp-sk"></div><div class="cp-sk"></div><div class="cp-sk"></div>'
-      : failed ? "" : `<p class="cp-note">${c.missing ? `${esc(c.name)} couldn’t be read. Its website has the times.` : date ? "No more showings this day." : "Nothing listed yet."}</p>`}</div>`;
+      : failed ? "" : `<p class="cp-note">${c.missing ? `${esc(c.name)} couldn’t be loaded. Its website has the times.` : date ? "No more showings this day." : "Nothing listed yet."}</p>`}</div>`;
   if (el.dataset.html === html) return;
   const strip = $(".fd-days", el);
   const scroll = el.dataset.cinema === c.id ? strip?.scrollLeft ?? 0 : 0;
@@ -1347,25 +1300,19 @@ function detailsStatus(f) {
   if (f.status === "bookable") {
     const where = cinemasOf(f);
     const place = !where.length ? "" : where.length === 1 ? ` at ${esc(where[0].short)}` : ` at ${where.length} cinemas`;
-    const range =
-      f.firstDate && f.lastDate && f.firstDate !== f.lastDate
-        ? `Screenings ${dayMonth(f.firstDate)} – ${dayMonth(f.lastDate)}`
-        : f.firstDate
-          ? `Screening ${longDay(f.firstDate)}`
-          : "";
-    return bookingState(f) === "sale"
-      ? { tone: "sale", label: STATE_LABEL.sale + place, sub: range }
-      : { tone: "now", label: STATE_LABEL.now + place, sub: range };
+    // The day tabs say when it's on. A long run's end is out of sight at the end of them.
+    const tone = bookingState(f);
+    return { tone, label: STATE_LABEL[tone] + place, sub: tone === "now" && f.firstDate !== f.lastDate && !lastTag(f) ? `Until ${shortDay(f.lastDate)}` : "" };
   }
   if (f.status === "following") {
     const cached = f.distribution && state.data.scheduleStatus === "stale" ? " (cached)" : "";
-    if (f.distribution || f.ukDate) return { tone: "track", label: STATE_LABEL.track, sub: `UK cinema date ${discoveryDate(f)}${cached}` };
-    return { tone: "track", label: STATE_LABEL.track, sub: f.imax ? "Only in IMAX 70mm for now" : f.watched && isOwner() ? "Starred for future ODEON screenings" : "No current listing" };
+    const date = hzRelease(f);
+    return { tone: "track", label: STATE_LABEL.track, sub: date ? `UK release ${shortDay(date)}${cached}` : f.imax ? "Only in IMAX 70mm for now" : "" };
   }
   const day = f.releaseDate.slice(0, 10);
   return day > today
     ? { tone: "await", label: STATE_LABEL.await, sub: `${shortDay(day)}, ${daysAway(day)}` }
-    : { tone: "await", label: "Awaiting times", sub: `Released ${dayMonth(day)}, no screenings here yet` };
+    : { tone: "await", label: STATE_LABEL.await, sub: `Released ${dayMonth(day)}` };
 }
 
 function daysAway(iso) {
@@ -1399,20 +1346,17 @@ function calendarButton(showing = false) {
 function renderDetails() {
   const f = film(state.detailsKey);
   if (!f) return $("#details").close();
-  const data = state.data;
   const bookable = f.status === "bookable";
   const following = f.status === "following";
   const st = detailsStatus(f);
   const bg = artSrc(f);
   const scene = f.backdrop ? backdropUrls(f.backdrop) : null;
-  const year = f.reRelease && f.originalYear ? ` <span class="fd-year">${esc(f.originalYear)}</span>` : "";
-  const metaLine = meta(f, 22, [f.event && "Event"]);
-  const kicker = several() || following ? "" : `<p class="fd-where">${esc(data.cinema)}</p>`;
-  const reKick = f.reRelease ? `<p class="fd-kick">${anniversaryOf(f) ? ordinal(anniversaryOf(f)) + " anniversary" : "Re-release"}</p>` : "";
+  const metaLine = meta(f, 22, [f.event && "Event", reLabel(f)]);
   const synOpen = $("#d-syn")?.dataset.open === "true" && $("#d-syn")?.dataset.key === f.key;
 
   // Starring is the owner's one alert control; it's the main next step until a film is bookable.
-  const star = f.unidentified ? "" : `<button type="button" class="btn${!f.watched && !bookable ? " btn-p" : ""}" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}">${icon("star")}${
+  const note = alertNote(f);
+  const star = f.unidentified ? "" : `<button type="button" class="btn${!f.watched && !bookable ? " btn-p" : ""}" data-star="${esc(f.key)}" aria-pressed="${Boolean(f.watched)}"${note && !f.watched ? ` title="Get ${note}"` : ""}>${icon("star")}${
     f.watched ? "Starred" : bookable || !isOwner() ? "Star" : "Star and alert me"
   }</button>`;
   const trailer = f.trailer
@@ -1422,58 +1366,22 @@ function renderDetails() {
     ? `<a class="btn btn-g" href="${esc(f.url)}" target="_blank" rel="noopener">${following ? "TMDB" : "ODEON"} page${icon("arrow")}</a>`
     : "";
 
-  // Facts the header doesn't already state.
-  const facts = [];
-  if (f.reRelease && f.originalYear) facts.push(["Original release", esc(f.originalYear)]);
-  if (f.distribution) facts.push(["Distributor", esc(f.distribution.distributor)]);
-  if (!f.runtime) facts.push(["Running time", "To be confirmed"]);
-  if (f.distribution) facts.push(["Source", scheduleLink]);
+  const calendar = !bookable && (following ? hzRelease(f) : f.releaseDate.slice(0, 10)) >= todayIso() ? calendarButton() : "";
 
-  const atOdeon = several() ? " at ODEON" : "";
-  const guestLine = f.watched ? `${icon("star", "fd-star-on")}Starred. It’s in your favourites in this browser.` : "Star it to keep it in your favourites.";
-  const alertLine = !isOwner() ? guestLine : f.watched
-    ? `${icon("star", "fd-star-on")}Starred. Discord will ping you when tickets go on sale${atOdeon}.`
-    : `Star it and Discord will ping you the moment tickets go on sale${atOdeon}.`;
-  // Bookable, but not at the cinema alerts follow.
-  const odeonLine = isOwner() && bookable && several() && !f.at?.odeon
-    ? f.elsewhere || f.releaseDate.slice(0, 10) < todayIso()
-      ? `<p class="fd-alert-line">${f.watched ? `${icon("star", "fd-star-on")}Starred. Discord will ping you if it comes to ODEON.` : "Not at ODEON. Star it and Discord will ping you if it arrives."}</p>`
-      : `<p class="fd-alert-line">${f.watched ? `${icon("star", "fd-star-on")}<span>ODEON hasn’t put tickets on sale yet. Discord will ping you when it does.</span>` : "ODEON hasn’t put tickets on sale yet. Star it and Discord will ping you when it does."}</p>`
-    : "";
+  const facts = f.distribution ? [["Distributor", esc(f.distribution.distributor)], ["Source", scheduleLink]] : [];
+
   let section = "";
   if (bookable) {
     section = `<section class="fd-section fd-showtimes" aria-labelledby="d-times-h">
       <div class="fd-times-head"><h2 id="d-times-h" class="fd-h2">Showtimes</h2>${cinemasOf(f).length > 1 ? cinemaButton("cin-pop-film") : ""}</div>
       <div id="d-times"></div>
-      ${odeonLine}
       <div id="booking" class="fd-bookbar"></div>
     </section>`;
-  } else if (!following) {
-    section = `<section class="fd-section" aria-labelledby="d-wait-h"><div class="fd-panel">
-      <h2 id="d-wait-h" class="fd-h2">${st.label === STATE_LABEL.await ? "Tickets aren’t on sale yet" : "No screenings here yet"}</h2>
-      <p class="fd-panel-p">${several() ? "None of your cinemas has listed" : `ODEON hasn’t listed`} any showtimes for it${several() ? "" : ` at ${esc(data.cinema)}`} yet.</p>
-      <p class="fd-alert-line">${alertLine}</p>
-      ${f.releaseDate.slice(0, 10) >= todayIso() ? calendarButton() : ""}
-      ${data.checkedAt ? `<p class="fd-label">Last checked ${clock(data.checkedAt)}${data.nextCheckAt ? `, next ${clock(data.nextCheckAt)}` : ""}</p>` : ""}
-    </div></section>`;
-  } else {
-    const title = f.distribution || f.ukDate ? "Coming to UK cinemas" : "Not listed yet";
-    const why = f.distribution
-      ? `${esc(f.distribution.distributor)} has dated it for UK &amp; Ireland cinemas. It isn’t listed at ${esc(atYours())} yet.`
-      : f.ukDate
-        ? `It has a UK cinema date. No local screenings are announced yet.`
-        : `There’s no current listing at ${esc(atYours())}.`;
-    section = `<section class="fd-section" aria-labelledby="d-track-h"><div class="fd-panel">
-      <h2 id="d-track-h" class="fd-h2">${title}</h2>
-      <p class="fd-panel-p">${why}</p>
-      ${hzRelease(f) >= todayIso() ? calendarButton() : ""}
-      ${f.unidentified ? "" : `<p class="fd-alert-line">${!isOwner() ? guestLine : f.watched ? `${icon("star", "fd-star-on")}Starred. Showtime checks for UK dates and local tickets.` : `Star it, and Showtime tells you if it comes to ${esc(several() ? "ODEON" : data.cinema)}.`}</p>`}
-    </div></section>`;
   }
 
   if (f.imax) section += `<section class="fd-section fd-imax" aria-labelledby="d-imax-h">
       <div><h2 id="d-imax-h" class="fd-h2" aria-label="IMAX 70mm"><svg viewBox="0 0 979 190" aria-hidden="true"><use href="#f-imax"/></svg>70mm</h2>
-      <p class="fd-label">Cinemas that can project IMAX on film. Not every showing is on film, so check when you book.</p></div>
+      <p class="fd-label">Not every showing is on film. Check before you book.</p></div>
       <div id="d-imax"></div>
     </section>`;
 
@@ -1493,14 +1401,12 @@ function renderDetails() {
     <div class="fd-grid">
       <div class="fd-poster">${filmArt(f)}</div>
       <header class="fd-head">
-        ${kicker}
-        ${reKick}
-        <h1 id="d-title" class="fd-title">${titleHtml(f)}${year}</h1>
+        <h1 id="d-title" class="fd-title">${titleHtml(f)}${filmYear(f)}</h1>
         ${metaLine ? `<p class="fd-meta fd-big">${metaLine}</p>` : ""}
         <p class="fd-status">${statusBadge(st)}${st.sub ? `<span class="fd-meta">${esc(st.sub)}</span>` : ""}${tagMark(f)}${lastTag(f)}</p>
-        ${data.scores && f.tmdbId && !following ? `<div id="d-scores"></div>` : ""}
+        ${state.data.scores && f.tmdbId && !following ? `<div id="d-scores"></div>` : ""}
       </header>
-      <div class="fd-actions">${star}${trailer}${page}${f.watched || markOf(f) ? `<div class="fd-marks">${markControls(f)}</div>` : ""}</div>
+      <div class="fd-actions">${star}${trailer}${calendar}${(f.watched && f.status === "bookable") || markOf(f) ? markButton(f) : ""}${page}${note && f.watched ? `<p class="fd-note">You’ll get ${note}.</p>` : ""}</div>
       ${f.trailer ? `<a class="fd-trailer fd-only-d" href="${esc(f.trailer)}" target="_blank" rel="noopener">
         <span class="fd-trailer-art">${scene || bg ? `<img src="${esc(scene?.small ?? bg)}" alt="" decoding="async">` : ""}<span class="fd-play">${icon("play")}</span></span>
         <span class="fd-trailer-l">Watch the trailer${icon("arrow")}</span>
@@ -1563,12 +1469,13 @@ function imaxCinema(f, c, site = "") {
   const days = [...Map.groupBy(open, (s) => londonDay(Date.parse(s.startsAt)))];
   const id = `${f.key}|${c.id}`;
   const checked = londonDay(c.checkedAt);
+  const old = checked !== londonDay(Date.now());
   const all = imaxOpen.has(id) || days.length <= IMAX_DAYS + 1;
   const gone = coming.length - open.length;
   const soldOut = !gone ? "" : open.length ? `${plural(gone, "other showing")} ${gone === 1 ? "is" : "are"} sold out.`
     : coming.length === 1 ? "Its one showing is sold out." : `All ${coming.length} showings are sold out.`;
   return `<section class="fd-cin" aria-label="${esc(c.name)}">
-      <div class="fd-cin-h"><h3>${cinemaMark(c)}</h3><span class="fd-label">${c.place ? `${esc(c.place)}<br>` : ""}Checked ${checked === londonDay(Date.now()) ? "today" : esc(shortDay(checked))}</span>${site}</div>
+      <div class="fd-cin-h"><h3>${cinemaMark(c)}</h3>${c.place || old ? `<span class="fd-label">${[c.place && esc(c.place), old && `Times from ${esc(shortDay(checked))}`].filter(Boolean).join("<br>")}</span>` : ""}${site}</div>
       <div class="fd-cin-t">
         ${days.length ? `<ul class="fd-imax-days">${(all ? days : days.slice(0, IMAX_DAYS)).map(([date, list]) => `<li><span class="fd-imax-day">${esc(relDay(date))}</span>${cinemaTimes(list.map((s) => ({ ...s, format: "Standard" })), longDay(date))}</li>`).join("")}</ul>` : ""}
         ${all ? "" : `<button type="button" class="btn btn-sm fd-chip" data-imax-all="${esc(c.id)}">Show ${days.length - IMAX_DAYS} more days</button>`}
@@ -1615,8 +1522,8 @@ async function loadImaxPage() {
   state.imax = { films: next.films, cinemas: next.cinemas, error: next.error, at: Date.now() };
   if (state.page !== "imax") return;
   keepPlace(renderImaxPage);
-  const { film: key } = parseRoute(location.hash);
-  if (key && !state.detailsKey && film(key)) openDetails(key); // an address naming a film only they have
+  const { film: key, day } = parseRoute(location.hash);
+  if (key && !state.detailsKey && film(key)) openDetails(key, day); // an address naming a film only they have
 }
 
 function renderImaxPage() {
@@ -1638,16 +1545,15 @@ function renderImaxPage() {
         if (times) busy.add(c.id);
         return times;
       }).join("");
-      const title = `${titleHtml(f)}${f.reRelease && f.originalYear ? ` <span class="film-year">${esc(f.originalYear)}</span>` : ""}`;
-      return at && `<li class="ix-film" data-imax-film="${esc(p.key)}">
+      return at && `<li class="ix-film open-row" data-imax-film="${esc(p.key)}">
         <button type="button" class="ix-art" data-open="${esc(p.key)}" tabindex="-1" aria-hidden="true">${poster(f, "rl-thumb")}</button>
-        <div class="ix-head"><h2><button type="button" data-open="${esc(p.key)}">${title}</button></h2>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
-        ${f.unidentified ? "" : favStar(f)}
+        <div class="ix-head"><h2><button type="button" class="opens" data-open="${esc(p.key)}">${titleHtml(f)}${filmYear(f)}${GO}</button></h2>${scoreLine(f)}<span class="film-meta">${meta(f, 20)}</span></div>
+        ${starButton(f)}
         <div class="ix-at">${at}</div>
       </li>`;
     }).join("");
     const quiet = cinemas.filter((c) => !busy.has(c.id)).map((c) =>
-      `<p class="cp-note">${hidden.has(c.id) ? `Everything on at ${esc(c.name)} is hidden by your settings.` : c.checkedAt ? `Nothing listed at ${esc(c.name)} right now.` : `${esc(c.name)} hasn’t been read yet.`} ${site(c)}</p>`).join("");
+      `<p class="cp-note">${hidden.has(c.id) ? `Everything on at ${esc(c.name)} is hidden by your settings.` : c.checkedAt ? `Nothing listed at ${esc(c.name)} right now.` : `${esc(c.name)}’s times are still loading.`} ${site(c)}</p>`).join("");
     html = `${rows ? `<ul>${rows}</ul>` : ""}${quiet}`;
   }
   if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
@@ -1716,8 +1622,8 @@ ${close}</li>`;
     : "";
 }
 
-function openDetails(key) {
-  if (state.detailsKey !== key) Object.assign(state, { timesDay: null, screening: null, timesAccess: false });
+function openDetails(key, day = null) {
+  if (state.detailsKey !== key) Object.assign(state, { timesDay: day, timesPicked: Boolean(day), screening: null, timesAccess: false });
   state.detailsKey = key;
   state.timesShown = null;
   const cached = state.times.get(key);
@@ -1962,25 +1868,21 @@ function updateBooking(f, selected, fallback = false) {
   if (!$(".fd-bk-tx", booking)) booking.innerHTML = `<div class="fd-bk-tx" aria-live="polite"></div><div class="fd-bk-cta"></div>`;
   const focus = booking.contains(document.activeElement) && (document.activeElement.hasAttribute("data-calendar") ? "[data-calendar]" : "a");
   const arrow = icon("arrow");
-  let title, sub, cta;
+  let title, cta;
+  let sub = ""; // what the chosen time's own tile doesn't say
   if (selected) {
-    const a = availability(selected);
     const cinema = several() ? cinemaOf(selected.venue) : null;
     title = `${esc(relDay(state.timesDay))} ${londonTime(selected.startsAt)}, ${esc(cinema?.short ?? selected.format)}`;
-    sub = [cinema && selected.format !== "Standard" && esc(selected.format), selected.endsAt && `Until ${londonTime(selected.endsAt)}`, a.text && (a.few ? `<span class="fd-few">${esc(a.text)}</span>` : esc(a.text)), selected.screen && esc(selected.screen)]
-      .filter(Boolean)
-      .join(GAP);
+    sub = [cinema && selected.format !== "Standard" && esc(selected.format), selected.screen && esc(selected.screen)].filter(Boolean).join(GAP);
     cta = `${calendarButton(true)}<a class="btn btn-p" href="${esc(selected.bookUrl)}" target="_blank" rel="noopener">Book at ${esc(cinema?.short ?? "ODEON")}${arrow}</a>`;
   } else if (fallback && f.url && (!several() || f.at?.odeon)) {
-    title = "Book on ODEON";
-    sub = "Every showing and seat on ODEON’s site";
+    title = "Book on ODEON’s site";
     cta = `<a class="btn btn-p" href="${esc(f.url)}" target="_blank" rel="noopener">View on ODEON${arrow}</a>`;
   } else {
     title = "Choose a time";
-    sub = several() ? "Then book on the cinema’s own site" : "Then pick seats on ODEON";
     cta = `<button type="button" class="btn btn-p" disabled>Book${several() ? "" : " at ODEON"}${arrow}</button>`;
   }
-  const words = `<span class="fd-bk-t">${title}</span><span class="fd-bk-s">${sub}</span>`;
+  const words = `<span class="fd-bk-t">${title}</span>${sub ? `<span class="fd-bk-s">${sub}</span>` : ""}`;
   const tx = $(".fd-bk-tx", booking);
   if (tx.dataset.sig !== words) {
     tx.dataset.sig = words;
@@ -2030,7 +1932,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   const focusSel = timesFocus();
   const hit = state.times.get(f.key);
   if (timesPending(hit)) {
-    updateBooking(f, null, true);
+    updateBooking(f, null);
     el.setAttribute("aria-busy", "true");
     el.innerHTML = `<div class="fd-sk fd-sk-days"></div><div class="fd-sk fd-sk-row"></div><div class="fd-times-sk"><span class="fd-sk"></span><span class="fd-sk"></span><span class="fd-sk"></span><span class="fd-sk"></span></div>`;
     if (!hit) loadTimes(f);
@@ -2092,7 +1994,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   const byFormat = (all, same, quiet) => formats.filter((fm) => all.some((s) => s.format === fm)).map((fm) => {
     const list = all.filter((s) => s.format === fm);
     return `<div class="fd-fmt" role="group" aria-label="${esc(fm)}">
-      ${quiet ? "" : `<p class="fd-fmt-h">${formatMark(fm)}<span class="fd-meta">${plural(list.length, "showing")}</span></p>`}
+      ${quiet ? "" : `<p class="fd-fmt-h">${formatMark(fm)}</p>`}
       <ul class="fd-times">${list.map((s) => showtimeTile(s, longDay(day.date), same, active)).join("")}</ul>
     </div>`;
   }).join("");
@@ -2144,6 +2046,12 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   if (!seatsOnly) loadOpenSeats(showings, f.key);
 }
 
+function pickDay(date) {
+  Object.assign(state, { timesDay: date, timesPicked: true });
+  writeRoute("replace", state.detailsKey);
+  renderTimes(film(state.detailsKey));
+}
+
 // The film page's own controls. Day and showtime clicks go through the document handler.
 $("#details").addEventListener("click", (e) => {
   const rest = e.target.closest("[data-imax-all]");
@@ -2179,8 +2087,7 @@ $("#details").addEventListener("keydown", (e) => {
     const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
     if (next < 0 || next >= tabs.length || next === i) return;
     e.preventDefault();
-    state.timesDay = tabs[next].dataset.timesDay;
-    renderTimes(film(state.detailsKey));
+    pickDay(tabs[next].dataset.timesDay);
     $(`#d-times [data-times-day="${CSS.escape(state.timesDay)}"]`)?.focus();
   } else if (time) {
     const all = $$("#d-times [data-showtime]");
@@ -2203,29 +2110,26 @@ function renderSettings() {
   const owner = isOwner();
   for (const el of $$("#settings [data-owner]")) el.hidden = !owner;
   $("#s-listings-h").textContent = owner ? "Alerts and listings" : "Listings";
-  $("#s-listings-scope").textContent = owner ? "Saved on your server, so every device shares them." : "Saved in this browser only.";
   $("#s-login").hidden = !d.login;
   $("#sign-in").hidden = owner;
   $("#s-login-h").textContent = owner ? "Signed in" : "Sign in";
-  $("#s-login-scope").textContent = owner
-    ? "Your stars and settings are on the server, and your stars send Discord alerts."
-    : "You’re browsing as a guest. Your stars stay in this browser and send no alerts. Only Showtime’s owner needs the password.";
   $("#s-alertAll").checked = d.alertAll;
   $("#uk-alert-setting").hidden = !owner || !d.discovery;
   $("#s-ukAlerts").checked = d.ukAlerts !== false;
   $("#s-showEvents").checked = d.showEvents;
   $("#s-showIndian").checked = d.showIndian !== false;
-  const rere = { on: "On (TMDB)", degraded: "TMDB isn't answering; retrying next check", off: "Off (no TMDB_API_KEY set)" }[d.reReleases];
+  // Only what needs attention: the header says when the last check was.
   const rows = [
-    ["Last check", d.checkedAt ? clock(d.checkedAt) : "Not yet"],
-    ["Next check", d.nextCheckAt ? clock(d.nextCheckAt) : "Soon"],
-    ["Re-releases", rere],
-    d.scheduleStatus && ["Distributor schedule", { current: "Current", stale: "Using cached dates", unavailable: "Temporarily unavailable" }[d.scheduleStatus]],
-    d.lastError && ["Problem", `<span class="text-error">${esc(d.lastError)}</span>`],
-    deliveryProblem(d.deliveryError) && ["Discord", `<span class="text-error">${esc(d.deliveryError.message || deliveryProblem(d.deliveryError))}</span>`],
+    d.lastError && ["Checks", d.lastError],
+    deliveryProblem(d.deliveryError) && ["Discord", d.deliveryError.message || deliveryProblem(d.deliveryError)],
+    d.reReleases === "degraded" && ["Re-releases", "TMDB isn’t answering. Retrying at the next check."],
+    d.reReleases === "off" && ["Re-releases", "Add a TMDB key to find these."],
+    d.scheduleStatus === "stale" && ["UK release dates", "The film distributors’ schedule isn’t answering, so these may be out of date."],
+    d.scheduleStatus === "unavailable" && ["UK release dates", "The film distributors’ schedule isn’t answering, so some are missing."],
   ].filter(Boolean);
+  $("#s-status").hidden = !rows.length;
   $("#s-status").innerHTML = rows
-    .map(([k, v]) => `<dt class="text-base-content/70">${k}</dt><dd class="min-w-0 break-words tabular-nums">${v}</dd>`)
+    .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`)
     .join("");
 }
 
@@ -2309,7 +2213,10 @@ function toastUnstarred(f) {
   toast(`Unstarred ${esc(f.title)}${GAP}<button type="button" class="link font-semibold" data-star="${esc(f.key)}" data-to="on">Undo</button>`, "", { action: true });
 }
 
-const GUEST_STARRED = "Starred. It’s in your favourites in this browser.";
+const starredToast = (f) => {
+  const note = alertNote(f);
+  return !isOwner() ? "Starred. Saved in this browser." : note ? `Starred. You’ll get ${note}.` : "Starred.";
+};
 async function setWatched(key, watched, trigger) {
   const f = film(key);
   if (!f || state.saving.has(key)) return;
@@ -2324,7 +2231,7 @@ async function setWatched(key, watched, trigger) {
         unstarred.set(key, { ...f, watched: false });
         toastUnstarred(f);
       } else if (undo) undo.dismiss?.();
-      else toast(!isOwner() ? GUEST_STARRED : "Starred. Showtime checks for UK dates and local tickets.");
+      else toast(starredToast(f));
       await load();
     } catch (err) {
       toast(`Couldn't save the star: ${esc(err.message)}`, "error");
@@ -2352,11 +2259,8 @@ async function setWatched(key, watched, trigger) {
   apply(watched);
   if (watched && !undo) swell(trigger.isConnected ? trigger : $("#d-body [data-star]"));
   if (watched && !undo) {
-    if (!isOwner()) toast(GUEST_STARRED);
-    else if (f.status === "bookable") {
-      if (several() && !f.at?.odeon) toast("Starred. Discord will ping you when it’s bookable at ODEON.");
-      else toast(`Starred. It’ll be in weekly times messages.${GAP}<a class="link font-semibold" href="${esc(f.url)}" target="_blank" rel="noopener">Book now</a>`, "", { action: true });
-    } else toast("Starred. Discord will ping you when it’s bookable.");
+    const book = isOwner() && f.status === "bookable" && !alertNote(f);
+    toast(`${starredToast(f)}${book ? `${GAP}<a class="link font-semibold" href="${esc(f.url)}" target="_blank" rel="noopener">Book now</a>` : ""}`, "", { action: book });
   }
   try {
     await save("/api/watch", { key, watched }, f);
@@ -2373,8 +2277,8 @@ async function setWatched(key, watched, trigger) {
 // ---------- Booked ----------
 
 const MARK_DONE = {
-  booked: (f) => `Marked ${esc(f.title)} booked.${isOwner() ? " No final-week reminder for it." : ""}`,
-  "": (f) => `Cleared the mark on ${esc(f.title)}.`,
+  booked: (f) => `Marked ${esc(f.title)} booked.${isOwner() ? " It won’t get a final-week alert." : ""}`,
+  "": (f) => `${esc(f.title)} is no longer marked booked.`,
 };
 
 // Optimistic, like starring: the page changes at once and goes back if the server refuses.
@@ -2385,7 +2289,7 @@ async function setMark(key, to, trigger) {
   const next = to ? { key, state: to, at: new Date().toISOString() } : null;
   if ((before?.state ?? "") === (to ?? "")) return;
   const undo = trigger.closest("#toasts .alert");
-  const fromMenu = trigger.closest(".fv-pop");
+  const fromRow = trigger.closest(".frow");
   state.marking.add(key);
   const apply = (mark) => {
     f.mark = mark;
@@ -2393,16 +2297,16 @@ async function setMark(key, to, trigger) {
       renderRail();
       if (state.page === "favourites") renderFavourites();
       else if (state.page === "films") renderTimeline();
-    }, fromMenu ? null : trigger);
+    }, fromRow ? null : trigger);
     if ($("#details").open && state.detailsKey === key) {
       const focusIn = $("#d-body").contains(document.activeElement) || trigger.closest("#d-body");
       renderDetails();
-      if (focusIn) $(`#d-body [data-mark-to="${mark?.state ?? before?.state ?? "booked"}"]`)?.focus({ preventScroll: true });
-    } else if ((fromMenu || undo) && state.page === "favourites") {
-      // The row may have moved into a collapsed group: follow it, or land on that group.
-      const row = $$(`.fv-page .fv-title[data-open="${CSS.escape(key)}"]`).find((el) => !el.closest("details:not([open])"));
-      const group = $(`.fv-page details:not([open]) .fv-title[data-open="${CSS.escape(key)}"]`)?.closest("details").querySelector("summary");
-      (row ?? group ?? $("#main"))?.focus({ preventScroll: true });
+      if (focusIn) $("#d-body [data-mark]")?.focus({ preventScroll: true });
+    } else if ((fromRow || undo) && state.page === "favourites") {
+      // A film with no times loses its button with its mark: land on its title instead.
+      const id = CSS.escape(key);
+      const next = [`.fv-page [data-mark="${id}"]`, `.fv-page .fv-title[data-open="${id}"]`].map((sel) => $(sel)).find((el) => el?.checkVisibility());
+      (next ?? $("#main")).focus({ preventScroll: true });
     }
   };
   apply(next);
@@ -2419,25 +2323,6 @@ async function setMark(key, to, trigger) {
     state.marking.delete(key);
   }
 }
-
-// One row menu open at a time; Escape or a click elsewhere closes it.
-function closeMenus(except = null) {
-  for (const button of $$('[data-menu][aria-expanded="true"]')) {
-    if (button === except) continue;
-    button.setAttribute("aria-expanded", "false");
-    const pop = document.getElementById(button.dataset.menu);
-    if (pop) pop.hidden = true;
-  }
-}
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  const open = $('[data-menu][aria-expanded="true"]');
-  if (!open) return;
-  e.preventDefault();
-  e.stopPropagation();
-  closeMenus();
-  open.focus();
-}, true);
 
 // ---------- events ----------
 
@@ -2459,9 +2344,10 @@ function setCinemas(ids) {
   try { localStorage.setItem("showtime.cinemas", JSON.stringify(state.cinemas)); } catch {}
   renderCinemaFilter();
   if (state.detailsKey) {
-    state.timesDay = state.screening = null;
+    Object.assign(state, { timesDay: null, timesPicked: false, screening: null });
     renderTimes(film(state.detailsKey));
   }
+  writeRoute("replace", state.detailsKey);
   if (state.page !== "films") return;
   renderTimeline();
   if (!state.detailsKey) scrollListingsIntoView();
@@ -2523,6 +2409,10 @@ for (const key of Object.keys(preferences)) {
   const input = $("#" + key);
   let value;
   try { value = localStorage.getItem("showtime." + key); } catch {}
+  if (!input) { // the layout is set beside the films it changes
+    if (["grid", "list"].includes(value)) preferences[key] = value;
+    continue;
+  }
   if (input.type === "checkbox") input.checked = preferences[key] = value === "true";
   else {
     if ([...input.options].some((o) => o.value === value)) preferences[key] = value;
@@ -2596,9 +2486,15 @@ function toggleSearch(open) {
 // Back and Forward return to the same view. Opening a film pushes an entry; closing it goes back.
 
 const initialRoute = parseRoute(location.hash);
-state.page = initialRoute.page;
+state.page = document.body.dataset.page = initialRoute.page;
 state.period = initialRoute.period ?? preferences.start;
 state.cinema = initialRoute.cinema ?? null;
+// An address's filters come before the ones this device remembers.
+if (initialRoute.day >= todayIso()) state.cinemaDay = initialRoute.day;
+if (initialRoute.show) favFilter = initialRoute.show;
+if (initialRoute.popular) state.popular = true;
+if (initialRoute.cinemas) state.cinemas = initialRoute.cinemas;
+const filtered = () => state.page === "films" && Boolean(state.popular || state.cinemas);
 state.q = initialRoute.q;
 $("#q").value = state.q;
 $("#clear-q").classList.toggle("hidden", !state.q);
@@ -2613,6 +2509,10 @@ function currentRoute(filmKey = state.detailsKey) {
     q: films ? state.q.trim() : "",
     film: filmKey ?? null,
     cinema: state.cinema,
+    popular: films && !state.q.trim() && state.popular,
+    cinemas: films && !state.q.trim() ? state.cinemas : null,
+    show: favFilter === "all" ? null : favFilter,
+    day: filmKey ? (state.timesPicked && filmKey === state.detailsKey ? state.timesDay : null) : state.cinemaDay,
   };
 }
 function writeRoute(mode, filmKey) {
@@ -2642,7 +2542,7 @@ function goPage(page, push = true) {
 }
 
 function applyRoute(route, swiped = false) {
-  if (route.page === "cinemas" && route.cinema && route.cinema !== state.cinema) Object.assign(state, { cinema: route.cinema, cinemaDay: null });
+  if (route.page === "cinemas" && route.cinema && route.cinema !== state.cinema) Object.assign(state, { cinema: route.cinema, cinemaDay: route.day ?? null });
   if (route.page !== state.page || (!route.q && state.q)) goPage(route.page, false);
   else if (route.page === "cinemas" && state.data) renderTimeline();
   if (route.page === "films" && state.data) {
@@ -2658,13 +2558,15 @@ function applyRoute(route, swiped = false) {
   }
   if (route.film) {
     const here = () => parseRoute(location.hash).film === route.film;
-    const go = () => here() && openDetails(route.film);
+    const go = () => here() && openDetails(route.film, route.day);
     if (state.detailsKey !== route.film && film(route.film)) swiped ? go() : showFilm(route.film, null, go);
   } else if ($("#details").open) {
     const leave = () => !parseRoute(location.hash).film && $("#details").open && (closingFromHistory = true);
     if (!swiped) hideFilm(leave);
     else if (leave()) $("#details").close();
   }
+  // Filters stay as they are on the way back, so the address follows them.
+  if (!route.film && (filtered() || route.popular || route.cinemas)) writeRoute("replace", null);
 }
 // A swipe back has already moved the page across: don't move it twice.
 window.addEventListener("popstate", (e) => applyRoute(parseRoute(location.hash), e.hasUAVisualTransition));
@@ -2707,7 +2609,6 @@ function setQuery(q, write = true) {
 document.addEventListener("click", (e) => {
   const t = e.target.closest("button, a");
   if (!t) {
-    if (!e.target.closest?.(".fv-menu")) closeMenus();
     // A click on the dialog itself is a click on its backdrop.
     if (e.target instanceof HTMLDialogElement) hideFilm();
     return;
@@ -2717,16 +2618,8 @@ document.addEventListener("click", (e) => {
     return $(pageId()).focus();
   }
   if (t.hasAttribute("data-dismiss")) return t.closest(".alert")?.dismiss?.();
-  if (!t.closest(".fv-menu")) closeMenus();
   if (t.dataset.cinemas) return openCinemas(t);
   if (t.hasAttribute("data-all-cinemas")) return setCinemas([]);
-  if (t.dataset.menu) {
-    const open = t.getAttribute("aria-expanded") !== "true";
-    closeMenus(t);
-    t.setAttribute("aria-expanded", String(open));
-    document.getElementById(t.dataset.menu).hidden = !open;
-    return;
-  }
   if (t.dataset.mark) {
     // Pressing Mark booked on a booked film takes the mark off again, like a toggle.
     const to = t.getAttribute("aria-pressed") === "true" ? "" : t.dataset.markTo;
@@ -2755,29 +2648,16 @@ document.addEventListener("click", (e) => {
     const { open: key, day } = t.dataset;
     return showFilm(key, t, () => {
       const wasOpen = $("#details").open;
-      if (day && state.detailsKey !== key) Object.assign(state, { detailsKey: key, screening: null, timesAccess: false });
-      if (day) state.timesDay = day; // from a cinema's day to the same day on the film's page
-      openDetails(key);
+      openDetails(key, day); // from a cinema's day to the same day on the film's page
       writeRoute(wasOpen ? "replace" : "push", key);
     });
   }
   if (t.dataset.explore) return explore(t.dataset.explore);
-  if (t.dataset.find) {
-    $("#q").value = t.dataset.find;
-    setQuery(t.dataset.find);
-    toggleSearch(true);
-    return explore("search");
-  }
-  if (t.dataset.jump) {
-    const heading = document.getElementById(t.dataset.jump);
-    if (!heading) return;
-    heading.closest("section").scrollIntoView({ block: "start" });
-    return heading.focus({ preventScroll: true });
-  }
   if (t.hasAttribute("data-close")) return hideFilm();
   if (t.dataset.cinemaPage) return pickCinema(t.dataset.cinemaPage);
   if (t.dataset.cinemaDay) {
     state.cinemaDay = t.dataset.cinemaDay;
+    writeRoute("replace", null);
     renderProgramme();
     return loadProgramme();
   }
@@ -2790,11 +2670,7 @@ document.addEventListener("click", (e) => {
     renderProgramme();
     return loadProgramme();
   }
-  if (t.dataset.view) {
-    $("#view").value = t.dataset.view;
-    savePreference("view", t.dataset.view);
-    return;
-  }
+  if (t.dataset.view) return savePreference("view", t.dataset.view);
   if (t.dataset.period) return selectPeriod(t.dataset.period);
   if (t.dataset.step) {
     const bar = $("#months");
@@ -2803,6 +2679,7 @@ document.addEventListener("click", (e) => {
   if (t.id === "popular") {
     state.popular = !state.popular;
     try { localStorage.setItem("showtime.popular", String(state.popular)); } catch {}
+    writeRoute("replace", null);
     renderFilter();
     renderTimeline();
     return scrollListingsIntoView();
@@ -2810,8 +2687,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.action === "retry") return load();
   if (t.dataset.timesDay || t.dataset.showtime) {
     if (t.getAttribute("aria-disabled") === "true") return;
-    if (t.dataset.timesDay) state.timesDay = t.dataset.timesDay;
-    if (t.dataset.showtime) state.screening = t.dataset.showtime;
+    if (t.dataset.timesDay) return pickDay(t.dataset.timesDay);
+    state.screening = t.dataset.showtime;
     return renderTimes(film(state.detailsKey));
   }
   if (t.dataset.action === "retry-times") {
@@ -2878,7 +2755,7 @@ $("#test-alert").addEventListener("click", async (e) => {
     toast(esc(err.message), "error", 5000);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Send test";
+    btn.textContent = "Send test alert";
   }
 });
 

@@ -32,7 +32,6 @@
   border-radius: var(--r-sm);
 }
 span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date { font-size: var(--fs-subhead); }
-.fv-ic-lg { width: 28px; height: 28px; }
 
 /* ---------- next showings: time chips that open ODEON's seat picker ---------- */
 .nx-host { min-width: 0; }
@@ -79,10 +78,12 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .rl-item .nx-host { margin-top: auto; } /* times line up along a row, whatever the title's length */
 .rl-item.is-new { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sale) 45%, transparent); }
 .rl-film {
-  display: flex; gap: 12px; align-items: center; width: 100%; min-height: 44px; padding: 0;
+  display: flex; gap: 12px; align-items: flex-start; width: 100%; min-height: 44px; padding: 0;
   border: 0; background: none; color: var(--text); text-align: left; cursor: pointer;
 }
 .rl-film .rl-thumb { width: 40px; }
+#rail .rl-film { padding-right: 0; } /* its chevron has a column of its own */
+.rl-film .go { flex: none; margin: 2px 0 0 auto; }
 .rl-tx { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rl-t {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
@@ -112,8 +113,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-meta { font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
 .fv-label { font-size: var(--fs-meta); line-height: 1.3; font-weight: 500; color: var(--text-2); margin: 0 0 10px; }
 .fv-lede { margin: 0; font-size: var(--fs-body); line-height: 1.55; color: var(--text-2); }
-.fv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
-.fv-head .fv-meta { margin: 8px 0 0; }
+.fv-head { max-width: 880px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
 .fv-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
 .fv-center { justify-content: center; }
 
@@ -138,6 +138,7 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-section { margin-top: 40px; }
 .fv-group { max-width: 880px; }
 .fv-sechead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+#fv-tl-h { margin-bottom: 8px; }
 .fv-group .fv-sechead { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 
 /* Timeline */
@@ -197,17 +198,10 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-cd-sale { color: var(--sale); }
 .fv-cd-track { color: var(--text-2); }
 
-/* Row menu: Mark booked and Clear, in a small panel under its button */
-.fv-menu { position: relative; flex: none; }
-.fv-more { color: var(--text-2); }
-.fv-more[aria-expanded="true"] { background: var(--hover); color: var(--text); }
-.fv-pop {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
-  display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: max-content;
-  padding: 8px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--overlay);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
-}
-.fv-pop[hidden] { display: none; }
+/* Mark booked, beside the star and the same size */
+.frow .btn-icon { flex: none; }
+.frow .btn-icon svg { width: 18px; height: 18px; }
+.frow .btn-icon[aria-pressed="true"] { border-color: transparent; background: var(--hover); color: var(--text); }
 
 /* Past: a collapsed group under the main list */
 .fv-archive > summary { list-style: none; cursor: pointer; padding-block: 6px 8px; min-height: 44px; align-items: center; }
@@ -220,14 +214,11 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
 .fv-archive[open] > summary::before { transform: rotate(45deg); }
 .fv-archive .fv-ghead { color: var(--text-2); }
 .fv-archive > summary:hover .fv-ghead { color: var(--text); }
-.fv-n { margin-left: 2px; font-size: var(--fs-meta); font-weight: 400; color: var(--text-2); }
 .fv-archive .fv-art { filter: saturate(.6); }
 .fv-none { margin-top: 32px; }
 
 /* Empty state */
 .fv-page .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 72px 24px; max-width: 520px; margin: 0 auto; }
-.fv-page .empty .ic { width: 64px; height: 64px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; color: var(--text-2); }
-.fv-page .empty .ic svg { fill: none; }
 .fv-suggest { width: 100%; margin-top: 28px; text-align: left; }
 
 /* ---------- phone ---------- */
@@ -244,10 +235,10 @@ span.rl-thumb .guide-date, span.fv-art .guide-date, span.fv-tl-art .guide-date {
   .fv-page .fv-timeline { margin: 0 -16px; padding: 0 28px; overflow-x: auto; height: calc(176px + var(--levels) * 96px); }
   .fv-page .tl-in { width: 880px; }
   .fv-cd { width: auto; font-size: var(--fs-meta); }
-  .fv-only-d, .fv-page .fv-only-d { display: none; }
   .fv-page .frow { gap: 12px; align-items: flex-start; }
-  .fv-page .frow > .star, .fv-page .frow > .fv-cd, .fv-page .frow > .fv-menu { margin-top: 2px; }
-  .fv-page .frow { gap: 8px; }
+  .fv-page .frow > .fv-cd { margin-top: 2px; }
+  .fv-page .frow > :is(.star, .btn-icon) { margin-top: -10px; }
+  .fv-page .frow { gap: 4px; }
   .fv-page .frow > .fv-art-btn { margin-right: 4px; }
   .fv-page .empty { padding: 32px 0; }
   .fv-page .fv-hero-tx { overflow-wrap: anywhere; }

@@ -29,6 +29,8 @@ test("routes ignore what they can't use", () => {
   assert.deepEqual(parseRoute("#settings?q=x"), { page: "settings", period: null, q: "", film: null });
   assert.equal(parseRoute("#film/%E0%A4%A").film, null);
   assert.equal(parseRoute("#films/upcoming/film/").film, null);
+  assert.deepEqual(parseRoute("#favourites?show=nothing&day=2027-01-09&sort=popular"), { page: "favourites", period: null, q: "", film: null });
+  assert.deepEqual(parseRoute("#films/now?sort=x&cinemas=,<b>&day=soon"), { page: "films", period: "now", q: "", film: null });
 });
 
 test("routes round-trip through the hash", () => {
@@ -44,10 +46,16 @@ test("routes round-trip through the hash", () => {
     { page: "cinemas", period: null, q: "", film: null, cinema: null },
     { page: "cinemas", period: null, q: "", film: null, cinema: "grand-chain" },
     { page: "cinemas", period: null, q: "", film: "x/y", cinema: "grand-chain" },
+    { page: "cinemas", period: null, q: "", film: null, cinema: "grand-chain", day: "2027-01-09" },
+    { page: "films", period: "now", q: "", film: null, popular: true, cinemas: ["odeon", "grand-chain"] },
+    { page: "films", period: "now", q: "", film: "x/y", day: "2027-01-09", popular: true },
+    { page: "favourites", period: null, q: "", film: null, show: "sale" },
   ];
   for (const route of routes) assert.deepEqual(parseRoute(formatRoute(route)), route);
   assert.equal(formatRoute({ page: "films" }), "");
   assert.equal(formatRoute({ page: "films", period: "upcoming", q: "dune" }), "#films?q=dune");
+  assert.equal(formatRoute({ page: "films", period: "now", popular: true, cinemas: ["odeon", "road"] }), "#films/now?sort=popular&cinemas=odeon,road");
+  assert.equal(formatRoute({ page: "settings", popular: true, cinemas: ["odeon"], show: "sale", day: "2027-01-09" }), "#settings", "each filter only where it applies");
 });
 
 test("a last showing needs a near date and later listings for other films", () => {
@@ -124,14 +132,12 @@ test("a film is filed under its first showing, else its UK date", () => {
   assert.equal(dueDate({ status: "following" }), null);
 });
 
-test("favourites fill the width, in at most two even rows", () => {
+test("favourites fill one row, as many as fit", () => {
   const wide = 80; // a 1360px page, in rem
   assert.deepEqual(favouriteGrid(4, wide), { columns: 4, shown: 4 });
   assert.deepEqual(favouriteGrid(5, wide), { columns: 5, shown: 5 });
-  assert.deepEqual(favouriteGrid(6, wide), { columns: 3, shown: 6 });
-  assert.deepEqual(favouriteGrid(8, wide), { columns: 4, shown: 8 });
-  assert.deepEqual(favouriteGrid(14, wide), { columns: 5, shown: 10 });
+  assert.deepEqual(favouriteGrid(6, wide), { columns: 5, shown: 5 });
   assert.equal(favouriteGrid(1, wide).columns, 3, "one card doesn't stretch across the page");
-  assert.deepEqual(favouriteGrid(7, 48), { columns: 3, shown: 6 });
-  assert.deepEqual(favouriteGrid(3, 10), { columns: 1, shown: 2 });
+  assert.deepEqual(favouriteGrid(7, 48), { columns: 3, shown: 3 });
+  assert.deepEqual(favouriteGrid(3, 10), { columns: 1, shown: 1 });
 });

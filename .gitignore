@@ -5,6 +5,7 @@ state.json
 *.json.bak
 src/ui/app.css
 .claude/skills/impeccable/
+.claude/skills/deslop-ui/
 .impeccable/review/
 settings.json
 tmdb-cache.json

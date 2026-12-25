@@ -29,8 +29,8 @@ selection for it. Screening dates ODEON added in the last 48 hours are marked as
 Films it has already seen are kept in `state.json`. The first check for a cinema
 records what is already listed and only alerts for starred films. It posts one
 confirmation naming upcoming releases already bookable. After that, a starred film gets
-one alert the first time it has screenings there. Other films alert only if **Also alert
-for every new film** is turned on in Settings; it is off by default. On Discord the alert shows the poster,
+one alert the first time it has screenings there. Other films alert only if **Alert me
+about every new film** is turned on in Settings; it is off by default. On Discord the alert shows the poster,
 rating and runtime, and the showtimes for the first three days, grouped by format,
 with each time linking to ODEON's seat picker.
 
@@ -65,7 +65,7 @@ own ⭐ Discord message when it first gets screenings. Starring a film that is
 already bookable offers a Book now link instead. Settings on the page turn on
 alerts for every other new film too, show opera and theatre events, hide
 Indian-language films (which needs `TMDB_API_KEY` for most titles), and send a
-sample alert. Picks are saved in `settings.json` beside `state.json`.
+test alert. Picks are saved in `settings.json` beside `state.json`.
 Expose the page only on a private network, for example behind a reverse proxy
 on Tailscale. Publish the container's port on 127.0.0.1 only, and set
 `ALLOWED_HOSTS` to the name the page is reached by, so a web page elsewhere can't
@@ -81,14 +81,16 @@ to open the cinema's booking page or download a calendar event. Upcoming
 release dates can also be saved as all-day reminders. Neither action books
 tickets.
 
-A starred film can be marked **Booked**, on its page or from the ⋯ menu on its
-Favourites row. Booked labels the film and skips its final-week message; the
+Once a starred film has tickets on sale you can mark it **Booked**, on its page or with the
+ticket button on its Favourites row. Booked labels the film and skips its final-week message; the
 star and every other alert stay. Marks are saved in `settings.json` with the
 watchlist. Starred films whose run ended a week or more ago move to a
 collapsed Past group on Favourites by themselves, and come back with a new run.
 
 The button at the top right switches between light and dark. Settings saves theme,
-motion, poster size, opening period and layout on this device. The owner's alert preferences and watchlist stay on the server. You can
+motion, poster size and opening period on this device, and Films remembers its grid or list
+layout. The cinema filter, Popular, the Favourites filter and the chosen day are in the page's
+address, so a reload or a shared link keeps them. The owner's alert preferences and watchlist stay on the server. You can
 download a JSON copy of your favourites from Settings.
 
 With a [TMDB](https://www.themoviedb.org/settings/api) key, the page also marks
@@ -165,8 +167,7 @@ Logos aren't included: they belong to the cinemas. A mistake in the file stops S
 to fix.
 
 Each cinema's own site is read every two hours, and again when you open one of its films if the
-times are over 15 minutes old. An outage keeps the last times for up to 24 hours,
-and Settings shows when each cinema was last read. Check a cinema's terms before
+times are over 15 minutes old. An outage keeps the last times for up to 24 hours. Check a cinema's terms before
 adding it.
 
 To see where a film is on in IMAX 70mm, list the cinemas that can project it under `imax`,
@@ -203,7 +204,7 @@ where you are. Without it, the Cinemas page is the list alone. Map data is
 With `TMDB_API_KEY` configured, type a title to filter the listings as usual.
 If nothing matches, the title is sent to TMDB when you pause typing, to find films
 no cinema lists yet. When something does match, press Enter or choose
-**Search TMDB** to look there too. Star one to follow it by TMDB ID. The server verifies
+**Search all films** to look there too. Star one to follow it by TMDB ID. The server verifies
 the film and saves it in `settings.json`. When an ODEON listing matches, it takes
 the place of the saved film. Unstarring it also removes the follow.
 
@@ -221,8 +222,8 @@ The web app also checks the [Film Distributors’ Association schedule](https://
 every 12 hours. UK and Ireland listings with matching titles and edition years
 or cinema dates appear on the relevant film. Other dated re-releases join
 **Re-releases**.
-An outage keeps the last schedule for up to 24 hours. Settings shows whether
-the schedule is current, cached or unavailable.
+An outage keeps the last schedule for up to 24 hours. Settings says so
+while the schedule isn't answering.
 
 Showtime looks re-releases up on TMDB by title, and by year for anniversary
 editions. A unique match gets its poster and can be starred. For the others, search
@@ -231,8 +232,8 @@ to choose the edition.
 For films followed through TMDB, Showtime checks UK theatrical and limited
 theatrical dates daily, up to four films per check. The first lookup establishes
 the baseline. A newly added UK date triggers a separate heads-up. A date
-replaced in the same check updates the guide silently. Turn off **Early UK date
-alerts** in Settings to keep the dates on the page without receiving those
+replaced in the same check updates the guide silently. Turn off **Alert me when a
+starred film gets a UK release date** in Settings to keep the dates on the page without receiving those
 messages. Muting these alerts also cancels any pending UK update. Only local
 screenings trigger the booking alert. Matching depends on ODEON's title and
 release year, so ambiguous remakes and unusual listing names can still be missed.

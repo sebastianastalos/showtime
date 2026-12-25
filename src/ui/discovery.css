@@ -5,15 +5,10 @@
   border: 0; padding: 0; background: none; color: var(--text); font: inherit; font-weight: 500; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3);
 }
-.hz-meta { font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
 .hz-note { margin: 0 0 16px; max-width: 72ch; font-size: var(--fs-meta); line-height: 1.5; color: var(--text-2); }
 .hz-empty { margin: 0; padding: 24px 0; font-size: var(--fs-ui); color: var(--text-2); }
 .hz-status { display: flex; align-items: center; gap: 12px; margin: 24px 0 0; font-size: var(--fs-ui); color: var(--text-2); }
-.hz-prompt {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  margin-top: 24px; padding: 16px 20px; border-radius: var(--r-lg); background: var(--raised); font-size: var(--fs-ui);
-}
+.hz-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 32px; font-size: var(--fs-ui); }
 .hz-prompt p { margin: 0; color: var(--text-2); }
 .hz-sec { margin-top: 40px; scroll-margin-top: calc(var(--sticky-top, 0px) + 16px); }
-.hz-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 24px; }
-.hz-h2 { margin: 0; font-size: var(--fs-section); line-height: 1.27; font-weight: 600; letter-spacing: -.018em; }
+.hz-h2 { margin: 0 0 20px; font-size: var(--fs-section); line-height: 1.27; font-weight: 600; letter-spacing: -.018em; }

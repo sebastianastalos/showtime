@@ -70,10 +70,14 @@ export function calendarEvent(film, showing, cinema) {
 
 // ---------- page addresses ----------
 // The hash keeps the view: "#favourites", "#films/2027-01", "#films?q=dune", "#favourites/film/<key>",
-// "#cinemas/<cinema id>".
+// "#cinemas/<cinema id>". Filters follow as a query: "#films/now?sort=popular&cinemas=odeon,road",
+// "#favourites?show=sale", and "?day=2027-01-09" on a cinema or a film.
 // A film key is one encoded segment, so it may hold any character.
 export const PAGES = ["films", "cinemas", "imax", "favourites", "settings"];
 const PERIOD = /^(now|upcoming|rereleases|\d{4}-(0[1-9]|1[0-2]))$/;
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/;
+const SHOW = /^(sale|now|await|track)$/;
+const CINEMA = /^[a-z0-9-]+$/;
 
 export function parseRoute(hash) {
   const raw = String(hash ?? "").replace(/^#/, "");
@@ -88,7 +92,7 @@ export function parseRoute(hash) {
     route.period = "upcoming";
   }
   if (route.page === "films" && PERIOD.test(parts[0] ?? "")) route.period = parts.shift();
-  if (route.page === "cinemas") route.cinema = parts[0] && parts[0] !== "film" && /^[a-z0-9-]+$/.test(parts[0]) ? parts.shift() : null;
+  if (route.page === "cinemas") route.cinema = parts[0] && parts[0] !== "film" && CINEMA.test(parts[0]) ? parts.shift() : null;
   if (parts[0] === "film" && parts[1]) {
     try {
       route.film = decodeURIComponent(parts[1]);
@@ -97,14 +101,32 @@ export function parseRoute(hash) {
     }
   }
   if (route.page !== "films") route.q = "";
+  // Filters are only there when the address names them.
+  const day = params.get("day") ?? "";
+  if ((route.film || route.page === "cinemas") && DAY.test(day)) route.day = day;
+  const show = params.get("show") ?? "";
+  if (route.page === "favourites" && SHOW.test(show)) route.show = show;
+  if (route.page === "films") {
+    if (params.get("sort") === "popular") route.popular = true;
+    const cinemas = (params.get("cinemas") ?? "").split(",").filter((id) => CINEMA.test(id));
+    if (cinemas.length) route.cinemas = cinemas;
+  }
   return route;
 }
 
-export function formatRoute({ page = "films", period = null, q = "", film = null, cinema = null } = {}) {
+export function formatRoute({ page = "films", period = null, q = "", film = null, cinema = null, day = null, show = null, popular = false, cinemas = null } = {}) {
   const parts = page === "films" ? (period && !q && PERIOD.test(period) ? ["films", period] : []) : [page];
   if (page === "cinemas" && cinema) parts.push(cinema);
   if (film) parts.push("film", encodeURIComponent(film));
-  const query = page === "films" && q ? "?" + new URLSearchParams({ q }).toString() : "";
+  const films = page === "films";
+  const params = new URLSearchParams({
+    ...(films && q && { q }),
+    ...(films && popular && { sort: "popular" }),
+    ...(films && cinemas?.length && { cinemas: cinemas.join(",") }),
+    ...(page === "favourites" && show && { show }),
+    ...((film || page === "cinemas") && day && { day }),
+  }).toString().replaceAll("%2C", ",");
+  const query = params && "?" + params;
   const path = parts.join("/") || (query ? "films" : "");
   return path || query ? "#" + path + query : "";
 }
@@ -198,13 +220,11 @@ export function nextShowings(days, now = Date.now(), limit = 3) {
 }
 
 /**
- * How the favourites on Films fill the width: as many columns as fit, and at most two
- * rows, split evenly. Sizes are in rem, so larger text gets fewer, wider cards.
+ * How the favourites on Films fill the width: one row of as many cards as fit, so the
+ * listings stay in view. Sizes are in rem, so larger text gets fewer, wider cards.
  */
-export function favouriteGrid(count, width, { min = 15.25, roomy = 21, gap = 0.75, rows = 2 } = {}) {
+export function favouriteGrid(count, width, { min = 15.25, roomy = 21, gap = 0.75 } = {}) {
   const fitting = (card) => Math.max(1, Math.floor((width + gap) / (card + gap)));
-  const most = fitting(min);
-  const wanted = count <= most ? count : Math.ceil(count / rows);
-  const columns = Math.min(most, Math.max(wanted, fitting(roomy)));
-  return { columns, shown: Math.min(count, columns * rows) };
+  const columns = Math.min(fitting(min), Math.max(count, fitting(roomy)));
+  return { columns, shown: Math.min(count, columns) };
 }

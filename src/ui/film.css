@@ -89,7 +89,6 @@
 /* 80px: the row the Back button takes. */
 #details .has-scene .fd-grid { margin-top: calc(var(--scene) * .5 - 80px); }
 #details .has-scene .fd-head { padding-top: calc(var(--scene) * .14); }
-#details .has-scene :is(.fd-kick, .fd-where) { color: var(--text); }
 #details .has-scene .fd-back { margin-left: 0; background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--text); }
 #details .has-scene .fd-back:hover { background: var(--bg); }
 @media (min-width: 1921px) {
@@ -161,9 +160,6 @@
 }
 #details .fd-art-none span { font-size: var(--fs-meta); font-weight: 500; color: var(--text-2); }
 #details .fd-art-none b { font-size: var(--fs-subhead); font-weight: 600; line-height: 1.25; letter-spacing: -.01em; color: var(--text-2); text-wrap: balance; }
-/* Speculative: nothing is announced, so the art sits greyed in a dashed frame. */
-#details .fd-spec { border: 1px dashed var(--line-3); border-radius: 10px; padding: 4px; }
-#details .fd-spec .fd-art { filter: grayscale(1) contrast(.9) brightness(.82); box-shadow: none; border-radius: var(--r-sm); }
 
 /* trailer card */
 #details .fd-trailer { display: flex; flex-direction: column; gap: 8px; color: var(--text); text-decoration: none; border-radius: var(--r-md); }
@@ -198,7 +194,6 @@
 /* ---------- header ---------- */
 #details .fd-head { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 #details .fd-head > p { margin: 0; }
-#details .fd-where, #details .fd-kick { font-size: var(--fs-meta); font-weight: 500; color: var(--text-2); }
 #details .fd-title {
   margin: 0;
   font-size: var(--fs-display);
@@ -208,19 +203,16 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-#details .fd-year { font-weight: 400; color: var(--text-2); }
 #details .fd-meta { margin: 0; font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
 #details .fd-meta.fd-big { font-size: var(--fs-ui); }
-#details .fd-meta a, #details .fd-panel-p a, #details .fd-facts a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
-#details .fd-meta a:hover, #details .fd-panel-p a:hover, #details .fd-facts a:hover { text-decoration-color: var(--text); }
+#details .fd-facts a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
+#details .fd-facts a:hover { text-decoration-color: var(--text); }
 :is(#details, #imax-page) .fd-label { margin: 0; font-size: var(--fs-meta); line-height: 1.3; font-weight: 500; color: var(--text-2); }
 #details .fd-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 #details .fd-status .st { font-size: var(--fs-ui); }
 #details .fd-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-/* Booked: a quieter second row under the main actions */
-#details .fd-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
-#details .fd-actions .fd-marks .btn { flex: none; }
-#details .fd-star-on { width: 16px; height: 16px; fill: currentColor; flex: none; }
+/* What a star will do, under it */
+#details .fd-note { flex-basis: 100%; margin: 0; font-size: var(--fs-ui); color: var(--text-2); }
 
 /* ---------- scores ---------- */
 #details .fd-scores { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 24px; margin: 2px 0 0; padding: 0; list-style: none; }
@@ -250,24 +242,10 @@
 #details .fd-facts dt { margin: 0 0 3px; font-size: var(--fs-meta); color: var(--text-2); }
 #details .fd-facts dd { margin: 0; font-size: var(--fs-ui); color: var(--text); }
 
-/* ---------- sections and panels ---------- */
+/* ---------- sections ---------- */
 #details .fd-section { display: flex; flex-direction: column; gap: 16px; }
 #details .fd-section + .fd-about, #details .fd-about + .fd-section { padding-top: 28px; border-top: 1px solid var(--line); }
 #details .fd-h2 { margin: 0; font-size: var(--fs-section); line-height: 1.27; font-weight: 600; letter-spacing: -.018em; }
-#details .fd-panel { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 24px; border-radius: var(--r-lg); background: var(--raised); }
-#details .fd-panel-p { max-width: 620px; margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text-2); }
-#details .fd-alert-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  align-self: stretch;
-  margin: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-ui);
-  font-weight: 500;
-}
-#details .fd-panel .fd-calendar { align-self: start; }
 
 /* ---------- showtimes ---------- */
 #details #d-times { display: flex; flex-direction: column; gap: 16px; }
@@ -277,7 +255,7 @@
   display: flex;
   gap: 4px;
   margin: 0 -14px;
-  padding: 2px 10px;
+  padding: 2px 14px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -338,7 +316,7 @@
 :is(#details .fd-imax, #imax-page) .nx-time { align-items: center; }
 :is(#details .fd-imax, #imax-page) .fd-chip { align-self: flex-start; }
 #details .fd-fmt-h { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 22px; }
-#details .fd-f { font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text); }
+#details .fd-f { font-size: var(--fs-ui); font-weight: 600; color: var(--text); }
 #details .fd-mark { width: auto; flex: none; fill: currentColor; color: var(--text); }
 #details .fd-times {
   display: grid;
@@ -369,8 +347,8 @@
 #details .fd-e { font-size: var(--fs-meta); color: var(--text-2); }
 #details .fd-a { font-size: var(--fs-meta); color: var(--text-2); }
 #details .fd-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-#details .fd-tags span { padding: 1px 5px; border: 1px solid var(--line-2); border-radius: var(--r-xs); font-size: var(--fs-micro); font-weight: 500; color: var(--text-2); }
-#details .fd-time.low .fd-a, #details .fd-few { color: var(--warn); }
+#details .fd-tags span { padding: 1px 5px; border: 1px solid var(--line-2); border-radius: var(--r-xs); font-size: var(--fs-meta); color: var(--text-2); }
+#details .fd-time.low .fd-a { color: var(--warn); }
 #details .fd-time.out { border-style: dashed; cursor: default; }
 #details .fd-time.out .fd-s { color: var(--text-3); text-decoration: line-through; }
 #details .fd-time.out .fd-a { color: var(--text-3); }
@@ -394,7 +372,7 @@
   border-radius: var(--r-lg);
   background: var(--raised);
 }
-#details .fd-bk-tx { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+#details .fd-bk-tx { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 2.875rem; } /* room for both lines, so a pick doesn't resize the bar */
 #details .fd-bk-t { font-size: var(--fs-body); font-weight: 600; }
 #details .fd-bk-s { font-size: var(--fs-meta); color: var(--text-2); }
 #details .fd-bk-cta { display: flex; gap: 10px; }
@@ -453,12 +431,12 @@
   #details .fd-head { gap: 8px; align-self: center; }
   #details .fd-title { font-size: var(--fs-title); line-height: 1.12; }
   #details .fd-status { gap: 4px 10px; }
+  #details .fd-status .st { white-space: normal; } /* large text on a small phone */
   #details .fd-main { gap: 24px; margin-top: 24px; }
   #details .fd-actions { margin-top: 18px; }
   #details .fd-actions .btn { flex: 1 1 auto; min-height: 44px; }
   #details .fd-facts { flex-basis: 100%; }
-  #details .fd-panel { padding: 20px; }
-  #details .fd-days { margin: 0 -16px; padding: 2px 12px; }
+  #details .fd-days { margin: 0 -16px; padding: 2px 16px; }
   #details .fd-times, #details .fd-times-sk { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 8px; }
   :is(#details, #imax-page) .fd-cin { grid-template-columns: minmax(0, 1fr); }
   :is(#details, #imax-page) .fd-cin-h { flex-flow: row wrap; align-items: center; gap: 8px 14px; padding-top: 0; }

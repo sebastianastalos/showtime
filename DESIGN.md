@@ -28,7 +28,8 @@ button for the next action, such as booking a selected screening.
 
 Use the self-hosted Instrument Sans variable font with tabular numerals.
 Use regular for body text, medium for interactive labels and card titles,
-and semibold for headings. Keep labels legible down to phone widths.
+and semibold for headings. Keep labels legible down to phone widths. Never set text in
+capitals, and never change its weight on hover or selection.
 
 Sizes are rem tokens on `html { font-size: 100% }`, so a larger browser text
 setting scales the whole page. Check layouts at 200% text. Don't add sizes
@@ -43,7 +44,7 @@ outside the scale.
 | `--fs-body` | .9375rem | Body copy, card titles |
 | `--fs-ui` | .875rem | Controls |
 | `--fs-meta` | .8125rem | Metadata and status |
-| `--fs-micro` | .71875rem | Capitals only: tags, format names, bottom navigation |
+| `--fs-micro` | .71875rem | Bottom navigation and the "/" key only |
 
 The default is charcoal. Settings also offers black, light and system
 themes. Use the semantic variables in `src/ui/input.css` so text, surfaces
@@ -69,9 +70,10 @@ Feature stylesheets lay these out but don't restyle them.
 | --- | --- |
 | `.btn` | Outlined button. Add `.btn-p` for the one filled next action, `.btn-g` for a quiet link-like button, `.btn-sm` for row actions and `.btn-icon` for icon-only buttons. Use `aria-disabled` for actions that can't happen yet. |
 | `.star` | Star toggle with a stable "Star <title>" label and `aria-pressed`. On artwork, add `.star-over` for a dark disc. It is always visible as an outline. |
-| `.seg` | Segmented control. The selected button gets a fill plus a hairline ring. Counts sit in `.n`. Add `.seg-icon` for icon-only controls. Layout toggles read grid, then list. |
+| `.seg` | Segmented control. The selected button gets a fill plus a hairline ring. Add `.seg-icon` for icon-only controls. Layout toggles read grid, then list. |
 | `.st`, `.st-now`, `.st-sale`, `.st-await`, `.st-track` | Booking status: a dot or ring with text. |
-| `.tag-new` | The one "new" tag, in small capitals on a blue tint. |
+| `.tag-new` | The one "New" tag, on a blue tint. |
+| `.open-row`, `.opens` | A row that opens its film wherever you click it. `.open-row` goes on the row and `.opens` on its title button, which stretches over the row and ends in a chevron. Other controls in the row stay on top. |
 | `.tag-last` | Amber "Last showing Tue" when a film's final local showing is today or tomorrow and the cinema lists later dates for other films. |
 | `.tag-mark` | "Booked", the owner's own mark: neutral outline with a tick, so it never reads as a booking state. |
 | `.seat-meter` | How full a showing is. It turns amber under `.few` or `.low`. |
@@ -91,9 +93,10 @@ navigation. On phones only the filter row stays pinned under the header; the
 modes scroll away. On short landscape screens only the header stays sticky. A film
 opens in a full-screen dialog with its own Back control and booking bar.
 
-The address holds the page, the Films period or search and an open film,
-for example `#films/upcoming`, `#films/2027-01`, `#films?q=dune` and
-`#favourites/film/<key>`. The IMAX 70mm page is `#imax`, and its menu entry shows only when
+The address holds the page, the Films period or search, any filters and an open film,
+for example `#films/upcoming`, `#films/2027-01`, `#films?q=dune`,
+`#films/now?sort=popular&cinemas=odeon` and `#favourites/film/<key>`. Favourites keeps its
+filter in `show`, and the Cinemas page and a film keep the chosen day in `day`. The IMAX 70mm page is `#imax`, and its menu entry shows only when
 IMAX cinemas are configured. Reload, Back and Forward restore the view. Closing
 a film goes back. Changing period or filter replaces the entry rather than
 adding one.
@@ -105,18 +108,17 @@ use a minimum 178px poster width, 22px between columns and 40px between
 rows. Phones keep two columns. Use a 2:3 poster area, a typeset fallback
 and a two-line title.
 
-Showing now, Upcoming and Re-releases are the primary modes: one framed switch
-with counts, the current one filled like a primary button. That is the bar's only
+Showing now, Upcoming and Re-releases are the primary modes: one switch,
+the current one filled like a primary button. That is the bar's only
 solid fill, and there is no underline. A film is in one of them only: anything showing stays in Showing now,
 and after that old films go to Re-releases, on sale first, then those still to come. Under Upcoming, a quieter row of months narrows the list, each with the resting fill
-Popular has. Month
-counts are subsets of Upcoming, and a month uses the same words as its heading.
+Popular has. A month uses the same words as its heading.
 Popular is an on/off button beside the layout toggle. It
 re-orders the list being browsed by TMDB's daily popularity score, as one list
 under one heading; films without a score come last. It never adds a second row
 of the same posters. Months, Popular
 and `.seg` share one selected look: a fill plus a hairline ring. Search spans
-every mode.
+every mode and cinema, so the whole filter bar goes while searching.
 Horizontal strips fade at whichever edge has more to scroll.
 
 A poster card says three things under the poster: the title, the scores, and one line for
@@ -144,16 +146,15 @@ When no local title matches a search, TMDB is searched once typing pauses.
 
 ## Favourites and booking state
 
-Favourites on Films are a compact grid: as many cards as fit the width, in at
-most two even rows, and "See all" gives the total when some are left out. Phones
-keep one row to swipe. Films that are showing lead, each with its next two or three times and seat meters, so one
+Favourites on Films are one row: as many cards as fit the width, and "See all"
+gives the total when some are left out. Phones swipe the row. Films that are showing lead, each with its next two or three times and seat meters, so one
 tap opens the cinema's booking page. The full page has booking filters (empty ones
-hidden), a highlight for newly available tickets, a ten-week timeline and
-grouped rows. Use colour, shape and text together.
+hidden, and none for a single state), a highlight for newly available tickets, a ten-week
+timeline once there are two dates to compare, and grouped rows. Use colour, shape and text together.
 
-Starred films can be marked Booked: on the film page under the main actions,
-and in each Favourites row's More menu (⋯). "Mark booked" is a `.btn-sm`
-toggle with `aria-pressed`, followed by Clear once it is set. Every change
+Starred films with tickets on sale can be marked Booked: with a button beside Starred on the
+film page, and a ticket icon beside the star in each Favourites row. Both are toggles with
+`aria-pressed`, so pressing again removes the mark. Every change
 offers Undo in a toast, like unstarring. Booked adds a `.tag-mark` wherever
 the film appears. A starred film whose run here ended a week or more ago
 moves out of the strip and the main list into a collapsed Past group, without
@@ -186,7 +187,7 @@ in text: one name, two names ("ODEON, Road"), or "ODEON + 2 more". Name only
 cinemas selling it. Status and dates cover every chosen cinema.
 
 Logos appear where cinemas are compared: the film page's showtimes, the cinema
-filter, Settings and the Cinemas page. Never on cards, where they would fight the
+filter and the Cinemas page. Never on cards, where they would fight the
 posters. Each keeps its own colours on a small tile of its own background, so navy,
 black and white marks all read in every theme (`.cin-logo`, with colours and shapes
 from `/cinemas.css`). The marks are sized to equal area and the tiles to equal height.
@@ -221,6 +222,15 @@ for a film on elsewhere.
 
 Films with only a UK date sit last in their month under "Not at your cinemas yet".
 A UK date alone never counts as availability.
+
+## Words and settings
+
+- Cut a sentence before rewriting it. Don't explain what a control already shows, repeat a fact
+  that is on screen, or count things nobody needs counted.
+- A page has one title and nothing above it. Say when listings were last checked in the header only.
+- Settings gives each control one label. An explanation goes in its tooltip.
+- Settings reports problems at the top, and nothing when all is well.
+- Name things as a visitor would: "Search all films", not "Search TMDB".
 
 ## Interaction and maintenance
 

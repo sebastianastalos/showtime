@@ -24,7 +24,7 @@
     <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
-    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+    <symbol id="i-ticket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
@@ -60,12 +60,12 @@
   <header id="searchbar">
     <div class="wrap masthead">
       <button class="wordmark" data-page="films"><img src="/logo.png" alt="" width="28" height="28">Showtime</button>
-      <button class="cinema-btn wide" id="cinema-btn" data-page="settings" title="Cinema settings"><span id="cinema" class="truncate"></span></button>
+      <span class="cinema-name wide truncate" id="cinema" hidden></span>
       <nav class="site-nav" aria-label="Primary">
         <button data-page="films" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v5m8-5v5"/></svg>Films</button>
         <button data-page="cinemas" id="nav-cinemas" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.900 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg>Cinemas</button>
         <button data-page="imax" id="nav-imax" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4.500c6 1.600 12 1.600 18 0v12c-6-1.600-12-1.600-18 0zM9 20.500h6"/></svg>IMAX 70mm</button>
-        <button data-page="favourites"><svg aria-hidden="true"><use href="#i-star"/></svg>Favourites <span id="fav-count"></span></button>
+        <button data-page="favourites"><svg aria-hidden="true"><use href="#i-star"/></svg>Favourites</button>
         <button data-page="settings" class="narrow"><svg aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
       </nav>
       <button class="narrow icon-control" id="toggle-search" aria-controls="search-box" aria-label="Search films" aria-expanded="false"><svg class="size-5" aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -91,7 +91,6 @@
     <aside id="rail" data-zone="rail" tabindex="-1" aria-labelledby="starred-h" hidden>
       <div class="strip-head">
         <h2 id="starred-h">Favourites</h2>
-        <span id="starred-count"></span>
         <span id="starred-news" class="tag-new" hidden></span>
         <button id="starred-all" data-page="favourites">See all</button>
       </div>
@@ -122,11 +121,19 @@
     </div>
     <div id="listings" data-zone="timeline" tabindex="-1" class="outline-none">
       <div id="timeline" aria-busy="true">
-        <div class="space-y-3 pt-2" aria-hidden="true">
-          <div class="skeleton h-8 w-full rounded-sm"></div>
-          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-2/3"></div><div class="skeleton h-3 w-1/3"></div></div></div>
-          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-1/2"></div><div class="skeleton h-3 w-1/4"></div></div></div>
-          <div class="flex items-center gap-3"><div class="skeleton h-[60px] w-10 rounded-sm"></div><div class="flex-1 space-y-2"><div class="skeleton h-4 w-3/5"></div><div class="skeleton h-3 w-1/3"></div></div></div>
+        <div class="catalogue film-sk" aria-hidden="true">
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
+          <div><span class="skeleton"></span><span class="skeleton"></span></div>
         </div>
       </div>
     </div>
@@ -154,54 +161,48 @@
 
   <section id="imax-page" class="wrap" data-zone="imax" tabindex="-1" aria-labelledby="ix-h" hidden>
     <h1 id="ix-h" class="page-title">IMAX 70mm</h1>
-    <p class="ix-note">What’s on at cinemas that can project IMAX on film. Not every showing is on film, so check when you book.</p>
+    <p class="ix-note">Not every showing is on film. Check before you book.</p>
     <div id="ix-films"></div>
   </section>
 
   <section id="settings" class="wrap" tabindex="-1" aria-labelledby="s-title" hidden>
     <h1 id="s-title">Settings</h1>
-    <h2>Cinemas</h2>
-    <div id="s-cinema"></div>
-    <p class="hint" id="s-cinema-hint"></p>
-    <h2 id="s-listings-h">Alerts and listings</h2>
-    <p class="scope" id="s-listings-scope">Saved on your server, so every device shares them.</p>
-    <div class="settings-block">
-      <label data-owner><span>Also alert for every new film<small>Off by default: only starred films get their own Discord alerts. Turn on to hear about every new release too.</small></span>
-        <input id="s-alertAll" type="checkbox" class="toggle"></label>
-      <label id="uk-alert-setting" hidden><span>Early UK date alerts<small>Hear when a starred film gets a UK cinema date, ahead of local ticket sales.</small></span>
-        <input id="s-ukAlerts" type="checkbox" class="toggle"></label>
-      <label><span>Show events<small>Opera, ballet, theatre and exhibition broadcasts. Search always finds them.</small></span>
-        <input id="s-showEvents" type="checkbox" class="toggle"></label>
-      <label><span>Show Indian-language films<small>Hindi (Bollywood), Telugu, Tamil, Malayalam and more. Search and your stars still show them.</small></span>
-        <input id="s-showIndian" type="checkbox" class="toggle"></label>
-      <div data-owner><span>Discord<small>Check that alerts arrive in your channel.</small></span>
-        <button id="test-alert" type="button" class="btn shrink-0">Send test</button></div>
+    <dl id="s-status" hidden></dl>
+    <div class="settings-grid">
+      <section aria-labelledby="s-listings-h">
+        <h2 id="s-listings-h">Alerts and listings</h2>
+        <div class="settings-block">
+          <label data-owner title="Starred films always send an alert.">Alert me about every new film<input id="s-alertAll" type="checkbox" class="toggle"></label>
+          <label id="uk-alert-setting" hidden>Alert me when a starred film gets a UK release date<input id="s-ukAlerts" type="checkbox" class="toggle"></label>
+          <label title="Search always finds them.">Show opera, ballet, theatre and exhibitions<input id="s-showEvents" type="checkbox" class="toggle"></label>
+          <label title="Hindi, Telugu, Tamil, Malayalam and more. Search and your favourites always show them.">Show Indian-language films<input id="s-showIndian" type="checkbox" class="toggle"></label>
+          <div data-owner>Discord alerts<button id="test-alert" type="button" class="btn">Send test alert</button></div>
+        </div>
+      </section>
+      <section aria-labelledby="s-device-h">
+        <h2 id="s-device-h">This device</h2>
+        <div class="settings-block">
+          <label>Theme<select id="theme" class="select"><option value="dark">Dark</option><option value="black">Black (OLED)</option><option value="light">Light</option><option value="system">Match system</option></select></label>
+          <label>Poster size<select id="density" class="select"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
+          <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option><option value="rereleases">Re-releases</option></select></label>
+          <label>Reduce motion<input id="reduce" type="checkbox" class="toggle"></label>
+          <div>A copy of your favourites<button id="export" type="button" class="btn">Download</button></div>
+        </div>
+      </section>
+      <section id="s-login" aria-labelledby="s-login-h" hidden>
+        <h2 id="s-login-h" tabindex="-1">Sign in</h2>
+        <form id="sign-in" hidden>
+          <p>You’re a guest. Your stars stay in this browser and don’t send alerts.</p>
+          <input type="text" name="username" value="owner" autocomplete="username" hidden>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required aria-describedby="sign-in-error">
+          <button type="submit" class="btn">Sign in</button>
+          <p id="sign-in-error" role="alert"></p>
+        </form>
+        <button id="sign-out" type="button" class="btn" data-owner>Sign out</button>
+      </section>
     </div>
-    <h2>This device</h2>
-    <p class="scope">Saved in this browser only.</p>
-    <div class="settings-block">
-      <label>Theme<select id="theme" class="select"><option value="dark">Dark</option><option value="black">Black (OLED)</option><option value="light">Light</option><option value="system">Match system</option></select></label>
-      <label>Poster size<select id="density" class="select"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
-      <label>Reduce motion<input id="reduce" type="checkbox" class="toggle"></label>
-      <label>Open on<select id="start" class="select"><option value="upcoming">Upcoming</option><option value="now">Showing now</option><option value="rereleases">Re-releases</option></select></label>
-      <label>Film layout<select id="view" class="select"><option value="grid">Poster grid</option><option value="list">Compact list</option></select></label>
-    </div>
-    <div id="s-login" hidden>
-      <h2 id="s-login-h" tabindex="-1">Sign in</h2>
-      <p class="scope" id="s-login-scope"></p>
-      <form id="sign-in" hidden>
-        <input type="text" name="username" value="owner" autocomplete="username" hidden>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required aria-describedby="sign-in-error">
-        <button type="submit" class="btn">Sign in</button>
-        <p id="sign-in-error" role="alert"></p>
-      </form>
-      <button id="sign-out" type="button" class="btn" data-owner>Sign out</button>
-    </div>
-    <h2>Data and checks</h2>
-    <dl id="s-status" class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"></dl>
-    <button id="export" type="button" class="btn my-5">Export favourites</button>
-    <p class="hint">Film search, UK dates, anniversaries, re-release years and some posters come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    <p class="hint">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
   </section>
   </main>
   <!-- Screen readers hear toasts here; the popover below shows them. -->

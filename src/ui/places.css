@@ -7,7 +7,7 @@
   --m-land:#171b20; --m-built:#20262c; --m-wood:#1a2923; --m-park:#1d3229; --m-water:#24455e; --m-rail:#323b43;
   --m-secondary:#2c343c; --m-primary:#38424c; --m-trunk:#46525e; --m-motorway:#667585; --m-case:#14181c;
   --m-label:#c3ccd4; --m-label-2:#93a0ac; --m-halo:#14181c; --m-shield:#2b343d;
-  position: relative; height: 340px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-lg);
+  position: relative; height: 260px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-lg);
   background: var(--m-land); user-select: none; cursor: grab; touch-action: pan-y;
 }
 :root.black .map { --m-land:#050607; --m-built:#111417; --m-wood:#0d1a15; --m-park:#10231b; --m-water:#17344a; --m-case:#000; --m-halo:#000; }
@@ -44,9 +44,9 @@
 .map .badge.on { border-color: var(--focus); }
 
 /* ---------- the cinemas ---------- */
-.cp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.cp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .cp-pick {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px;
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 100%; min-height: 56px; padding: 6px 10px;
   border-radius: var(--r-lg); background: var(--raised); color: var(--text); text-align: left; transition: background var(--fast) var(--ease);
 }
 .cp-pick:hover { background: var(--hover); }
@@ -56,7 +56,7 @@
 .cp-pick small { margin-top: 1px; font-size: var(--fs-meta); color: var(--text-2); }
 
 /* ---------- one cinema's programme ---------- */
-.cp-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin: 36px 0 14px; }
+.cp-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin: 28px 0 12px; }
 .cp-title h2 { font-size: var(--fs-section); font-weight: 600; letter-spacing: -.018em; line-height: 1.27; }
 .cp-links { display: flex; gap: 18px; font-size: var(--fs-ui); color: var(--text-2); }
 .cp-links a { display: inline-flex; align-items: center; gap: 4px; }
@@ -79,7 +79,7 @@
 
 @media (width <= 760px) {
   #cinemas-page { padding-top: 20px; }
-  .map { height: 240px; }
+  .map { height: 220px; }
   .cp-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cp-pick { gap: 10px; padding: 8px 10px; }
   .cp-title { margin-top: 28px; }
@@ -92,7 +92,7 @@
 /* ---------- IMAX 70mm ---------- */
 /* A film to a row: who and what on the left, the cinemas' days beside it. */
 #imax-page { padding-top: 32px; outline: none; }
-.ix-note { max-width: 60ch; margin: 8px 0 12px; font-size: var(--fs-ui); color: var(--text-2); }
+.ix-note { margin: 8px 0 12px; font-size: var(--fs-ui); color: var(--text-2); }
 #ix-films ul { margin: 0; padding: 0; list-style: none; }
 .ix-film { display: grid; grid-template: auto 1fr / 120px minmax(0, 15rem) minmax(0, 1fr); gap: 0 24px; align-items: start; padding: 28px 0; }
 .ix-film + .ix-film { border-top: 1px solid var(--line); }
