@@ -1,6 +1,7 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, searchStage, sortFilms, withAvailability } from "./booking.js";
+import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, searchStage, sortFilms, withAvailability } from "./booking.js";
+import { businessDate, londonDate, recentSince } from "./dates.js";
 import { asGuest, readGuest, withMark, withStar, writeGuest } from "./guest.js";
 import { morph, onScreen, popcorn, swell } from "./motion.js";
 
@@ -73,11 +74,10 @@ function whereLine(f) {
 
 // ---------- dates and text ----------
 
-const pad = (n) => String(n).padStart(2, "0");
-const todayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+// Release dates are compared with today's date in London, and screening dates with the
+// cinema's business date, which is still yesterday's until 6am.
+const todayIso = () => londonDate();
+const thisMonth = () => todayIso().slice(0, 7);
 const parseDay = (iso) => {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -85,8 +85,8 @@ const parseDay = (iso) => {
 const fmt = (iso, opts) => parseDay(iso).toLocaleDateString("en-GB", opts);
 // One date style everywhere: "Fri 9 Jan", with the year only when it isn't obvious.
 const needsYear = (iso) => {
-  const d = parseDay(iso);
-  return d.getFullYear() !== new Date().getFullYear() && Math.abs(d - parseDay(todayIso())) > 182 * 86_400_000;
+  const today = todayIso();
+  return iso.slice(0, 4) !== today.slice(0, 4) && Math.abs(parseDay(iso) - parseDay(today)) > 182 * 86_400_000;
 };
 const shortDay = (iso) => [fmt(iso, { weekday: "short" }), fmt(iso, { day: "numeric", month: "short" }), needsYear(iso) && parseDay(iso).getFullYear()].filter(Boolean).join(" ");
 const longDay = (iso) => fmt(iso, { weekday: "long", day: "numeric", month: "long", ...(needsYear(iso) && { year: "numeric" }) }); // Friday 9 January
@@ -94,10 +94,9 @@ const dayMonth = (iso) => fmt(iso, { day: "numeric", month: "short", ...(needsYe
 
 function clock(ts) {
   if (!ts) return "";
-  const d = new Date(ts);
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  return iso === todayIso() ? time : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${time}`;
+  const time = londonTime(ts);
+  const iso = londonDate(ts);
+  return iso === todayIso() ? time : `${fmt(iso, { weekday: "short" })} ${time}`;
 }
 
 // Separate facts on one line are set apart by this gap; facts that read as a phrase use words.
@@ -120,7 +119,7 @@ function meta(f, size = 20, extra = []) {
 // Kinds of film the settings keep out of the lists. Starring an Indian-language film brings it back.
 const isHidden = (f) => (f.event && !state.data.showEvents) || (f.indian && !f.watched && state.data.showIndian === false);
 // Screening dates ODEON added in the last 48 hours.
-const hasFresh = (f) => f.freshDates?.some((d) => d >= todayIso());
+const hasFresh = (f) => f.freshDates?.some((d) => d >= businessDate());
 const tagNew = (text = "New") => `<span class="tag-new">${esc(text)}</span>`;
 // The last listed day of a showing film, when the cinema already lists later days for others.
 const listedUntil = () => state.data?.films.reduce((max, f) => {
@@ -130,14 +129,14 @@ const listedUntil = () => state.data?.films.reduce((max, f) => {
 function lastTag(f) {
   // Only ODEON is known to list everything together, so a film on elsewhere isn't called last.
   if (several() && cinemasOf(f).some((c) => c.id !== "odeon")) return "";
-  const last = lastShowing(f, todayIso(), listedUntil());
+  const last = lastShowing(f, businessDate(), listedUntil());
   if (!last) return "";
-  const days = daysUntil(last);
+  const days = daysUntil(last, businessDate());
   return `<span class="tag-last">Last showing ${days === 0 ? "today" : days === 1 ? "tomorrow" : esc(fmt(last, { weekday: "short" }))}</span>`;
 }
 // The next day a film shows: "Today", "Tomorrow", else "Sat 2 Jan".
 const nextDay = (iso) => {
-  const days = daysUntil(iso);
+  const days = daysUntil(iso, businessDate());
   return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : shortDay(iso);
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -147,7 +146,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const markOf = (f) => f?.mark?.state ?? null;
 const tagMark = (f) => (markOf(f) ? `<span class="tag-mark">${icon("check")}Booked</span>` : "");
 const PAST_DAYS = 7;
-const isPast = (f) => f.status !== "bookable" && Boolean(f.lastShown) && daysUntil(f.lastShown) <= -PAST_DAYS;
+const isPast = (f) => f.status !== "bookable" && Boolean(f.lastShown) && daysUntil(f.lastShown, businessDate()) <= -PAST_DAYS;
 
 // A toggle: pressing it again removes the mark. The film page has the words, a Favourites row the icon.
 function markButton(f, words = true) {
@@ -398,7 +397,7 @@ function bookingState(f) {
   if (f.status === "following") return "track";
   if (f.status !== "bookable") return "await";
   // Out, or a one-off elsewhere, and on within the week. A showing further off is on sale.
-  return (f.elsewhere || f.releaseDate?.slice(0, 10) <= todayIso()) && daysUntil(f.firstDate) < 7 ? "now" : "sale";
+  return (f.elsewhere || f.releaseDate?.slice(0, 10) <= todayIso()) && daysUntil(f.firstDate, businessDate()) < 7 ? "now" : "sale";
 }
 
 function isNewSale(f) {
@@ -510,11 +509,8 @@ const FAV_GROUPS = ["sale", "now", "await", "track"];
 const TIMELINE_DAYS = 70;
 let favFilter = "all";
 
-const daysUntil = (iso) => Math.round((parseDay(iso) - parseDay(todayIso())) / 86_400_000);
-const countdown = (iso) => {
-  const d = daysUntil(iso);
-  return d <= 0 ? "Out now" : d === 1 ? "Tomorrow" : `${d} days`;
-};
+const daysUntil = (iso, today = todayIso()) => Math.round((parseDay(iso) - parseDay(today)) / 86_400_000);
+const countdown = (d) => (d === 1 ? "Tomorrow" : `${d} days`);
 
 // The date that matters for each state: first screening, release here, or a UK date elsewhere.
 function favDate(f) {
@@ -523,6 +519,8 @@ function favDate(f) {
   if (s === "track") return f.distribution?.date ?? f.ukDate ?? null;
   return f.releaseDate ?? null;
 }
+
+const favDays = (f) => daysUntil(favDate(f), bookingState(f) === "sale" ? businessDate() : todayIso());
 
 function favourites() {
   if (!state.data) return [];
@@ -643,7 +641,7 @@ function renderRail() {
 function favRow(f) {
   const s = bookingState(f);
   const date = favDate(f);
-  const cd = !isPast(f) && s !== "now" && date && daysUntil(date) > 0 ? countdown(date) : "";
+  const cd = !isPast(f) && s !== "now" && date && favDays(f) > 0 ? countdown(favDays(f)) : "";
   let sub = [];
   const fresh = hasFresh(f) ? tagNew("New dates") : "";
   if (isPast(f)) {
@@ -679,7 +677,7 @@ function favTimeline(favs) {
   const placed = [];
   const marks = favs
     .filter((f) => ["sale", "await"].includes(bookingState(f)) && favDate(f))
-    .map((f) => ({ f, d: daysUntil(favDate(f)) }))
+    .map((f) => ({ f, d: favDays(f) }))
     .filter((m) => m.d > 0 && m.d < TIMELINE_DAYS - 1)
     .sort((a, b) => a.d - b.d)
     .map(({ f, d }) => {
@@ -834,17 +832,6 @@ document.addEventListener("click", (e) => {
   $(`[data-fav-filter="${CSS.escape(favFilter)}"]`)?.focus({ preventScroll: true });
 });
 
-// Upcoming is a rolling list plus complete calendar months.
-function releaseGroups(films) {
-  const months = new Map();
-  for (const film of films) {
-    const ym = dueDate(film).slice(0, 7);
-    if (!months.has(ym)) months.set(ym, []);
-    months.get(ym).push(film);
-  }
-  return months;
-}
-
 // Re-releases: the ones you can book, then the ones still to get tickets.
 function oldFilmGroups(films) {
   const groups = Object.entries({ sale: films.filter((f) => f.status === "bookable"), later: films.filter((f) => f.status !== "bookable") });
@@ -892,7 +879,6 @@ const leavingFirst = (a, b) => (a.lastDate ?? "9999").localeCompare(b.lastDate ?
 
 function listed() {
   const { films } = state.data;
-  const today = todayIso();
   const words = norm(state.q).split(" ").filter(Boolean);
   const browsing = !state.q.trim();
   $("#periods").hidden = !browsing;
@@ -904,15 +890,16 @@ function listed() {
     .filter((f) => words.length || !isHidden(f));
   if (!browsing) return words.length ? shown.filter((f) => words.every((word) => f._n.includes(word))) : [];
 
-  const monthStart = today.slice(0, 7) + "-01";
+  // All of this month's, and last month's for as long as the server lists them without tickets.
+  const since = [`${thisMonth()}-01`, recentSince()].sort()[0];
   const byDate = (a, b) => dueDate(a).localeCompare(dueDate(b)) || a.title.localeCompare(b.title);
 
   const periods = new Map();
-  const { now, upcoming, rereleases } = sortFilms(shown, isShowing, monthStart);
+  const { now, upcoming, rereleases } = sortFilms(shown, isShowing, since);
   if (now.length) periods.set("now", now.sort(leavingFirst));
   if (upcoming.length) periods.set("upcoming", upcoming.sort(byDate));
   if (rereleases.length) periods.set("rereleases", rereleases.sort(byDate));
-  for (const [ym, list] of releaseGroups(upcoming)) periods.set(ym, list);
+  for (const [ym, list] of releaseGroups(upcoming, thisMonth())) periods.set(ym, list);
   if (!periods.size) {
     $("#periods").hidden = true;
     return [];
@@ -953,7 +940,7 @@ function filmRow(f) {
   const showing = isShowing(f);
   // A film that's showing says when you can next see it; its release date no longer matters.
   const external = f.status === "following";
-  const date = showing ? nextDay(f.firstDate) : day ? `${external ? "UK " : ""}${day === todayIso() ? "Today" : shortDay(day)}` : f.originalYear ?? "Date unknown";
+  const date = showing ? nextDay(f.firstDate) : day ? `${external ? "UK " : ""}${day === (f.status === "bookable" ? businessDate() : todayIso()) ? "Today" : shortDay(day)}` : f.originalYear ?? "Date unknown";
   const last = lastTag(f);
   const label = external && !day && !f.watched ? "" : bookingLabel(f, showing && !last && f.lastDate ? f.firstDate === f.lastDate ? "One day only" : `Showing until ${shortDay(f.lastDate)}` : undefined);
   const where = whereLine(f);
@@ -1090,7 +1077,7 @@ function renderTimeline() {
   const now = !search && state.period === "now";
   const old = !search && state.period === "rereleases";
   const popular = ranked(); // one list in order, not split by month or by where it's showing
-  const groups = now || search || popular ? new Map([["results", films]]) : old ? oldFilmGroups(films) : releaseGroups(films);
+  const groups = now || search || popular ? new Map([["results", films]]) : old ? oldFilmGroups(films) : releaseGroups(films, thisMonth());
   const listings = [...groups].map(([ym, list]) => {
     const title = search ? `Results for “${esc(state.q.trim())}”` : now ? "Showing now"
       : old && !popular ? oldFilmTitle(ym, list) : !popular ? monthTitle(ym) : old ? "Popular re-releases" : state.period === "upcoming" ? "Popular upcoming films" : `Popular in ${monthTitle(state.period)}`;
@@ -1248,7 +1235,7 @@ function renderProgramme(arrived = false) {
   const days = (known?.days ?? []).map((d) => ({ date: d.date, n: shownFilms(d.films).length })).filter((d) => d.n);
   const date = state.cinemaDay ?? known?.date ?? null;
   const films = (hit?.data ?? known)?.films.map((p) => ({ ...p, f: film(p.key) })).filter(({ f }) => f && (!isHidden(f) || f.watched))
-    .sort((a, b) => (a.showtimes?.[0].startsAt ?? "").localeCompare(b.showtimes?.[0].startsAt ?? "") || a.f.title.localeCompare(b.f.title)) ?? [];
+    .sort((a, b) => (Date.parse(a.showtimes?.[0].startsAt) || 0) - (Date.parse(b.showtimes?.[0].startsAt) || 0) || a.f.title.localeCompare(b.f.title)) ?? [];
   const day = date ? relDay(date) : "";
   const directions = c.at && `https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination: c.at.join(",") })}`;
   const site = c.url ?? "https://www.odeon.co.uk/";
@@ -1470,10 +1457,10 @@ function imaxCinema(f, c, site = "") {
   const coming = c.showtimes.filter((s) => Date.parse(s.startsAt) > Date.now());
   if (!coming.length) return "";
   const open = coming.filter((s) => !s.soldOut && s.bookUrl);
-  const days = [...Map.groupBy(open, (s) => londonDay(Date.parse(s.startsAt)))];
+  const days = [...Map.groupBy(open, (s) => businessDate(Date.parse(s.startsAt)))];
   const id = `${f.key}|${c.id}`;
-  const checked = londonDay(c.checkedAt);
-  const old = checked !== londonDay(Date.now());
+  const checked = londonDate(c.checkedAt);
+  const old = checked !== todayIso();
   const all = imaxOpen.has(id) || days.length <= IMAX_DAYS + 1;
   const gone = coming.length - open.length;
   const soldOut = !gone ? "" : open.length ? `${plural(gone, "other showing")} ${gone === 1 ? "is" : "are"} sold out.`
@@ -1682,11 +1669,8 @@ const FORMAT_ORDER = ["Dolby Cinema", "IMAX", "iSense", "Infinity Vision", "Lase
 // Whether a showing's seats are still on their way. Other cinemas' come with the times.
 const seatsPending = (s) => (s.venue ?? "odeon") === "odeon" && (!state.seats.get(s.id) || state.seats.get(s.id).loading);
 const londonTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
-const londonDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
-function relDay(date) {
-  const now = Date.now();
-  return date === londonDay(now) ? "Today" : date === londonDay(now + 86_400_000) ? "Tomorrow" : shortDay(date);
-}
+// A day's tab is a business date, so after midnight "Today" still has the night's last showings.
+const relDay = (date) => dayName(date, businessDate()) ?? shortDay(date);
 
 // Monochrome format marks: the Dolby and IMAX logos; other formats as a small uppercase tag.
 const MARK_SVG = {
@@ -1960,7 +1944,7 @@ function renderTimes(f, { seatsOnly = false } = {}) {
   const day = days.find((d) => d.date === state.timesDay) ?? days[0];
   state.timesDay = day.date;
   const now = Date.now();
-  const today = londonDay(now);
+  const today = businessDate(now);
   // New dates are said once, above the tabs, rather than on every tab they touch.
   const fresh = (f.freshDates ?? []).filter((d) => d >= today && days.some((x) => x.date === d)).sort()[0];
   const dates = `${fresh ? `<p class="fd-newline">${tagNew()}<span>Dates added from ${esc(shortDay(fresh))}</span></p>` : ""}
@@ -2494,7 +2478,7 @@ state.page = document.body.dataset.page = initialRoute.page;
 state.period = initialRoute.period ?? preferences.start;
 state.cinema = initialRoute.cinema ?? null;
 // An address's filters come before the ones this device remembers.
-if (initialRoute.day >= todayIso()) state.cinemaDay = initialRoute.day;
+if (initialRoute.day >= businessDate()) state.cinemaDay = initialRoute.day;
 if (initialRoute.show) favFilter = initialRoute.show;
 if (initialRoute.popular) state.popular = true;
 if (initialRoute.cinemas) state.cinemas = initialRoute.cinemas;

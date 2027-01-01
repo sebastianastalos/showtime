@@ -149,6 +149,15 @@ test("several films in their final week share one message, with the last showing
   assert.match(last.embeds[0].description, /^Last showing Thu 4 Mar at 20:15\./);
 });
 
+test("the last showing is the latest one, not the last as text", async (t) => {
+  const h = await finalWeek(t, { settings: { watch: ["ending"] } });
+  release(h);
+  // 21:00+01:00 is 20:00 in London that day, before 20:15+00:00.
+  const showtimes = [{ startsAt: "2027-03-04T20:15:00+00:00" }, { startsAt: "2027-03-04T21:00:00+01:00" }];
+  await h.run({ showtimes: async (ids, dates) => ({ days: dates.map((date) => ({ date, showtimes })) }) });
+  assert.match(finalPosts(h)[0].embeds[0].description, /^Last showing Thu 4 Mar at 20:15\./);
+});
+
 test("no final week message without a real weekly release", async (t) => {
   const h = await finalWeek(t);
   release(h, ["0"]); // one film already showing with next week's times: not a release
