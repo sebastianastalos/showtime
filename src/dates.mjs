@@ -12,5 +12,14 @@ const londonFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London
 /** The calendar date in London, as YYYY-MM-DD. */
 export const londonDate = (ms = Date.now()) => londonFormat.format(new Date(ms));
 
-/** The cinema business date in London, as YYYY-MM-DD: yesterday until early morning. */
-export const businessDate = (ms = Date.now()) => londonDate(ms - BUSINESS_DAY_ROLLOVER_HOURS * 3600_000);
+const londonHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" });
+
+/**
+ * The cinema business date in London, as YYYY-MM-DD: yesterday until early morning.
+ * It goes by the clock on the wall, not hours elapsed, which differ when the clocks change.
+ */
+export function businessDate(ms = Date.now()) {
+  const date = londonDate(ms);
+  if (Number(londonHour.format(new Date(ms))) >= BUSINESS_DAY_ROLLOVER_HOURS) return date;
+  return new Date(Date.parse(date) - 864e5).toISOString().slice(0, 10); // the date before, worked out in UTC
+}

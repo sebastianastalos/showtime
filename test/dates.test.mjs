@@ -15,6 +15,25 @@ test("the business date holds yesterday until early morning", () => {
   assert.equal(businessDate(Date.parse("2026-07-02T06:00:00Z")), "2026-07-02");
 });
 
+test("the business date rolls over at 6am by London's clocks, whatever the season", () => {
+  const cases = [
+    // A winter day and a summer day.
+    ["2026-01-15T00:00:00Z", "2026-01-14"], ["2026-01-15T05:59:59Z", "2026-01-14"], ["2026-01-15T06:00:00Z", "2026-01-15"], ["2026-01-15T23:59:59Z", "2026-01-15"],
+    ["2026-07-14T23:00:00Z", "2026-07-14"], ["2026-07-15T04:59:59Z", "2026-07-14"], ["2026-07-15T05:00:00Z", "2026-07-15"], ["2026-07-15T22:59:59Z", "2026-07-15"],
+    // The clocks go forward on 29 March 2026: 00:59:59 GMT is followed by 02:00 BST.
+    ["2026-03-29T00:00:00Z", "2026-03-28"], ["2026-03-29T00:59:59Z", "2026-03-28"], ["2026-03-29T01:00:00Z", "2026-03-28"],
+    ["2026-03-29T04:59:59Z", "2026-03-28"], ["2026-03-29T05:00:00Z", "2026-03-29"], ["2026-03-29T05:59:59Z", "2026-03-29"], ["2026-03-29T06:00:00Z", "2026-03-29"],
+    ["2026-03-30T04:59:59Z", "2026-03-29"], ["2026-03-30T05:00:00Z", "2026-03-30"],
+    // They go back on 25 October 2026: 01:00 to 01:59 happens twice, in BST and then GMT.
+    ["2026-10-24T23:00:00Z", "2026-10-24"], ["2026-10-25T00:30:00Z", "2026-10-24"], ["2026-10-25T01:30:00Z", "2026-10-24"],
+    ["2026-10-25T05:00:00Z", "2026-10-24"], ["2026-10-25T05:59:59Z", "2026-10-24"], ["2026-10-25T06:00:00Z", "2026-10-25"],
+    ["2026-10-26T05:59:59Z", "2026-10-25"], ["2026-10-26T06:00:00Z", "2026-10-26"],
+    // Yesterday can be in another month or year.
+    ["2027-01-01T05:59:59Z", "2026-12-31"], ["2028-03-01T00:30:00Z", "2028-02-29"],
+  ];
+  for (const [at, date] of cases) assert.equal(businessDate(Date.parse(at)), date, at);
+});
+
 test("an after-midnight launch showing stays in its alert", async (t) => {
   // 00:10 London time on Saturday: the 00:45 launch showing belongs to Friday's business date.
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-07-03T23:10:00Z") });
