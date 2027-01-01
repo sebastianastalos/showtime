@@ -247,7 +247,7 @@ export function startServer({
       }
       headers["Content-Length"] = data.length;
       res.writeHead(code, headers);
-      res.end(data);
+      res.end(req.method === "HEAD" ? undefined : data);
     };
 
     try {
@@ -261,8 +261,9 @@ export function startServer({
       }
       const { pathname } = new URL(req.url, "http://x");
       const owner = sessions.isOwner(req);
+      const reading = req.method === "GET" || req.method === "HEAD"; // HEAD: the same answer, without its body
 
-      if (req.method === "GET" && STATIC[pathname === "/index.html" ? "/" : pathname]) {
+      if (reading && STATIC[pathname === "/index.html" ? "/" : pathname]) {
         const [file, type] = STATIC[pathname === "/index.html" ? "/" : pathname];
         const entry = await loadStatic(file);
         if (!entry) return send(404, { error: `${file} missing (run npm run build:css?)` });
@@ -270,17 +271,17 @@ export function startServer({
         const cache = file.startsWith("fonts/") ? "public, max-age=31536000, immutable" : "no-cache";
         return send(200, entry.body, type, cache, { etag: entry.etag, static: entry });
       }
-      if (req.method === "GET" && pathname === "/healthz") {
+      if (reading && pathname === "/healthz") {
         const [code, body] = health?.() ?? [200, { ok: true }];
         return send(code, body);
       }
 
       // Each logo's shape, as classes, because the CSP allows no inline styles.
-      if (req.method === "GET" && pathname === "/cinemas.css") {
+      if (reading && pathname === "/cinemas.css") {
         return send(200, venues ? logoCss([...venues.list(""), ...venues.imax]) : "", "text/css; charset=utf-8", "no-cache", { etag: true });
       }
       // Logos live in the private data folder, so only names CINEMAS_FILE lists are served.
-      if (req.method === "GET" && pathname.startsWith("/logos/")) {
+      if (reading && pathname.startsWith("/logos/")) {
         let name;
         try {
           name = decodeURIComponent(pathname.slice(7));
@@ -293,20 +294,20 @@ export function startServer({
       }
 
       // A cinema's own poster, for a film nobody else has one for. The address names the picture.
-      if (req.method === "GET" && pathname.startsWith("/art/")) {
+      if (reading && pathname.startsWith("/art/")) {
         const picture = await venues?.art(pathname.slice(5));
         if (!picture) return send(404, { error: "Not found" });
         return send(200, picture.body, picture.type, "public, max-age=604800");
       }
 
-      if (req.method === "GET" && pathname === "/map.json") {
+      if (reading && pathname === "/map.json") {
         if (!venues?.map) return send(404, { error: "Not found" });
         return send(200, venues.map, "application/json; charset=utf-8", "no-cache", { etag: true });
       }
 
       // One cinema's films and times on one day. The other cinemas' are in memory; a day at
       // ODEON costs one request, shared with the films' own pages for a few minutes.
-      if (req.method === "GET" && pathname === "/api/programme") {
+      if (reading && pathname === "/api/programme") {
         const params = new URL(req.url, "http://x").searchParams;
         const { snapshot } = status();
         const venue = venues?.list("").find((c) => c.id === params.get("cinema"));
@@ -338,7 +339,7 @@ export function startServer({
         }
       }
 
-      if (req.method === "GET" && ["/api/search", "/api/horizon"].includes(pathname)) {
+      if (reading && ["/api/search", "/api/horizon"].includes(pathname)) {
         if (!tmdb?.enabled) return send(503, { error: "TMDB is not configured" });
         try {
           if (pathname === "/api/search") {
@@ -384,7 +385,7 @@ export function startServer({
         }
       }
 
-      if (req.method === "GET" && pathname === "/api/films") {
+      if (reading && pathname === "/api/films") {
         const { snapshot, lastError, nextCheckAt } = status();
         if (!snapshot) return send(503, { error: lastError ? `First check failed: ${lastError}` : "First check still running" });
         const saved = { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) };
@@ -458,7 +459,7 @@ export function startServer({
         }, undefined, "private, no-cache", { etag: true });
       }
 
-      if (req.method === "GET" && pathname === "/api/seats") {
+      if (reading && pathname === "/api/seats") {
         const ids = [...new Set((new URL(req.url, "http://x").searchParams.get("ids") ?? "").split(",").filter(Boolean))];
         if (!ids.length || ids.length > MAX_SEAT_IDS || !ids.every((id) => /^\d+-\d+$/.test(id))) {
           return send(400, { error: `Expected ids=<showtime id>,... (at most ${MAX_SEAT_IDS})` });
@@ -476,7 +477,7 @@ export function startServer({
         return send(200, out);
       }
 
-      if (req.method === "GET" && pathname === "/api/ratings") {
+      if (reading && pathname === "/api/ratings") {
         const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
         const film = everywhere().films.find((f) => f.key === key) ?? unlisted.get(key);
         if (!ratings?.enabled) return send(200, { ratings: [] });
@@ -493,7 +494,7 @@ export function startServer({
 
       // What's on at the IMAX 70mm cinemas, or with a key one film's times there. It's all in
       // memory, so this asks nobody.
-      if (req.method === "GET" && pathname === "/api/imax") {
+      if (reading && pathname === "/api/imax") {
         const key = new URL(req.url, "http://x").searchParams.get("key");
         const settings = owner ? { ...DEFAULT_SETTINGS, ...(await readJson(settingsFile, {})) } : {};
         const isWatched = watchMatcher(settings);
@@ -520,7 +521,7 @@ export function startServer({
         });
       }
 
-      if (req.method === "GET" && pathname === "/api/showtimes") {
+      if (reading && pathname === "/api/showtimes") {
         const key = new URL(req.url, "http://x").searchParams.get("key") ?? "";
         const { snapshot } = status();
         const ids = snapshot?.filmIds?.get(key);
