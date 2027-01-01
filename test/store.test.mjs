@@ -62,14 +62,28 @@ test("a corrupt file isn't kept as a first backup, and no temporary files are le
   assert.deepEqual((await readdir(dirname(file))).sort(), ["state.json", "state.json.bak"]);
 });
 
-test("a backup that can't be finished leaves the file and its old backup alone", async (t) => {
+test("a backup that can't be finished leaves the file alone and no temporary files", async (t) => {
   const file = await tempFile(t);
   await writeJson(file, { n: 1 });
   await writeJson(file, { n: 2 });
-  await mkdir(`${file}.bak.tmp`); // stands in for a failed write
+  await rm(`${file}.bak`);
+  await mkdir(`${file}.bak`); // a folder can't be replaced by a file, so the backup fails
   await assert.rejects(writeJson(file, { n: 3 }));
   assert.deepEqual(await readJson(file), { n: 2 });
-  assert.deepEqual(JSON.parse(await readFile(`${file}.bak`, "utf8")), { n: 1 });
+  assert.deepEqual((await readdir(dirname(file))).sort(), ["state.json", "state.json.bak"]);
+});
+
+test("overlapping writes to one file all succeed and leave valid JSON", async (t) => {
+  const file = await tempFile(t);
+  await writeJson(file, { n: 0 });
+  const values = Array.from({ length: 25 }, (_, i) => ({ n: i + 1, pad: "x".repeat(i * 400) }));
+  const results = await Promise.allSettled(values.map((value) => writeJson(file, value)));
+  assert.deepEqual(results.filter((r) => r.status === "rejected"), []);
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual(saved, values[saved.n - 1]);
+  const backup = JSON.parse(await readFile(`${file}.bak`, "utf8"));
+  assert.deepEqual(backup, [{ n: 0 }, ...values][backup.n]);
+  assert.deepEqual((await readdir(dirname(file))).sort(), ["state.json", "state.json.bak"]);
 });
 
 test("check.mjs still exports the store helpers", () => {
