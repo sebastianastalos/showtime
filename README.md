@@ -1,6 +1,7 @@
 # Showtime
 
 Posts to Discord when a starred film becomes bookable at your ODEON cinema.
+Local setup, env var names, tests, versioning and the NAS deploy note are in [AGENTS.md](AGENTS.md).
 It runs as a small container on a home server and checks every 5 minutes, or every
 minute when ODEON usually releases next week's times.
 
