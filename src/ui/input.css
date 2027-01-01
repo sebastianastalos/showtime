@@ -553,7 +553,8 @@ body:not([data-page="films"]) .film-sk { display: none; }
   }
   .site-nav button {
     flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 10px 4px 6px;
-    font-size: var(--fs-micro); line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: anywhere; hyphens: auto;
+    /* Large text stops growing where the longest word, Favourites, would no longer fit a fifth of the screen. */
+    font-size: min(var(--fs-micro), 3.6vw); line-height: 1.15; text-align: center; white-space: normal;
     min-height: 64px; border: none;
   }
   .site-nav button[aria-current] svg { stroke-width: 2.3; }

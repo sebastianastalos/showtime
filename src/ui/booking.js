@@ -183,6 +183,18 @@ export function dueDate(f) {
   return (f.status === "following" ? f.distribution?.date ?? f.ukDate : f.status === "bookable" ? f.firstDate : f.releaseDate)?.slice(0, 10) ?? null;
 }
 
+// ---------- search ----------
+/**
+ * How far a search beyond your cinemas has got. It starts by itself, once typing pauses, when
+ * nothing `local` matches; otherwise it waits to be asked. `request` is that search, once begun.
+ * @returns {"off" | "offer" | "searching" | "failed" | "done"}
+ */
+export function searchStage({ query, local, request, discovery }) {
+  if (!discovery) return "off";
+  if (!request) return !local && query.trim().length > 1 ? "searching" : "offer";
+  return request.loading ? "searching" : request.error ? "failed" : "done";
+}
+
 // ---------- showing state ----------
 const utcDay = (iso) => Date.parse(iso.slice(0, 10) + "T00:00:00Z");
 const dayDiff = (from, to) => Math.round((utcDay(to) - utcDay(from)) / 86_400_000);

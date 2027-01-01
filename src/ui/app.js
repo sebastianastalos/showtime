@@ -1,6 +1,6 @@
 // Showtime watchlist page. Talks to /api/*, renders the listings guide.
 // No framework: the page is small and the CSP allows only same-origin scripts.
-import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, sortFilms, withAvailability } from "./booking.js";
+import { PAGES, anniversaryOf, atCinemas, backdropUrls, calendarEvent, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, searchStage, sortFilms, withAvailability } from "./booking.js";
 import { businessDate, londonDate, recentSince } from "./dates.js";
 import { asGuest, readGuest, withMark, withStar, writeGuest } from "./guest.js";
 import { morph, onScreen, popcorn, swell } from "./motion.js";
@@ -862,7 +862,9 @@ function renderPeriods(periods) {
     bar.innerHTML = strip;
     const current = $('[aria-pressed="true"]', bar);
     const scroller = phone.matches ? $("#subbar") : bar;
-    if (current) {
+    // The row opens at its start, with the filters in view, and only moves to show a chosen month.
+    if (state.period === "upcoming") scroller.scrollLeft = 0;
+    else if (current) {
       const left = current.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
       if (left < 0 || left + current.offsetWidth > scroller.clientWidth) scroller.scrollLeft += left - (scroller.clientWidth - current.offsetWidth) / 2;
     }
@@ -981,13 +983,12 @@ const hzPrompt = (request) => `<div class="hz-prompt">
 
 const hzChecking = '<p class="hz-status" role="status"><span class="loading loading-spinner loading-sm"></span>Searching all films</p>';
 
-function hzSearch(request, saved, more, discovery, local) {
-  const note = isOwner() && !discovery ? "Showtime needs a TMDB key to check these for tickets." : "";
+function hzSearch(stage, request, saved, more) {
+  const note = isOwner() && stage === "off" ? "Showtime needs a TMDB key to check these for tickets." : "";
   const html = discoverySection("following", `Starred, ${STATE_LABEL.track.toLowerCase()}`, note, saved);
-  if (!discovery) return html;
-  if (!request && autoSearches(local)) return html + hzChecking;
-  if (!request || request.error) return html + hzPrompt(request);
-  if (request.loading) return html + hzChecking;
+  if (stage === "off") return html;
+  if (stage === "searching") return html + hzChecking;
+  if (stage === "offer" || stage === "failed") return html + hzPrompt(request);
   const partial = request.partial ? '<p role="status" class="hz-note">Some results couldn’t be loaded. <button type="button" class="hz-link" data-explore="search">Try again</button></p>' : "";
   if (!more.length) return html + partial + `<p class="hz-empty" role="status">No other films match.</p>`;
   return html + partial + discoverySection("elsewhere", "Not at your cinemas", "", more);
@@ -998,7 +999,8 @@ const hzRelease = (f) => f.distribution?.date ?? f.ukDate;
 // Nothing here matches the title, so TMDB is asked without a press once typing pauses.
 const SEARCH_PAUSE_MS = 600;
 let searchTimer = null;
-const autoSearches = (local) => !local && !state.search && Boolean(state.data.discovery) && state.q.trim().length > 1;
+const stageOf = (local) => searchStage({ query: state.q, local, request: state.search, discovery: state.data.discovery });
+const autoSearches = (local) => !state.search && stageOf(local) === "searching";
 function queueSearch(local) {
   clearTimeout(searchTimer);
   if (!autoSearches(local)) return;
@@ -1010,7 +1012,7 @@ function queueSearch(local) {
 
 function discoveryResults(local = 0) {
   const request = state.search;
-  const { following, films, discovery } = state.data;
+  const { following, films } = state.data;
   const query = norm(state.q);
   const saved = following
     .filter((f) => (query ? norm(f.title).includes(query) : f.title.includes(state.q.trim())))
@@ -1020,7 +1022,7 @@ function discoveryResults(local = 0) {
     });
   const known = new Set([...films, ...following].map((f) => f.tmdbId));
   const more = (request?.films ?? []).filter((f) => !known.has(f.tmdbId));
-  return `<div class="hz">${hzSearch(request, saved, more, discovery, local)}</div>`;
+  return `<div class="hz">${hzSearch(stageOf(local), request, saved, more)}</div>`;
 }
 
 function renderTimeline() {
@@ -1057,10 +1059,12 @@ function renderTimeline() {
   const result = $("#result-count");
   // A search says its count in the heading; this only announces it.
   result.hidden = !search;
-  result.textContent = search ? `${plural(films.length, "film")} at ${several() ? "your cinemas" : state.data.cinema}` : "";
+  // Nothing here isn't the answer until the wider search is in.
+  const searching = search && !films.length && stageOf(0) === "searching";
+  result.textContent = search && !searching ? `${plural(films.length, "film")} at ${several() ? "your cinemas" : state.data.cinema}` : "";
   const extra = search ? discoveryResults(films.length) : "";
   if (!films.length && search) {
-    el.innerHTML = `<p class="search-none">Nothing at ${esc(atYours())} matches “${esc(state.q.trim())}” yet.</p>` + extra;
+    el.innerHTML = (searching ? "" : `<p class="search-none">Nothing at ${esc(atYours())} matches “${esc(state.q.trim())}” yet.</p>`) + extra;
     return;
   }
   if (!films.length) {

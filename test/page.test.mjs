@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { anniversaryOf, atCinemas, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, sortFilms } from "../src/ui/booking.js";
+import { anniversaryOf, atCinemas, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, searchStage, sortFilms } from "../src/ui/booking.js";
 import { businessDate, recentSince } from "../src/dates.mjs";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
@@ -46,6 +46,18 @@ test("after midnight the day tabs go by the business date until 6am", () => {
   assert.deepEqual(names("2027-01-01T06:00:00Z"), [null, "Today", "Tomorrow"]);
   // The 25-hour day: 24 hours after midnight is still Sunday.
   assert.equal(dayName("2026-10-26", businessDate(Date.parse("2026-10-25T06:30:00Z"))), "Tomorrow");
+});
+
+test("a search nothing here matches is still searching until the wider one has answered", () => {
+  const stage = (o) => searchStage({ query: "oppenheimer", local: 0, request: null, discovery: true, ...o });
+  assert.equal(stage(), "searching", "waiting for typing to pause");
+  assert.equal(stage({ request: { loading: true } }), "searching");
+  assert.equal(stage({ request: { films: [] } }), "done");
+  assert.equal(stage({ request: { films: [], error: "HTTP 502" } }), "failed");
+  assert.equal(stage({ query: " o " }), "offer", "one letter isn't searched for by itself");
+  assert.equal(stage({ local: 2 }), "offer", "nor is a title found here");
+  assert.equal(stage({ local: 2, request: { loading: true } }), "searching");
+  assert.equal(stage({ discovery: false }), "off");
 });
 
 test("routes ignore what they can't use", () => {
