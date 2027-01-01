@@ -159,9 +159,10 @@ test("a failed settings write rejects only its request and later writes still me
     await res.json();
     return res.status;
   };
-  await mkdir(settingsFile + ".tmp");
+  await writeJson(settingsFile, {});
+  await mkdir(settingsFile + ".bak"); // a folder in the way, so the write fails
   assert.equal(await post("/api/watch", { key: "alpha", watched: true }), 500);
-  await rmdir(settingsFile + ".tmp");
+  await rmdir(settingsFile + ".bak");
   assert.deepEqual(await Promise.all([
     post("/api/settings", { alertAll: false }),
     post("/api/watch", { key: "beta", watched: true }),

@@ -74,7 +74,7 @@ export class Ratings {
     this.nextBatch = 0;
     this.pausedUntil = 0; // after a refusal, nothing is asked until then
     this.inflight = new Map();
-    this.saving = Promise.resolve(); // writes go one at a time: they share a .tmp file
+    this.saving = Promise.resolve(); // writes go one at a time, so the newest lands last
   }
 
   get enabled() {

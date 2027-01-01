@@ -176,7 +176,9 @@ export function londonTime(local) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(base)) return null; // Date.parse is too forgiving
   const utc = Date.parse(`${base}:00Z`);
   if (!Number.isFinite(utc)) return null;
-  const summer = Number(londonParts.format(utc)) !== new Date(utc).getUTCHours();
+  // Read as summer time, it must show the same hour: 01:30 doesn't when the clocks have just skipped it.
+  const isSummer = (/** @type {number} */ t) => Number(londonParts.format(t)) !== new Date(t).getUTCHours();
+  const summer = isSummer(utc) && isSummer(utc - 36e5);
   return `${base}:00${summer ? "+01:00" : "+00:00"}`;
 }
 
