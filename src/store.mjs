@@ -4,7 +4,7 @@
 // mid-write never leaves half a file. The previous good copy is kept as `<file>.bak`,
 // and a file that no longer parses is read from that backup instead of stopping the app.
 
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
@@ -38,11 +38,24 @@ export async function readJson(file, fallback, log = console.log) {
 export async function writeJson(file, data) {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n");
-  // Every file this writes parsed when written, so the copy it replaces is a good backup.
-  try {
-    await copyFile(file, `${file}.bak`);
-  } catch (err) {
-    if (err.code !== "ENOENT") throw err;
-  }
+  await backUp(file);
   await rename(`${file}.tmp`, file);
+}
+
+/** Keep the file as its backup, unless it's damaged: the older backup is then the only good copy. */
+async function backUp(file) {
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return;
+    throw err;
+  }
+  try {
+    JSON.parse(text);
+  } catch {
+    return;
+  }
+  await writeFile(`${file}.bak.tmp`, text);
+  await rename(`${file}.bak.tmp`, `${file}.bak`);
 }

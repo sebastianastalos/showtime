@@ -290,3 +290,46 @@ test("/api/films marks Indian-language films, and the setting to hide them is sa
   assert.equal((await save(false)).status, 200);
   assert.equal((await request("/api/films")).json().showIndian, false);
 });
+
+test("HEAD answers like GET on every readable route, without the body", async (t) => {
+  const venues = {
+    several: false, imax: [], map: Buffer.from('{"v":1}'),
+    logos: new Map([["a b.svg", { type: "image/svg+xml", body: Buffer.from("<svg/>") }]]),
+    art: async (id) => (id === "1" ? { type: "image/jpeg", body: Buffer.from("jpeg") } : null),
+    list: () => [{ id: "odeon", name: "ODEON" }], imaxCinemas: () => [], showings: async () => [],
+    merge: (films) => ({ films, elsewhere: [], showings: new Map() }),
+  };
+  const { request } = await serve(t, {
+    venues,
+    showtimes: Object.assign(async () => ({ days: [{ date: future, showtimes: [{ id: "1-1" }] }], more: false }), { onDay: async () => new Map() }),
+    seats: async () => ({}),
+  });
+  const raw = async (path, options) => {
+    const { status, headers, body } = await request(path, options);
+    delete headers.date;
+    return { status, headers, body };
+  };
+  const statuses = {
+    "/": 200, "/index.html": 200, "/app.js": 200, "/manifest.webmanifest": 200, "/healthz": 200, "/cinemas.css": 200,
+    "/logos/a%20b.svg": 200, "/logos/none.svg": 404, "/logos/%ZZ": 400, "/art/1": 200, "/art/2": 404, "/map.json": 200,
+    "/api/programme?cinema=odeon": 200, "/api/search?q=x": 503, "/api/horizon": 503, "/api/films": 200, "/api/seats?ids=1-1": 200,
+    "/api/seats": 400, "/api/ratings?key=beta": 200, "/api/imax": 200, "/api/showtimes?key=beta": 200, "/nowhere": 404, "/api/watch": 404,
+  };
+  for (const [path, status] of Object.entries(statuses)) {
+    for (const headers of [{}, { "accept-encoding": "br" }]) {
+      const get = await raw(path, { headers });
+      const head = await raw(path, { method: "HEAD", headers });
+      assert.equal(get.status, status, path);
+      assert.deepEqual([path, head.status, head.headers], [path, get.status, get.headers]);
+      assert.equal(Number(head.headers["content-length"]), get.body.length, path);
+      assert.equal(head.body.length, 0, path);
+    }
+  }
+  const { etag } = (await request("/app.js", { method: "HEAD" })).headers;
+  assert.equal((await request("/app.js", { method: "HEAD", headers: { "if-none-match": etag } })).status, 304);
+});
+
+test("HEAD on /healthz reports a failing service", async (t) => {
+  const { request } = await serve(t, { health: () => [503, { ok: false }] });
+  assert.equal((await request("/healthz", { method: "HEAD" })).status, 503);
+});
