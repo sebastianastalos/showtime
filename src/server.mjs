@@ -127,7 +127,7 @@ const CSP =
  * @param {string} o.settingsFile
  * @param {() => {snapshot: any, lastError: string|null, nextCheckAt: string|null}} o.status
  * @param {() => Promise<void>} o.testAlert  posts a test message to the webhook
- * @param {(filmIds: string[], dates: string[], siteIds: string[]) => Promise<any>} o.showtimes
+ * @param {((filmIds: string[], dates: string[], siteIds: string[]) => Promise<any>) & {onDay: (date: string, siteIds: string[]) => Promise<Map<string, any[]>>}} o.showtimes
  * @param {(ids: string[]) => Promise<any>} o.seats  how full each showtime is
  * @param {import("./ratings.mjs").Ratings} [o.ratings]  review scores, when MDBLIST_API_KEY is set
  * @param {import("./tmdb.mjs").Tmdb} [o.tmdb]

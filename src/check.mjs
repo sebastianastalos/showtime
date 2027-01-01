@@ -82,6 +82,20 @@ function startsNewRun(entry, now, allDatesNew) {
  * cinema; the catalogue is refetched every `catalogueEveryMs` or when a film it doesn't
  * know gets screenings: soon for a film id not seen before, less often for one that is
  * still missing after that.
+ *
+ * @param {object} o
+ * @param {string[]} o.cinemas  ODEON site ids
+ * @param {string[]} [o.ignore]  patterns for titles that are events
+ * @param {string} o.stateFile
+ * @param {string} [o.settingsFile]
+ * @param {string} [o.webhook]
+ * @param {boolean} [o.dryRun]
+ * @param {import("./tmdb.mjs").Tmdb|null} [o.tmdb]
+ * @param {(message: string) => void} [o.log]
+ * @param {Record<string, any>} [o.cache]
+ * @param {number} [o.catalogueEveryMs]
+ * @param {any} [o.showtimes]
+ * @param {string} [o.releaseLog]
  */
 export async function check({
   cinemas,
@@ -148,7 +162,7 @@ export async function check({
     // Only titles the page can show: skip long-gone catalogue entries to save lookups.
     const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
     const known = new Set(Object.values(state.cinemas).flatMap((record) => Object.keys(record.films ?? {})));
-    const listed = cache.list.filter((f) => screeningKeys.has(f.key)).sort((a, b) => known.has(a.key) - known.has(b.key));
+    const listed = cache.list.filter((f) => screeningKeys.has(f.key)).sort((a, b) => /** @type {any} */ (known.has(a.key)) - /** @type {any} */ (known.has(b.key)));
     annotateLater = cache.list.filter((f) => !screeningKeys.has(f.key) && f.releaseDate >= cutoff);
     ({ failed: cache.tmdbError, lookups } = await annotate(tmdb, listed, { dryRun, budget: TMDB_LOOKUPS_PER_CHECK }));
     if (cache.tmdbError) annotateLater = [];

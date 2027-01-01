@@ -61,6 +61,7 @@ export class Tmdb {
     return Boolean(this.key);
   }
 
+  /** @returns {Promise<any>} */
   async get(path, query) {
     const url = new URL(path, API);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
@@ -112,6 +113,8 @@ export class Tmdb {
   }
 
   /**
+   * @param {string} title
+   * @param {number} odeonYear
    * @param {{elsewhere?: boolean, runtime?: number|null, certificate?: string|null, listedId?: number|null}} [o]
    *   elsewhere: another cinema's listing, so perhaps an old film
    *   listedId: the TMDB id the listing itself gives, which beats anything worked out from the title
@@ -166,7 +169,7 @@ export class Tmdb {
   /**
    * Annotate catalogue entries in place with {reRelease, originalYear, tmdbPoster, tmdbId, language},
    * looking up at most `budget` uncached titles, in the order given.
-   * @param {{key:string,title:string,releaseDate:string}[]} films
+   * @param {{key: string, title: string, releaseDate: string, [detail: string]: any}[]} films
    */
   async annotate(films, { dryRun = false, budget = MAX_LOOKUPS_PER_RUN } = {}) {
     const cache = this.cache ?? await readJson(this.cacheFile, {});

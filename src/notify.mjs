@@ -261,6 +261,11 @@ async function postFirst(webhook, bodies) {
  * Sends alerts in as few messages as fit. `onSettled(batch)` runs once a batch needs no
  * further attempts: delivered, or set aside after `onRejected(alert, err)`.
  * Throws on a failure that a later retry might get past.
+ *
+ * @param {string} webhook
+ * @param {any[]} alerts
+ * @param {(batch: any[]) => void|Promise<void>} [onSettled]
+ * @param {(alert: any, err: any) => void|Promise<void>} [onRejected]
  */
 export async function sendAlerts(webhook, alerts, onSettled = async () => {}, onRejected = async () => {}) {
   if (!alerts.length) return;
