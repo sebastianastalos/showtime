@@ -310,7 +310,7 @@ test("HEAD answers like GET on every readable route, without the body", async (t
     return { status, headers, body };
   };
   const statuses = {
-    "/": 200, "/index.html": 200, "/app.js": 200, "/manifest.webmanifest": 200, "/healthz": 200, "/cinemas.css": 200,
+    "/": 200, "/index.html": 200, "/app.js": 200, "/dates.js": 200, "/manifest.webmanifest": 200, "/healthz": 200, "/cinemas.css": 200,
     "/logos/a%20b.svg": 200, "/logos/none.svg": 404, "/logos/%ZZ": 400, "/art/1": 200, "/art/2": 404, "/map.json": 200,
     "/api/programme?cinema=odeon": 200, "/api/search?q=x": 503, "/api/horizon": 503, "/api/films": 200, "/api/seats?ids=1-1": 200,
     "/api/seats": 400, "/api/ratings?key=beta": 200, "/api/imax": 200, "/api/showtimes?key=beta": 200, "/nowhere": 404, "/api/watch": 404,

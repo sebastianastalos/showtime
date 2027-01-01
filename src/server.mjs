@@ -9,7 +9,7 @@ import { brotliCompressSync, constants as zlib, gzipSync } from "node:zlib";
 import { DEFAULT_SETTINGS } from "./check.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { MAX_SEAT_IDS } from "./showtimes.mjs";
-import { businessDate, londonDate } from "./dates.mjs";
+import { businessDate, londonDate, recentSince } from "./dates.mjs";
 import { MARK_STATES, markMatcher, watchMatcher, withMark } from "./watchlist.mjs";
 import { discover, listingId, localProfile, profile, searchFilms } from "./horizon.mjs";
 import { scheduleMatcher, withSchedule } from "./sources.mjs";
@@ -23,6 +23,7 @@ const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/booking.js": ["booking.js", "text/javascript; charset=utf-8"],
+  "/dates.js": ["../dates.mjs", "text/javascript; charset=utf-8"],
   "/map.js": ["map.js", "text/javascript; charset=utf-8"],
   "/motion.js": ["motion.js", "text/javascript; charset=utf-8"],
   "/guest.js": ["guest.js", "text/javascript; charset=utf-8"],
@@ -35,7 +36,6 @@ const STATIC = {
   "/fonts/instrument-sans-latin.woff2": ["fonts/instrument-sans-latin.woff2", "font/woff2"],
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const RECENT_DAYS = 7; // a film released this recently may still arrive here
 const TEST_ALERT_COOLDOWN_MS = 60_000;
 const upcomingSchedule = (schedule) => {
   const today = londonDate();
@@ -169,7 +169,7 @@ export function startServer({
     return { films: merged ? [...local, ...merged.elsewhere] : local, showings: merged?.showings ?? new Map() };
   };
   // Catalogue entries that opened elsewhere and never came here aren't listed.
-  const current = (f, showing, starred) => starred || showing || f.releaseDate >= londonDate(Date.now() - RECENT_DAYS * 864e5);
+  const current = (f, showing, starred) => starred || showing || f.releaseDate >= recentSince();
   /** What's on at the IMAX 70mm cinemas, joined to the listed films and the owner's stars. */
   const imaxProgramme = (films, following) => (venues?.imax.length
     ? venues.imaxProgramme(films, following.filter((f) => !films.some((g) => g.tmdbId === f.tmdbId)).map((f) => ({ ...f, key: f.key ?? `tmdb:${f.tmdbId}` })))

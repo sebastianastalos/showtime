@@ -56,7 +56,7 @@ function readDay(body, keep, now) {
         bookUrl: `https://www.odeon.co.uk/ticketing/${page}/?showtimeId=${encodeURIComponent(s.id)}`,
       };
     })
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 }
 
 /**

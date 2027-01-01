@@ -53,6 +53,17 @@ test("an after-midnight launch showing stays in its alert", async (t) => {
   assert.deepEqual(days.map((d) => d.date), ["2026-07-03"]);
 });
 
+test("times either side of the autumn clock change are in the order they happen", async (t) => {
+  // 25 October 2026: 01:30+01:00 is half an hour before 01:00+00:00, though it sorts after it as text.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-24T12:00:00Z") });
+  const starts = ["2026-10-25T01:00:00+00:00", "2026-10-25T01:30:00+01:00", "2026-10-24T20:00:00+01:00"];
+  const showtimes = createShowtimes(() => ({
+    showtimes: async () => ({ showtimes: starts.map((startsAt) => ({ id: startsAt, filmId: "f", attributeIds: [], schedule: { startsAt } })) }),
+  }));
+  const { days } = await showtimes(["f"], ["2026-10-24"], ["1"]);
+  assert.deepEqual(days[0].showtimes.map((s) => s.startsAt), [starts[2], starts[1], starts[0]]);
+});
+
 test("weekly release tracking keeps a week until its last London day is over", () => {
   // Thursday 23:30 UTC in summer is Friday in London, so the week ending Thursday has passed.
   const record = { weeks: { announced: ["2026-06-26"], pending: {}, ready: [] } };

@@ -427,7 +427,7 @@ export async function check({
       for (const f of send) {
         try {
           const { days } = await reader(filmIds.get(f.key) ?? [], [f.last], [siteId]);
-          f.lastAt = days.find((d) => d.date === f.last)?.showtimes.map((s) => s.startsAt).sort().at(-1) ?? null;
+          f.lastAt = days.find((d) => d.date === f.last)?.showtimes.map((s) => s.startsAt).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
         } catch (err) {
           log(`showtimes for the final week of ${f.title} failed: ${err.message}`);
         }

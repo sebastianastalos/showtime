@@ -150,16 +150,29 @@ export function atCinemas(f, chosen) {
 
 /**
  * Films shared out between the page's lists, each in one only. What you can see now stays
- * together, old and new; after that, re-releases are apart from new films.
+ * together, old and new; after that, re-releases are apart from new films. One due before
+ * `since` is in none of them.
  */
-export function sortFilms(films, isShowing, monthStart) {
+export function sortFilms(films, isShowing, since) {
   const lists = { now: [], upcoming: [], rereleases: [] };
   for (const f of films) {
     if (isShowing(f)) lists.now.push(f);
-    else if (f.reRelease && (f.status === "bookable" || dueDate(f) >= monthStart)) lists.rereleases.push(f);
-    else if (!f.reRelease && dueDate(f) >= monthStart) lists.upcoming.push(f);
+    else if (f.reRelease && (f.status === "bookable" || dueDate(f) >= since)) lists.rereleases.push(f);
+    else if (!f.reRelease && dueDate(f) >= since) lists.upcoming.push(f);
   }
   return lists;
+}
+
+/** Upcoming by month, as YYYY-MM. A film just released that still awaits tickets is under this month, `thisMonth`. */
+export function releaseGroups(films, thisMonth) {
+  const months = new Map();
+  for (const film of films) {
+    const due = dueDate(film).slice(0, 7);
+    const ym = due < thisMonth ? thisMonth : due;
+    if (!months.has(ym)) months.set(ym, []);
+    months.get(ym).push(film);
+  }
+  return months;
 }
 
 /** "50" for a 50th anniversary, from the distributors' schedule or the title itself. */
@@ -173,6 +186,9 @@ export function dueDate(f) {
 // ---------- showing state ----------
 const utcDay = (iso) => Date.parse(iso.slice(0, 10) + "T00:00:00Z");
 const dayDiff = (from, to) => Math.round((utcDay(to) - utcDay(from)) / 86_400_000);
+
+/** "Today" or "Tomorrow", counted from `today`, or null for any other day. */
+export const dayName = (date, today) => ["Today", "Tomorrow"][dayDiff(today, date)] ?? null;
 
 // A showing film whose last listed date is close, while the cinema already lists later
 // days for other films. Without that second test every film would look like it is ending
