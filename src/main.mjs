@@ -150,7 +150,6 @@ if (!args.has("--loop")) {
   const cinemas = port && !dryRun ? await loadVenues(env.CINEMAS_FILE || join(dirname(opts.stateFile), "cinemas.json")) : null;
   const ignored = opts.ignore.map((p) => new RegExp(p, "i"));
   const venues = cinemas && createVenues(cinemas, { log: opts.log, token: env.SHOWTIMES_API_TOKEN, cacheFile: join(dirname(opts.stateFile), "cinemas-cache.json"), isEvent: (title) => ignored.some((re) => re.test(title)) });
-  if (env.NEARBY_CINEMAS) opts.log("NEARBY_CINEMAS is no longer used; list other cinemas in CINEMAS_FILE instead");
   const password = env.OWNER_PASSWORD?.trim();
   if (port && !password) opts.log("OWNER_PASSWORD is unset, so anyone who can open the page can change your stars and settings");
   else if (port && password.length < SHORT_PASSWORD) opts.log(`OWNER_PASSWORD is short; use at least ${SHORT_PASSWORD} characters`);

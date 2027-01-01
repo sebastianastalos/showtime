@@ -287,7 +287,7 @@ profile) to be safe.
 | `CINEMAS_FILE` | `cinemas.json` beside `STATE_FILE` | Other local cinemas to show, described under [Other cinemas](#other-cinemas). Without the file, Showtime shows ODEON alone. |
 | `RELEASE_LOG_FILE` | `releases.jsonl` beside `STATE_FILE` | When each film and screening date first appeared. |
 
-A `.env` file next to `package.json` is loaded if it exists.
+A `.env` file next to `package.json` is loaded if it exists. Copy [.env.example](.env.example) to start one.
 
 ## Running
 

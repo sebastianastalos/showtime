@@ -21,7 +21,7 @@ A personal tripwire on one cinema's own listings, not a film database or a cinem
 ## Operating Context
 
 - Runs as a container on a home NAS. The page is reached over Tailscale via Caddy at a private subdomain. An optional password separates the owner from guests, such as friends it's shared with: guests browse, and their stars stay in their own browser and never alert.
-- The checker polls every 30 minutes, and Discord is where alerts land.
+- The checker polls every 5 minutes, or every minute when ODEON usually releases next week's times, and Discord is where alerts land.
 - The page is used occasionally, every week or two, plus after hearing about a film.
 
 ## Capabilities and Constraints

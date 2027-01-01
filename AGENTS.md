@@ -11,9 +11,9 @@ npm run build:css
 
 `src/ui/app.css` is gitignored. The Docker image builds it; a local `node src/main.mjs --loop` needs it for the page to look right.
 
-Copy a `.env` next to `package.json` if you want settings loaded automatically. Do not commit `.env` or other secrets. This repository is public.
+Copy `.env.example` to `.env`, next to `package.json`, if you want settings loaded automatically. Do not commit `.env` or other secrets. This repository is public.
 
-There is no `.env.example`. Names the process reads:
+Names the process reads, which `.env.example` must list too:
 
 - `CINEMAS` (required to start; otherwise `config.json` must list site ids)
 - `WEBHOOK_URL`
@@ -50,7 +50,7 @@ npm run check            # one live check
 npm run watch            # loop, page on PORT (default 8080)
 ```
 
-CI runs `npm ci` and `npm test` on Node 22 and 24. There is no separate lint script. `npm run typecheck` currently reports existing JSDoc errors; treat a clean test run as the required check unless you are fixing those types.
+CI runs `npm ci` and `npm test` on Node 22, 24 and 26. There is no separate lint script. CI doesn't run `npm run typecheck`; run it yourself, as a change shouldn't add errors.
 
 Docker:
 
