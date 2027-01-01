@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { anniversaryOf, atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms } from "../src/ui/booking.js";
+import { anniversaryOf, atCinemas, dayName, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, releaseGroups, sortFilms } from "../src/ui/booking.js";
+import { businessDate, recentSince } from "../src/dates.mjs";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -22,6 +23,29 @@ test("every film is in one list: showing now, upcoming or re-releases", () => {
   const lists = sortFilms(films, (x) => Boolean(x.showing), "2027-01-01");
   assert.deepEqual(Object.values(lists).map((list) => list.map((x) => x.title)), [["Old, on now"], ["New"], ["Old, here", "Old, dated"]]);
   assert.deepEqual([anniversaryOf(films[3]), anniversaryOf(f("Moon Saga (50th Anniversary)")), anniversaryOf(films[1])], [40, 50, null]);
+});
+
+test("a film released last month that still awaits tickets is in Upcoming, under this month", () => {
+  const since = recentSince(Date.parse("2027-01-01T12:00:00Z"));
+  assert.equal(since, "2026-12-25");
+  const f = (title, releaseDate, extra) => ({ title, status: "upcoming", releaseDate: `${releaseDate}T00:00:00`, ...extra });
+  const films = [
+    f("Too old", "2026-12-24"), f("Christmas", "2026-12-25"), f("Sunday", "2026-12-27"), f("Old, back", "2026-12-26", { reRelease: true }),
+    f("This month", "2027-01-08"), f("Next month", "2027-02-05"),
+  ];
+  const { now, upcoming, rereleases } = sortFilms(films, () => false, since);
+  assert.deepEqual([now.length, rereleases.map((x) => x.title)], [0, ["Old, back"]]);
+  const months = [...releaseGroups(upcoming, "2027-01")].map(([ym, list]) => [ym, list.map((x) => x.title)]);
+  assert.deepEqual(months, [["2027-01", ["Christmas", "Sunday", "This month"]], ["2027-02", ["Next month"]]]);
+});
+
+test("after midnight the day tabs go by the business date until 6am", () => {
+  const names = (at) => ["2026-12-31", "2027-01-01", "2027-01-02"].map((date) => dayName(date, businessDate(Date.parse(at))));
+  assert.deepEqual(names("2026-12-31T23:30:00Z"), ["Today", "Tomorrow", null]);
+  assert.deepEqual(names("2027-01-01T00:30:00Z"), ["Today", "Tomorrow", null], "last night's late showings are still today's");
+  assert.deepEqual(names("2027-01-01T06:00:00Z"), [null, "Today", "Tomorrow"]);
+  // The 25-hour day: 24 hours after midnight is still Sunday.
+  assert.equal(dayName("2026-10-26", businessDate(Date.parse("2026-10-25T06:30:00Z"))), "Tomorrow");
 });
 
 test("routes ignore what they can't use", () => {
