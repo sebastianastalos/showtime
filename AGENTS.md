@@ -62,7 +62,7 @@ The image listens on 8080, stores state in `/app/data`, and runs as uid 950.
 
 ## Versioning and releases
 
-The version lives in `package.json`. A release bump commit updates that version and the matching `showtime:<version>` tags in the README Docker example, then a git tag `v<version>` is created (current: `0.22.1` / `v0.22.1`).
+The version lives in `package.json`. A release bump commit updates that version and the matching `showtime:<version>` tags in the README Docker example, then a git tag `v<version>` is created (current: `0.22.2` / `v0.22.2`).
 
 ## Production
 
