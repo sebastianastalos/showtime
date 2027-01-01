@@ -78,6 +78,23 @@ test("dates without a year take it from the weekday, and times follow British Su
   assert.equal(londonTime("soon"), null);
 });
 
+test("London times get the right offset either side of a clock change", () => {
+  for (const [local, offset] of [
+    ["2027-03-27T19:00", "+00:00"],
+    ["2027-03-28T00:59", "+00:00"],
+    ["2027-03-28T01:00", "+00:00"], // the clocks skip 01:00 to 01:59
+    ["2027-03-28T01:30", "+00:00"],
+    ["2027-03-28T01:59", "+00:00"],
+    ["2027-03-28T02:00", "+01:00"],
+    ["2027-03-28T19:00", "+01:00"],
+    ["2027-10-30T19:00", "+01:00"],
+    ["2027-10-31T00:59", "+01:00"],
+    ["2027-10-31T01:30", "+00:00"], // happens twice: the second one
+    ["2027-10-31T02:00", "+00:00"],
+    ["2027-10-31T19:00", "+00:00"],
+  ]) assert.equal(londonTime(local), `${local}:00${offset}`);
+});
+
 test("the Boxoffice platform's schedule becomes films with formats, access and fullness", () => {
   const films = parseBoxoffice({
     7: { "2027-01-05": [boxShow("2027-01-05T19:00:00", 11, { tags: ["Auditorium.IMAX", "Format.Projection.3D", "Showtime.Accessibility.AudioDescription"], rate: 81.6 }), boxShow("2027-01-05T21:00:00", 12, { rate: 100 })] },

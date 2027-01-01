@@ -4,7 +4,7 @@
 // mid-write never leaves half a file. The previous good copy is kept as `<file>.bak`,
 // and a file that no longer parses is read from that backup instead of stopping the app.
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
@@ -37,9 +37,24 @@ export async function readJson(file, fallback, log = console.log) {
 /** @param {string} file  @param {any} data */
 export async function writeJson(file, data) {
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(`${file}.tmp`, JSON.stringify(data, null, 2) + "\n");
-  await backUp(file);
-  await rename(`${file}.tmp`, file);
+  await replace(file, JSON.stringify(data, null, 2) + "\n", () => backUp(file));
+}
+
+// Each write has its own temporary file, so overlapping ones can't take each other's. The count
+// starts again with the process, so one left by a crash is reused rather than piling up.
+let writes = 0;
+
+/** @param {string} file  @param {string} text  @param {() => Promise<void>} [beforeRename] */
+async function replace(file, text, beforeRename) {
+  const temp = `${file}.${process.pid}-${++writes}.tmp`;
+  try {
+    await writeFile(temp, text);
+    await beforeRename?.();
+    await rename(temp, file);
+  } catch (err) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 /** Keep the file as its backup, unless it's damaged: the older backup is then the only good copy. */
@@ -56,6 +71,5 @@ async function backUp(file) {
   } catch {
     return;
   }
-  await writeFile(`${file}.bak.tmp`, text);
-  await rename(`${file}.bak.tmp`, `${file}.bak`);
+  await replace(`${file}.bak`, text);
 }
