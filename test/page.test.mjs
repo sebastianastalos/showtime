@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { anniversaryOf, atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, sortFilms } from "../src/ui/booking.js";
+import { anniversaryOf, atCinemas, displayTitle, dueDate, favouriteGrid, formatRoute, lastShowing, nextShowings, parseRoute, posterUrls, searchStage, sortFilms } from "../src/ui/booking.js";
 
 test("routes read pages, periods, searches and film pages from the hash", () => {
   assert.deepEqual(parseRoute(""), { page: "films", period: null, q: "", film: null });
@@ -22,6 +22,18 @@ test("every film is in one list: showing now, upcoming or re-releases", () => {
   const lists = sortFilms(films, (x) => Boolean(x.showing), "2027-01-01");
   assert.deepEqual(Object.values(lists).map((list) => list.map((x) => x.title)), [["Old, on now"], ["New"], ["Old, here", "Old, dated"]]);
   assert.deepEqual([anniversaryOf(films[3]), anniversaryOf(f("Moon Saga (50th Anniversary)")), anniversaryOf(films[1])], [40, 50, null]);
+});
+
+test("a search nothing here matches is still searching until the wider one has answered", () => {
+  const stage = (o) => searchStage({ query: "oppenheimer", local: 0, request: null, discovery: true, ...o });
+  assert.equal(stage(), "searching", "waiting for typing to pause");
+  assert.equal(stage({ request: { loading: true } }), "searching");
+  assert.equal(stage({ request: { films: [] } }), "done");
+  assert.equal(stage({ request: { films: [], error: "HTTP 502" } }), "failed");
+  assert.equal(stage({ query: " o " }), "offer", "one letter isn't searched for by itself");
+  assert.equal(stage({ local: 2 }), "offer", "nor is a title found here");
+  assert.equal(stage({ local: 2, request: { loading: true } }), "searching");
+  assert.equal(stage({ discovery: false }), "off");
 });
 
 test("routes ignore what they can't use", () => {
