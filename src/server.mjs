@@ -571,7 +571,7 @@ export function startServer({
             return send(401, { error: "That password isn't right" });
           }
           if ("wait" in result) return send(429, { error: `Too many tries. Try again in ${plural(Math.ceil(result.wait / 60_000), "minute")}` });
-          res.setHeader("Set-Cookie", result.cookie);
+          res.setHeader("Set-Cookie", result.cookies);
           log("login: owner signed in");
         } else if (pathname === "/api/logout") {
           res.setHeader("Set-Cookie", sessions.signOut(req));
