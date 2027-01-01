@@ -13,6 +13,7 @@ function clearest(options) {
 }
 const artworkOnly = (movie) => (movie?.poster_path ? { tmdbPoster: movie.poster_path, ...score(movie) } : null);
 // With the year to go by as well, a famous film is certain. Any other gives its poster alone.
+/** @returns {Record<string, any>|null} */
 const famous = (movie) => (movie?.vote_count >= FAMOUS_VOTES ? { ...profile(movie), ...score(movie) } : artworkOnly(movie));
 
 // A year from an anniversary is stronger evidence than a title alone. For

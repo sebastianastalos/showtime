@@ -186,6 +186,7 @@ export function londonTime(local) {
 // cinema's own id for it. pct is how full it is, null when the cinema doesn't say. A film may
 // also have a `poster`, or a wide `still` where the cinema has no posters.
 
+/** @type {[RegExp, string][]} */
 const BOX_FORMATS = [
   [/imax/i, "IMAX"], [/dolbycinema/i, "Dolby Cinema"], [/infinityvision/i, "Infinity Vision"], [/screenx/i, "ScreenX"],
   [/4dx/i, "4DX"], [/xplus/i, "XPlus"], [/laser/i, "Laser"],
@@ -233,6 +234,7 @@ export function parseSpektrix(html, { url, today }) {
   const films = new Map();
   let date = null;
   let link = null;
+  /** @type {Record<string, any>|null} */
   let last = null;
   let image = null;
   let still = null;
@@ -315,7 +317,7 @@ export function parseGlitterfish(script, { url }) {
       if (!/^\d+$/.test(s.BOID ?? "") || !hour || !y) return [];
       const late = Number(hour) >= 24; // "2430" is half past midnight, listed under the evening before
       const date = `${y}-${m}-${day}`;
-      const startsAt = londonTime(`${late ? nextDay(date) : date}T${late ? String(hour - 24).padStart(2, "0") : hour}:${minute}`);
+      const startsAt = londonTime(`${late ? nextDay(date) : date}T${late ? String(/** @type {any} */ (hour) - 24).padStart(2, "0") : hour}:${minute}`);
       if (!startsAt) return [];
       const tagged = (list) => list.filter(([re]) => (s.Collections ?? []).some((c) => re.test(c.Title))).map(([, name]) => name);
       return [{
@@ -336,6 +338,7 @@ export function parseGlitterfish(script, { url }) {
 // ---------- one film, however each cinema writes it ----------
 
 // Broadcasts keep who is behind them, so one company's Tosca is never another's.
+/** @type {[RegExp, string][]} */
 const BRANDS = [
   [/^(?:national theatre live|nt live)\s*[:\-–]?\s*/i, "nt live"],
   [/^(?:royal ballet (?:and|&) opera|the royal (?:ballet|opera)|royal (?:ballet|opera)|rbo)(?:\s+(?:cinema season|live|encore))?(?:\s+\d{4}[-/]\d{2,4})?\s*[:\-–]?\s*/i, "rbo"],
@@ -344,6 +347,7 @@ const BRANDS = [
 ];
 const EVENT = /^(?:andré rieu|bolshoi|.*\bin concert\b)|\b(?:live viewing|maastricht concert|world tour)\b/i;
 // Club and preview screenings are showings of the film, not films of their own.
+/** @type {[RegExp, (m: RegExpMatchArray) => string][]} */
 const CLUBS = [
   [/^(toddler club|baby club|kids'? club|silver screen|parent (?:and|&) baby)\s*:\s*/i, (m) => m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()],
   [/^members['’]? ?previews?\s*:\s*/i, () => "Members’ preview"],
@@ -559,7 +563,7 @@ async function readBoxoffice(venue, memory) {
   const ids = Object.keys(schedule);
   const missing = ids.filter((id) => !movies.has(id));
   for (let i = 0; i < missing.length; i += MOVIE_BATCH) {
-    const params = new URLSearchParams([["basic", "false"], ["castingLimit", "3"], ...missing.slice(i, i + MOVIE_BATCH).map((id) => ["ids", id])]);
+    const params = new URLSearchParams(/** @type {[string, string][]} */ ([["basic", "false"], ["castingLimit", "3"], ...missing.slice(i, i + MOVIE_BATCH).map((id) => ["ids", id])]));
     for (const m of await getJson(new URL(`movies?${params}`, api))) {
       movies.set(String(m.id), { id: m.id, title: m.title, certificate: m.certificate, runtime: m.runtime, synopsis: m.synopsis, poster: m.poster });
     }
