@@ -281,7 +281,13 @@ export function startServer({
       }
       // Logos live in the private data folder, so only names CINEMAS_FILE lists are served.
       if (req.method === "GET" && pathname.startsWith("/logos/")) {
-        const logo = venues?.logos.get(decodeURIComponent(pathname.slice(7)));
+        let name;
+        try {
+          name = decodeURIComponent(pathname.slice(7));
+        } catch {
+          return send(400, { error: "Malformed address" });
+        }
+        const logo = venues?.logos.get(name);
         if (!logo) return send(404, { error: "Not found" });
         return send(200, logo.body, logo.type, "no-cache", { etag: true });
       }

@@ -309,7 +309,8 @@ test("the page gets one list with every cinema, and an outage keeps the last tim
   assert.match(await css.text(), /^\.cin-odeon\{[^}]+\}\n\.cin-grand-chain\{[^}]+\}\n$/);
   assert.equal((await get("/logos/grand.svg")).headers.get("content-type"), "image/svg+xml");
   for (const path of ["/logos/other.svg", "/logos/..%2Fcinemas.json", "/logos/%2e%2e/settings.json"]) assert.equal((await get(path)).status, 404);
-  assert.notEqual((await get("/logos/%E0%A4%A")).status, 200);
+  for (const path of ["/logos/%ZZ", "/logos/%", "/logos/%E0%A4%A"]) assert.equal((await get(path)).status, 400, path);
+  for (const path of ["/art/%ZZ", "/%ZZ", "/api/%ZZ"]) assert.equal((await get(path)).status, 404, path);
 
   // Two hours on, a site that's down keeps its last times; each is asked once.
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 2.1 * 3600_000 });
