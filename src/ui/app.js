@@ -326,8 +326,7 @@ function datedFilms() {
 
 // On a phone the modes scroll away under the header and only the filter row stays pinned.
 const phone = matchMedia("(width <= 760px)");
-// Measured from the bar itself: on a short screen it isn't pinned, and offsetTop then counts from the page.
-const browseTuck = () => (phone.matches && !state.q.trim() ? $("#subbar").getBoundingClientRect().top - $("#browse").getBoundingClientRect().top : 0);
+const browseTuck = () => (phone.matches && !state.q.trim() ? $("#periods").offsetHeight : 0);
 const stickyTop = () => $("#searchbar").offsetHeight + (getComputedStyle($("#browse")).position === "sticky" ? $("#browse").offsetHeight - browseTuck() : 0);
 
 // Re-rendering above the reader (the Starred list on a phone) must not move what they're looking at.
@@ -860,14 +859,7 @@ function renderPeriods(periods) {
   const bar = $("#months");
   if (bar.innerHTML !== strip) {
     bar.innerHTML = strip;
-    const current = $('[aria-pressed="true"]', bar);
-    const scroller = phone.matches ? $("#subbar") : bar;
-    // The row opens at its start, with the filters in view, and only moves to show a chosen month.
-    if (state.period === "upcoming") scroller.scrollLeft = 0;
-    else if (current) {
-      const left = current.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
-      if (left < 0 || left + current.offsetWidth > scroller.clientWidth) scroller.scrollLeft += left - (scroller.clientWidth - current.offsetWidth) / 2;
-    }
+    showChosenMonth();
   }
   if (previous) $(`#browse [data-period="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
   updateMonthStep();
@@ -2439,6 +2431,14 @@ function download(content, type, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// The row only moves when the chosen month is out of view, such as after turning a phone.
+function showChosenMonth() {
+  const bar = $("#months");
+  const current = $('[aria-pressed="true"]', bar);
+  if (!current) return;
+  const left = current.getBoundingClientRect().left - bar.getBoundingClientRect().left;
+  if (left < 0 || left + current.offsetWidth > bar.clientWidth) bar.scrollLeft += left - (bar.clientWidth - current.offsetWidth) / 2;
+}
 function updateMonthStep() {
   const bar = $("#months");
   const step = $(".month-more");
@@ -2448,7 +2448,7 @@ function updateMonthStep() {
   step.setAttribute("aria-label", end ? "Earlier months" : "More months");
 }
 $("#months").addEventListener("scroll", updateMonthStep);
-new ResizeObserver(updateMonthStep).observe($("#months"));
+new ResizeObserver(() => { showChosenMonth(); updateMonthStep(); }).observe($("#months"));
 
 // Strips that scroll sideways fade at whichever edge has more.
 function updateFade(el) {

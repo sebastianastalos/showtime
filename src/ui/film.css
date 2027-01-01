@@ -201,7 +201,7 @@
   font-weight: 600;
   letter-spacing: -.028em;
   text-wrap: balance;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 #details .fd-meta { margin: 0; font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
 #details .fd-meta.fd-big { font-size: var(--fs-ui); }
@@ -429,7 +429,8 @@
   }
   #details .fd-poster { align-self: start; }
   #details .fd-head { gap: 8px; align-self: center; }
-  #details .fd-title { font-size: var(--fs-title); line-height: 1.12; }
+  /* Beside the poster (160px with the gaps), the title stops growing where a word like Oppenheimer would no longer fit. */
+  #details .fd-title { font-size: min(var(--fs-title), (100vw - 160px) / 6.4); line-height: 1.12; }
   #details .fd-status { gap: 4px 10px; }
   #details .fd-status .st { white-space: normal; } /* large text on a small phone */
   #details .fd-main { gap: 24px; margin-top: 24px; }
