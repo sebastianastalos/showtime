@@ -50,7 +50,7 @@ npm run check            # one live check
 npm run watch            # loop, page on PORT (default 8080)
 ```
 
-CI runs `npm ci` and `npm test` on Node 22, 24 and 26. There is no separate lint script. CI doesn't run `npm run typecheck`; run it yourself, as a change shouldn't add errors.
+CI runs `npm ci` and `npm test` on Node 22, 24 and 26, and `npm run typecheck` once, on Node 26. Both must pass. There is no separate lint script.
 
 Docker:
 
@@ -62,7 +62,7 @@ The image listens on 8080, stores state in `/app/data`, and runs as uid 950.
 
 ## Versioning and releases
 
-The version lives in `package.json`. A release bump commit updates that version and the matching `showtime:<version>` tags in the README Docker example, then a git tag `v<version>` is created (current: `0.22.2` / `v0.22.2`).
+The version lives in `package.json`. A release bump commit updates that version, the matching `showtime:<version>` tags in the README Docker example and the current version here, then a git tag `v<version>` is created (current: `0.23.0` / `v0.23.0`).
 
 ## Production
 
