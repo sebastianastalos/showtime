@@ -109,7 +109,10 @@ alert. A guest can't see your stars, marks or alert settings, or change them. Th
 start with your choice of events and Indian-language films, which they can change for themselves.
 
 Changing the password signs every device out. Ten wrong tries pause signing in for up to
-15 minutes; devices already signed in carry on. Without `OWNER_PASSWORD` there's no login, and
+15 minutes, for whoever made them; devices already signed in carry on. Tries are counted by
+network address, and a device that has signed in before has a count of its own. Behind a proxy
+or Docker, guests and new devices can all share one address, so someone else's wrong tries can still
+hold up signing in on a new device. Without `OWNER_PASSWORD` there's no login, and
 anyone who can open the page can change your stars and settings.
 
 The login guards your picks, not the page. Guests can still see which cinemas you follow, so
