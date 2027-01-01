@@ -408,7 +408,7 @@ body:not([data-page="films"]) #rail, .searching #rail { display: none; }
 #modes button[aria-pressed="true"] { color: var(--bg); background: var(--text); }
 #views { margin-block: 8px; }
 /* On wide screens the filters sit by the layout toggle and the months get their
-   own row. Phones keep both in one scrolling row (below). */
+   own row. Phones do the same, but the filters scroll if they don't fit (below). */
 #subbar { display: contents; }
 #subbar > .cin-btn, #popular { order: 1; }
 #views { order: 2; }
@@ -538,8 +538,9 @@ body:not([data-page="films"]) .film-sk { display: none; }
   .wide, #slash-hint, #toggle-search[aria-expanded="false"] + #search-box { display: none !important; }
   /* One row: name, check status, theme, search. Search opens a second row. */
   .masthead { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px 44px; gap: 0 4px; min-height: 60px; padding-block: 8px; }
-  .wordmark { min-height: 44px; text-align: left; }
-  #sync { grid-area: 1 / 2; justify-self: stretch; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  /* Large text stops growing where the name and the check time would no longer fit side by side; the time wraps first. */
+  .wordmark { min-height: 44px; text-align: left; font-size: min(var(--fs-section), 6.6vw); }
+  #sync { grid-area: 1 / 2; display: block; font-size: min(var(--fs-meta), 3.8vw); line-height: 1.25; white-space: normal; text-align: right; }
   #sync:not(:empty)::before { display: inline-block; margin-right: 6px; vertical-align: middle; }
   #flip-theme { grid-area: 1 / 3; width: 44px; height: 44px; }
   #toggle-search { grid-area: 1 / 4; height: 44px; width: 44px; }
@@ -565,7 +566,7 @@ body:not([data-page="films"]) .film-sk { display: none; }
   #modes { flex-wrap: wrap; width: 100%; margin-block: 6px; } /* wraps only at large text sizes */
   #modes button { flex: 1 1 auto; gap: 5px; min-height: 44px; padding: 0 8px; font-size: var(--fs-body); }
   #periods { flex-basis: 100%; }
-  /* The filters scroll beside the layout toggle, the only row that stays pinned; keyboard focus brings the modes back. */
+  /* The filters beside the layout toggle and the months under them stay pinned; keyboard focus brings the modes back. */
   #browse:has(#modes :focus-visible) { top: var(--header-height); }
   #subbar {
     order: 1; display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 8px; margin-inline-start: calc(var(--gutter) * -1); padding: 4px 8px 8px var(--gutter);
@@ -573,8 +574,9 @@ body:not([data-page="films"]) .film-sk { display: none; }
   }
   #subbar::-webkit-scrollbar { display: none; }
   #views { margin-block: 4px 8px; }
-  #subbar > .cin-btn, #popular, #months-row { order: 0; flex: none; padding-bottom: 0; }
-  #months { overflow: visible; }
+  #subbar > .cin-btn, #popular { order: 0; flex: none; }
+  #months-row { margin-inline: calc(var(--gutter) * -1); flex-basis: calc(100% + var(--gutter) * 2); padding-bottom: 8px; }
+  #months { padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); }
   .month-more { display: none; }
   .month-head { margin: 20px 0 16px; }
   [data-view="grid"] .catalogue { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 26px 14px; }
